@@ -156,6 +156,15 @@ test.describe('Wave 18 features: /calculator deep links, Open in Calculator & Sc
     await expect(sheet.getByText('大三元', { exact: true }).first()).toBeVisible();
     await expect(sheet.getByText('清一色', { exact: true })).toHaveCount(0);
 
+    const honors = page.getByTestId('scoring-cat-honors');
+    await expect(honors).toHaveAttribute('aria-expanded', 'true');
+    await honors.click();
+    await expect(honors).toHaveAttribute('aria-expanded', 'false');
+    await expect(sheet.getByText('大三元', { exact: true })).toHaveCount(0);
+    await searchInput.fill('大三元');
+    await expect(honors).toHaveAttribute('aria-expanded', 'true');
+    await expect(sheet.getByText('大三元', { exact: true }).first()).toBeVisible();
+
     // Search English flush patterns ("flush").
     await searchInput.fill('flush');
     await expect(sheet.getByText('清一色', { exact: true }).first()).toBeVisible();

@@ -25,11 +25,11 @@ export const MICRO = {
   letterSpacing: 1,
 } as const;
 
-/** Colour of the event dot per event class (the paper rail's border hues, lifted for glass). */
+/** Event categories share their colors between the history and ticker. */
 const EVENT_DOT: Record<EventKindBucket, string> = {
   gang: '#c78be6',
   claim: MENU.goldHi,
-  draw: '#7fd6a3',
+  draw: MENU.successHi,
   discard: MENU.text3,
   other: MENU.text3,
 };
@@ -219,7 +219,7 @@ export function ReplaySeatBadge({
     isDealer,
     isActive,
   });
-  const scoreColor = score > 0 ? '#7fd6a3' : score < 0 ? '#e59a8b' : MENU.text2;
+  const scoreColor = score > 0 ? MENU.successHi : score < 0 ? MENU.redHi : MENU.text2;
   const dealerChip = isDealer ? <ReplayDealerChip /> : null;
   const scoreText = (
     <Text style={[MICRO, { letterSpacing: 0.6, color: scoreColor }]}>

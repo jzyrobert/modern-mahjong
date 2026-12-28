@@ -7,13 +7,14 @@ import { useTransport } from '../../net/transport-context';
 import { useRecorder } from '../../replay/recorder';
 import { useGame } from '../../state/game';
 import { nextLesson, useTutorial } from '../../state/tutorial';
-import { COLORS } from '../colors';
 import { Modal } from '../Modal';
 import { ConfirmLeaveMatchModal, hasActiveMatchToConfirm } from '../menu/ConfirmLeaveMatchModal';
 import { CheckIcon, SettingsIcon, TrophyIcon, TutorialIcon } from '../menu/icons';
 import { basicsLesson } from '../tutorial/lessons/basics';
 import { SheetBody } from './SheetBody';
-import { type SheetTheme, sheetPalette } from './sheetTheme';
+import { GLASS_SHEET } from './sheetTheme';
+
+const G = GLASS_SHEET;
 
 export interface MenuSheetProps {
   open: boolean;
@@ -26,12 +27,9 @@ export interface MenuSheetProps {
   onLeave: () => void;
   /** Optional chat callback kept for caller compatibility. */
   onSendChat?: ((text: string) => void) | undefined;
-  /** `paper` (default) is the classic cream sheet; `glass` is the 3D
-   *  HUD's dark frosted panel with inline SVG row icons. */
-  theme?: SheetTheme;
 }
 
-/** Row glyph — inline stroke icon shared by both paper and glass themes. */
+/** Row glyph — inline stroke icon in the glass sheet language. */
 export type MenuIconId =
   | 'settings'
   | 'log'
@@ -54,7 +52,6 @@ interface MenuRowProps {
   /** Optional `data-testid` for rows that scripts / specs drive
    *  directly (e.g. `open-settings`, shared with the 3D HUD). */
   testID?: string;
-  theme?: SheetTheme;
 }
 
 /**
@@ -115,9 +112,7 @@ export function MenuSheet({
   onOpenScoring,
   onOpenShortcuts,
   onLeave,
-  theme = 'paper',
 }: MenuSheetProps) {
-  const glass = theme === 'glass';
   const { t } = useI18n();
   const tutorialConfirm = useConfirmTutorial(open, onClose);
   return (
@@ -126,14 +121,7 @@ export function MenuSheet({
           modals never stack (broken on native) or leave duplicate controls in
           the DOM behind the confirmation dialog on web. */}
       {tutorialConfirm.confirming ? null : (
-        <Modal
-          open={open}
-          title={t.menuTitle}
-          onClose={onClose}
-          placement="bottom"
-          maxWidth={520}
-          variant={theme}
-        >
+        <Modal open={open} title={t.menuTitle} onClose={onClose} placement="bottom" maxWidth={520}>
           {/* `SheetBody` (a ScrollView with a fold cue) so short viewports
               (iPhone SE in landscape, or mobile portrait once Tutorial /
               Save-match / Auto-record rows stack above Leave) can still
@@ -141,7 +129,7 @@ export function MenuSheet({
               sheet; the body just lets content beyond that height scroll
               instead of clipping Leave off the bottom, and still hugs its
               content when everything fits. */}
-          <SheetBody theme={theme} contentContainerStyle={{ padding: 14, gap: glass ? 6 : 8 }}>
+          <SheetBody contentContainerStyle={{ padding: 14, gap: 6 }}>
             <MenuRowsList
               onClose={onClose}
               onOpenSettings={onOpenSettings}
@@ -151,7 +139,6 @@ export function MenuSheet({
               onOpenShortcuts={onOpenShortcuts}
               onLeave={onLeave}
               onRequestConfirmTutorial={tutorialConfirm.requestConfirm}
-              theme={theme}
             />
           </SheetBody>
         </Modal>
@@ -174,7 +161,6 @@ interface MenuRowsListProps {
   onOpenShortcuts?: (() => void) | undefined;
   onLeave: () => void;
   onRequestConfirmTutorial: (lessonId: string) => void;
-  theme?: SheetTheme;
 }
 
 /**
@@ -198,7 +184,6 @@ export function MenuRowsList({
   onOpenShortcuts,
   onLeave,
   onRequestConfirmTutorial,
-  theme = 'paper',
 }: MenuRowsListProps) {
   const handle = (cb: () => void) => () => {
     onClose();
@@ -259,28 +244,24 @@ export function MenuRowsList({
         hint={t.menuSettingsHint}
         onPress={handle(onOpenSettings)}
         testID="open-settings"
-        theme={theme}
       />
       <MenuRow
         icon="log"
         title={t.menuGameLog}
         hint={t.menuGameLogHint}
         onPress={handle(onOpenLog)}
-        theme={theme}
       />
       <MenuRow
         icon="reference"
         title={t.menuTileReference}
         hint={t.menuTileReferenceHint}
         onPress={handle(onOpenReference)}
-        theme={theme}
       />
       <MenuRow
         icon="scoring"
         title={t.menuScoringRules}
         hint={t.menuScoringRulesHint}
         onPress={handle(onOpenScoring)}
-        theme={theme}
       />
       {onOpenShortcuts ? (
         <MenuRow
@@ -289,7 +270,6 @@ export function MenuRowsList({
           hint={t.keyboardShortcutsHint}
           onPress={handle(onOpenShortcuts)}
           testID="open-shortcuts"
-          theme={theme}
         />
       ) : null}
       {showTutorialRow ? (
@@ -298,7 +278,6 @@ export function MenuRowsList({
           title={tutorialActive ? m.restartTutorial : m.tutorial(tutorialTitle)}
           hint={tutorialActive ? m.restartTutorialHint : m.tutorialHint(tutorialTitle)}
           onPress={onTutorialPress}
-          theme={theme}
         />
       ) : null}
       {draftActive ? (
@@ -308,7 +287,6 @@ export function MenuRowsList({
           hint={saveError ? m.saveFailedHint : savedThisMatch ? m.savedMatchHint : m.saveMatchHint}
           destructive={saveError}
           onPress={onSaveMatch}
-          theme={theme}
         />
       ) : null}
       <MenuRow
@@ -316,7 +294,6 @@ export function MenuRowsList({
         title={autoRecord ? m.autoRecordOn : m.autoRecordOff}
         hint={autoRecord ? m.autoRecordOnHint : m.autoRecordOffHint}
         onPress={onToggleAutoRecord}
-        theme={theme}
       />
       <MenuRow
         icon="leave"
@@ -324,23 +301,12 @@ export function MenuRowsList({
         hint={t.menuLeaveMatchHint}
         onPress={handle(onLeave)}
         destructive
-        theme={theme}
       />
     </>
   );
 }
 
-export function MenuRow({
-  icon,
-  title,
-  hint,
-  onPress,
-  destructive,
-  testID,
-  theme = 'paper',
-}: MenuRowProps) {
-  const glass = theme === 'glass';
-  const P = sheetPalette(theme);
+export function MenuRow({ icon, title, hint, onPress, destructive, testID }: MenuRowProps) {
   return (
     <Pressable
       onPress={onPress}
@@ -353,15 +319,9 @@ export function MenuRow({
         gap: 12,
         paddingVertical: 12,
         paddingHorizontal: 14,
-        borderRadius: glass ? 12 : 10,
-        backgroundColor: glass
-          ? pressed
-            ? P.surfaceHi
-            : P.surface
-          : pressed
-            ? COLORS.creamLow
-            : COLORS.paperHi,
-        borderColor: glass ? (destructive ? P.redBorder : P.hairline) : COLORS.hairline,
+        borderRadius: 12,
+        backgroundColor: pressed ? G.surfaceHi : G.surface,
+        borderColor: destructive ? G.redBorder : G.hairline,
         borderWidth: 1,
       })}
     >
@@ -369,47 +329,32 @@ export function MenuRow({
         style={{
           width: 32,
           height: 32,
-          borderRadius: glass ? 10 : 8,
+          borderRadius: 10,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: glass
-            ? destructive
-              ? P.redTint
-              : P.surfaceHi
-            : destructive
-              ? COLORS.accentSalmonSwatch
-              : '#ede5d3',
-          borderColor: glass
-            ? destructive
-              ? P.redBorder
-              : P.border
-            : destructive
-              ? COLORS.accentSalmonEdge
-              : COLORS.hairline,
+          backgroundColor: destructive ? G.redTint : G.surfaceHi,
+          borderColor: destructive ? G.redBorder : G.border,
           borderWidth: 1,
         }}
       >
-        <MenuGlyph
-          id={icon}
-          color={glass ? (destructive ? P.red : P.gold) : destructive ? COLORS.red : COLORS.ink}
-        />
+        <MenuGlyph id={icon} color={destructive ? G.red : G.gold} />
       </View>
       <View style={{ flex: 1 }}>
         <Text
           style={{
             fontSize: 14,
-            fontWeight: glass ? '800' : '900',
-            color: destructive ? P.red : P.text,
+            fontWeight: '800',
+            color: destructive ? G.red : G.text,
           }}
         >
           {title}
         </Text>
         <Text
           style={{
-            fontSize: glass ? 12 : 11,
-            lineHeight: glass ? 16 : undefined,
-            color: glass ? P.text2 : COLORS.ink3,
-            fontWeight: glass ? '500' : '600',
+            fontSize: 12,
+            lineHeight: 16,
+            color: G.text2,
+            fontWeight: '500',
             marginTop: 2,
           }}
         >
@@ -421,9 +366,8 @@ export function MenuRow({
 }
 
 /**
- * Inline stroke icons for the menu rows (asset policy: no emoji on
- * either paper or glass). 24-unit viewBox, 2.2 stroke, painted in the
- * row's accent colour.
+ * Inline stroke icons for the menu rows (asset policy: no emoji).
+ * 24-unit viewBox, 2.2 stroke, painted in the row's accent colour.
  */
 function MenuGlyph({ id, color }: { id: MenuIconId; color: string }) {
   const size = 18;

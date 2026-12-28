@@ -5,8 +5,8 @@ import { useI18n } from '../../../i18n';
 import { tileCode } from '../../../i18n/tiles';
 import { ReadyHandBadge } from '../../../ui/match/ReadyHandBadge';
 import type { SortMode } from '../../../ui/match/SortPicker';
+import { GLASS, GlassButton, glassStyle } from '../../../ui/match/tableGlass';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
-import { GLASS, GlassButton, glassStyle } from './glass';
 
 const SORT_OPTIONS: readonly SortMode[] = ['suit', 'num', 'manual'];
 
@@ -106,7 +106,6 @@ export function ReadyBadgeCta({ waits, compact, dense = false }: ReadyBadgeCtaPr
       <div style={{ pointerEvents: 'auto', display: 'inline-flex' }}>
         <ReadyHandBadge
           waits={waits}
-          theme="glass"
           {...(dense
             ? { tileWidth: 18, tileHeight: 25, dense: true }
             : compact

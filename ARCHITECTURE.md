@@ -189,7 +189,15 @@ Rules:
 
 ## 3. Integration and the renderer switch
 
-- New setting `settings.renderer: 'auto' | '3d' | 'classic'` in
+The web app has one visual language. [The palette](apps/client/src/ui/menu/palette.ts)
+supplies the navigation background, menu controls, in-game sheets and table overlays.
+The board can use either a 2D layout or a WebGL2 scene. Both views share
+`LobbyGlassView` for waiting rooms, the same match dialogs and results,
+and the playback controls in `GlassScrubber`. The browser's 2D path works
+without a WebGL context. Keep the internal `classic` value for saved settings,
+links and test fixtures.
+
+- Setting `settings.renderer: 'auto' | '3d' | 'classic'` in
   `UserSettings` (default `'auto'`), persisted through the existing
   `loadSettings` / `persistSettings` path.
 - `resolveRenderer()` → `'3d'` when `Platform.OS === 'web'`, WebGL2 is
@@ -207,9 +215,8 @@ Rules:
   test global — the verifier's SwiftShader path) always mounts. The
   backdrop chunk is imported after first paint + `requestIdleCallback`
   so LCP / TBT are measured on the DOM menu.
-  `SettingsPanel` gains the live preview and renderer control.
-  The tutorial overlay is untouched; `tutorial/targets.ts` feeds it
-  projected rects through the existing `TargetRegistry`.
+  `SettingsPanel` uses a static preview when 2D is selected or WebGL2 is unavailable.
+  The tutorial overlay reads projected tile positions from `TargetRegistry`.
 - Non-web entry points resolve to `'classic'` always. The three tree is
   `.web.tsx`-split at the entry (`entry.tsx` exports null components and
   Metro picks `entry.web.tsx` on web), keeping the retained native source

@@ -14,6 +14,8 @@ vi.mock('react-native', async () => {
   };
 });
 
+vi.mock('../useOrientation', () => ({ useIsLandscape: () => false }));
+
 vi.mock('expo-router', () => ({ router: {}, useRouter: () => ({}) }));
 
 vi.mock('../../net/transport-context', () => ({

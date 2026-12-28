@@ -120,7 +120,7 @@ export function ReplayFileActions({
               <DangerButton
                 full
                 size="lg"
-                icon={<TrashIcon size={15} color="#e59a8b" />}
+                icon={<TrashIcon size={15} color={MENU.redHi} />}
                 onPress={pick(onDelete)}
                 testID="replay-delete"
               >
@@ -185,7 +185,7 @@ export function ReplayFileActions({
       {onDelete ? (
         <ChromeIconButton
           label={t.replayDelete}
-          icon={<TrashIcon size={15} color="#e59a8b" />}
+          icon={<TrashIcon size={15} color={MENU.redHi} />}
           onPress={onDelete}
           size={buttonSize}
           danger

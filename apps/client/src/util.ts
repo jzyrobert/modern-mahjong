@@ -17,17 +17,25 @@ export function randomSeed(): number {
   return Math.floor(Math.random() * 0xffffffff);
 }
 
-/**
- * "Two-letter initials from a display name" — used by `PlayerBadge`'s
- * avatar circle and `PlayersSheet`'s row avatars. Strips whitespace,
- * picks the first two letters of single-word names or the first
- * letters of the first and last word for multi-word names. Empty /
- * whitespace input falls back to `?`.
- */
+const WIDE_INITIAL =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\p{Regional_Indicator}]/u;
+const segmenter =
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
+function letters(word: string): string[] {
+  return segmenter
+    ? Array.from(segmenter.segment(word), ({ segment }) => segment)
+    : Array.from(word);
+}
+
+/** The lobby and both tables use the same initials. One full-width character
+ * fills a small avatar. Keep joined emoji and accented letters together. */
 export function computeInitials(name: string): string {
-  const trimmed = name.trim();
+  const trimmed = name.trim().normalize('NFC').toUpperCase();
   if (!trimmed) return '?';
   const parts = trimmed.split(/\s+/);
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
+  const [first = '?', second = ''] = letters(parts[0]!);
+  const last = parts.length === 1 ? second : (letters(parts[parts.length - 1]!)[0] ?? '');
+  return WIDE_INITIAL.test(first + last) ? first : first + last;
 }

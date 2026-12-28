@@ -78,12 +78,10 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
       open={open}
       title={t.tenpaiPreviewTitle}
       onClose={onClose}
-      variant="glass"
       placement={isDesktop ? 'right' : 'bottom'}
       maxWidth={isDesktop ? 420 : 540}
     >
       <SheetBody
-        theme="glass"
         testID="tenpai-preview-modal"
         contentContainerStyle={{
           padding: isDesktop ? 18 : 14,

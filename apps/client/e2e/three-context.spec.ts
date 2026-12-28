@@ -181,6 +181,43 @@ test('a third lost context hands the match to the classic table and keeps the se
   expect(await savedRenderer(page)).toBe(setting);
 });
 
+test('a failed waiting-room scene reclaims its space and starts the same room in 2D', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 720 });
+  await page.addInitScript(() => {
+    localStorage.setItem('mj.settings.v1', JSON.stringify({ renderer: '3d' }));
+    // Permit the initial WebGL2 capability probe, fail the room's scene mount.
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      ...args: unknown[]
+    ) {
+      if (
+        String(args[0]).startsWith('webgl') &&
+        document.querySelector('[data-testid="lobby-table-3d"]')
+      ) {
+        document.documentElement.dataset.lobbyGlFailed = 'true';
+        return null;
+      }
+      return Reflect.apply(get, this, args);
+    } as typeof get;
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play vs bots' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-lobby-gl-failed', 'true', {
+    timeout: 20_000,
+  });
+  await expect(page.getByTestId('lobby-glass')).toBeVisible();
+  await expect(page.getByTestId('lobby-3d-backdrop')).toHaveCount(0);
+  const start = page.getByRole('button', { name: 'Start match' });
+  await expect(start).toBeInViewport({ ratio: 1 });
+  await start.click();
+  await expect(page.getByTestId('own-hand-tile')).toHaveCount(14, { timeout: 20_000 });
+  await expect(page.getByTestId('table-3d')).toHaveCount(0);
+  expect(await savedRenderer(page)).toBe('3d');
+});
+
 test('a saved 3D choice shows the classic table in a browser without WebGL2', async ({ page }) => {
   await page.addInitScript(() => {
     globalThis.__MAHJONG_TEST_RENDERER__ = undefined;
@@ -200,6 +237,17 @@ test('a saved 3D choice shows the classic table in a browser without WebGL2', as
   await expect(page.getByTestId('own-hand-tile').first()).toBeVisible();
   await expect(page.getByTestId('table-3d')).toHaveCount(0);
   expect(await savedRenderer(page)).toBe('3d');
+
+  await page.setViewportSize({ width: 320, height: 568 });
+  await setLastResult(page, true);
+  const heading = page.getByTestId('winner-heading');
+  await expect(heading).toHaveCSS('padding-right', '0px');
+  await expect(heading).toHaveCSS('font-size', '24px');
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  const hand = page.getByTestId('winning-hand');
+  await expect(hand).toBeInViewport({ ratio: 1 });
+  // Fourteen tiles and the winning frame fit on one row.
+  await expect.poll(() => hand.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(38);
 });
 
 test('going back and forth between the menu and matches releases every WebGL context it is done with', async ({

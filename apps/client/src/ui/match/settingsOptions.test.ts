@@ -25,14 +25,14 @@ describe('settings option copy', () => {
 
   test('renderer detail warns when WebGL2 is missing', () => {
     expect(rendererDetail('auto', true, en)).toMatch(/3D/);
-    expect(rendererDetail('auto', false, en)).toMatch(/Classic/);
+    expect(rendererDetail('auto', false, en)).toMatch(/2D/);
     expect(rendererDetail('3d', false, en)).toMatch(/WebGL2/);
-    expect(rendererDetail('classic', true, en)).toMatch(/original/i);
+    expect(rendererDetail('classic', true, en)).toMatch(/lightweight/i);
   });
 
   test('a session override explains why the pill disagrees with the setting', () => {
     const q = rendererDetail('auto', true, en, { value: 'classic', source: 'query' });
-    expect(q).toContain('Overridden to Classic');
+    expect(q).toContain('Overridden to 2D');
     expect(q).toContain('?renderer=classic');
     const t = rendererDetail('classic', true, en, { value: '3d', source: 'test' });
     expect(t).toContain('Overridden to 3D');

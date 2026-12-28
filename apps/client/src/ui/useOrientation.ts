@@ -18,7 +18,7 @@ import { Platform, useWindowDimensions } from 'react-native';
  * isn't available outside RN-Web.
  *
  * Consumers: `useIsPhoneViewport` (lobby home screen) and
- * `LobbyAccordion`'s portrait/landscape body split.
+ * the portrait and landscape table layouts.
  */
 export function useIsLandscape(): boolean {
   const { width, height } = useWindowDimensions();

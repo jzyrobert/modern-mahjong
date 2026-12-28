@@ -12,14 +12,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
-import { COLORS } from '../colors';
 import { DialogCloseButton } from '../DialogCloseButton';
 import { DialogCard, DialogScrim } from '../DialogScrim';
 import { ConfirmLeaveMatchModal } from '../menu/ConfirmLeaveMatchModal';
+import { MENU } from '../menu/palette';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { useDismissLayer } from '../useDismissLayer';
 import { MenuRowsList, type MenuSheetProps, useConfirmTutorial } from './MenuSheet';
-import { type SheetTheme, sheetPalette } from './sheetTheme';
+import { GLASS_SHEET as P } from './sheetTheme';
 
 const PANEL_WIDTH = 450;
 const SLIDE_MS = 260;
@@ -27,8 +27,8 @@ const SCRIM_MS = 200;
 
 /** Glass panel chrome — same recipe as the `Modal` glass variant. */
 const GLASS_PANEL = {
-  bg: Platform.OS === 'web' ? 'rgba(14,20,17,0.76)' : 'rgba(14,20,17,0.94)',
-  border: 'rgba(255,255,255,0.12)',
+  bg: MENU.glassSolid,
+  border: MENU.hairline,
   scrim: 'rgba(4,8,6,0.5)',
 };
 // `backdrop-filter` isn't in RN's style typings but react-native-web
@@ -75,10 +75,8 @@ export function MenuSidePanel({
   onOpenScoring,
   onOpenShortcuts,
   onLeave,
-  theme = 'paper',
 }: MenuSheetProps) {
   const { m } = useI18n();
-  const glass = theme === 'glass';
   const reduce = useReducedMotion();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -159,7 +157,7 @@ export function MenuSidePanel({
               right: 0,
               top: 0,
               bottom: 0,
-              backgroundColor: glass ? GLASS_PANEL.scrim : 'rgba(0,0,0,0.25)',
+              backgroundColor: GLASS_PANEL.scrim,
               opacity: scrim,
             }}
           />
@@ -178,13 +176,11 @@ export function MenuSidePanel({
                 // scroll area (flex 1).
                 style={{
                   flex: 1,
-                  backgroundColor: glass ? GLASS_PANEL.bg : COLORS.paper,
-                  ...(glass && WEB_BLUR),
+                  backgroundColor: GLASS_PANEL.bg,
+                  ...WEB_BLUR,
                   borderLeftWidth: 1,
-                  borderLeftColor: glass ? GLASS_PANEL.border : COLORS.hairline,
-                  boxShadow: glass
-                    ? '-12px 0 40px rgba(0,0,0,0.35)'
-                    : '-8px 0 32px rgba(0,0,0,0.13)',
+                  borderLeftColor: GLASS_PANEL.border,
+                  boxShadow: '-12px 0 40px rgba(0,0,0,0.35)',
                   overflow: 'hidden',
                   paddingTop: insets.top,
                   paddingBottom: insets.bottom,
@@ -192,14 +188,14 @@ export function MenuSidePanel({
                   paddingRight: insets.right,
                 }}
               >
-                <PanelHeader onClose={onClose} theme={theme} />
+                <PanelHeader onClose={onClose} />
                 <ScrollView
                   style={{ flex: 1 }}
                   contentContainerStyle={{
-                    paddingTop: glass ? 12 : 7,
-                    paddingHorizontal: glass ? 14 : 11,
+                    paddingTop: 12,
+                    paddingHorizontal: 14,
                     paddingBottom: 14,
-                    gap: glass ? 6 : 5,
+                    gap: 6,
                   }}
                 >
                   <MenuRowsList
@@ -211,7 +207,6 @@ export function MenuSidePanel({
                     onOpenShortcuts={onOpenShortcuts}
                     onLeave={onLeave}
                     onRequestConfirmTutorial={tutorialConfirm.requestConfirm}
-                    theme={theme}
                   />
                 </ScrollView>
               </DialogCard>
@@ -228,9 +223,7 @@ export function MenuSidePanel({
   );
 }
 
-function PanelHeader({ onClose, theme }: { onClose: () => void; theme: SheetTheme }) {
-  const glass = theme === 'glass';
-  const P = sheetPalette(theme);
+function PanelHeader({ onClose }: { onClose: () => void }) {
   const { t, m } = useI18n();
   return (
     <View
@@ -242,7 +235,7 @@ function PanelHeader({ onClose, theme }: { onClose: () => void; theme: SheetThem
         paddingHorizontal: 18,
         gap: 12,
         borderBottomWidth: 1,
-        borderBottomColor: glass ? P.hairline : COLORS.hairline,
+        borderBottomColor: P.hairline,
       }}
     >
       <Text
@@ -250,14 +243,14 @@ function PanelHeader({ onClose, theme }: { onClose: () => void; theme: SheetThem
         style={{
           flexShrink: 1,
           fontSize: 17,
-          fontWeight: glass ? '800' : '900',
-          letterSpacing: glass ? -0.3 : 0,
+          fontWeight: '800',
+          letterSpacing: -0.3,
           color: P.text,
         }}
       >
         {t.menuTitle}
       </Text>
-      <DialogCloseButton glass={glass} label={m.closeMenu} onClose={onClose} />
+      <DialogCloseButton label={m.closeMenu} onClose={onClose} />
     </View>
   );
 }

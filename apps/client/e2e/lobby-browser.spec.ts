@@ -97,12 +97,24 @@ test('lobby browser: lists active rooms and supports Watch into a spectator view
     const watch = aliceRow.getByRole('button', { name: 'Watch' });
     await pageV.setViewportSize({ width: 844, height: 390 });
     const openSeats = browserDialog.getByTestId('lobby-filter-open-seats');
-    await openSeats.click();
+    // Changing the filter clears the old rows. Wait for the filtered
+    // response before interacting with the replacement buttons.
+    await Promise.all([
+      pageV.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          response.ok() &&
+          url.pathname === '/lobbies' &&
+          url.searchParams.get('hasOpenSeat') === 'true'
+        );
+      }),
+      openSeats.click(),
+    ]);
     await expect(openSeats).toHaveAttribute('aria-checked', 'true');
     const join = aliceRow.getByRole('button', { name: 'Join' });
-    await join.scrollIntoViewIfNeeded();
+    await join.click({ trial: true });
     await expect(join).toBeInViewport({ ratio: 0.99 });
-    await watch.scrollIntoViewIfNeeded();
+    await watch.click({ trial: true });
     await expect(watch).toBeInViewport({ ratio: 0.99 });
 
     await pageV.setViewportSize({ width: 390, height: 844 });
@@ -180,4 +192,44 @@ test('LAN actions stay reachable above the keyboard and a resize keeps the enter
   await expect(code).toHaveValue('ABCDE');
   await cancel.click();
   await expect(dialog).toBeHidden();
+});
+
+test('a narrow lobby browser shows exact minimums and a way to clear the search', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const requests: string[] = [];
+  await page.route(
+    (url) => url.pathname === '/lobbies',
+    async (route) => {
+      requests.push(new URL(route.request().url()).search);
+      await route.fulfill({
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        json: { lobbies: [] },
+      });
+    },
+  );
+  await page.goto(`/?serverUrl=${encodeURIComponent(serverUrl)}`);
+  await page.getByRole('button', { name: 'Browse open lobbies' }).click();
+  const modal = page.getByRole('dialog', { name: 'Browse open lobbies' });
+  const filters = modal.getByTestId('lobby-browser-filters');
+  const faan = filters.getByRole('radiogroup', { name: 'Minimum faan' });
+  const group = filters.getByRole('radiogroup', { name: 'Match length' });
+  for (const row of [faan, group]) {
+    await expect(row).toBeVisible();
+    const boxes = await row
+      .getByRole('radio')
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()));
+    expect(new Set(boxes.map((box) => box.y)).size).toBe(1);
+    for (const box of boxes) {
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(320);
+    }
+  }
+  await faan.getByRole('radio', { name: '3 faan' }).click();
+  await expect(modal.getByText('No lobbies match these filters.')).toBeVisible();
+  expect(requests.at(-1)).toBe('?faanMin=3');
+  await filters.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(faan.getByRole('radio', { name: 'Any faan' })).toBeChecked();
+  await expect.poll(() => requests.at(-1)).toBe('');
 });

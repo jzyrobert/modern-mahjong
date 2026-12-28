@@ -4,6 +4,8 @@ Play Hong Kong mahjong in a desktop or mobile browser. Practice against bots, pl
 
 The game runs at <https://mahjong.robertj.in> (hosted on Cloudflare Pages with a Cloudflare Workers backend). See the design plan in [`docs/PLAN.md`](./docs/PLAN.md) (historical reference, before Expo Router + Metro replaced Vite + Capacitor), the deployment guide in [`docs/DEPLOY.md`](./docs/DEPLOY.md), and the live roadmap in [`TODO.md`](./TODO.md).
 
+Under **Settings → Table view**, choose **2D** for a lighter table or **3D** for a perspective view. **Auto** uses 3D when WebGL2 is available. Both views share the same waiting room, menus, results and replay controls. Previous Classic preferences still open in 2D.
+
 ## Layout
 
 ```
@@ -153,7 +155,7 @@ apps/
                   # SQL migration parity & 500-room stress suites +
                   # `[observability]`)
   client/         # Expo Router + Metro offline PWA — one codebase for web
-                  # (lazy-loaded Three.js 3D default incl. 3D spectators + classic
+                  # (lazy-loaded Three.js 3D default incl. 3D spectators + 2D
                   # fallback via react-native-web, `manifest.webmanifest` +
                   # `sw.js` precaching `/manifest.webmanifest` & `/icons/`,
                   # full 3-locale i18n `en`/`zh-HK`/`zh-Hans` incl. `/learn` &
@@ -163,7 +165,7 @@ apps/
                   # (`useConfirmLeaveMatch` + `ConfirmLeaveMatchModal` across all
                   # lobby entry points, clearing stale `?join=`/`?spectate=`
                   # incl. `#hash`-relocated invite params via `invite-url.ts` on
-                  # Stay), Classic `ResultPanel` `inert` focus containment,
+                  # Stay), 2D `ResultPanel` `inert` focus containment,
                   # `ShuffleOverlay`/audio resilience, transport close/heartbeat
                   # cleanup, `quickMatch` race & corrupted-locale guards,
                   # reconnect stats recovery, desktop `turnCountdown`, localized
@@ -177,7 +179,7 @@ apps/
                   # `/stats` summary fetch-race abort guard,
                   # tutorial `cancelledRef`/modal `CompletionPrompt` &
                   # dead-wall kong guard, single-row `<700px` landscape
-                  # classic 14-tile hand fit (`handFit.ts`), post-restart
+                  # 2D 14-tile hand fit (`handFit.ts`), post-restart
                   # tutorial card-shift guard (`src/ui/tutorial/session.ts`),
                   # hermetic Playwright worker stubs (`e2e/_helpers.ts`),
                   # retryable `lazy3D` chunk loading + `Lazy3DErrorBoundary`

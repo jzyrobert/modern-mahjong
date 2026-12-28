@@ -15,11 +15,8 @@ import { MENU } from '@/src/ui/menu/palette';
  * default white through. The expo-reset stylesheet sets
  * `#root,body,html{height:100%}` but no background, so whatever's
  * behind the root `View` is what the browser paints during URL-bar
- * retract / overscroll. It is the 3D flow's void (`MENU.void0`) — the
- * web default wherever WebGL2 exists — so the seam under the lobby
- * disappears; `app/_layout.tsx` (`usePageChrome`) repaints html / body
- * and the theme-color meta to the classic cream after hydration when
- * the renderer resolves to the classic shells.
+ * retract / overscroll. Both table views and the installed app share
+ * the same page background from first paint through navigation.
  *
  * `ScrollViewStyleReset` is the Expo-recommended <style> that lets
  * `<ScrollView>` work correctly on web (overflow: hidden on body, etc).

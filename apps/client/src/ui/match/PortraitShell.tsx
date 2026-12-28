@@ -7,13 +7,15 @@ import {
   seatWindFor,
 } from '@mahjong/game-logic';
 import type { ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import type { FeltSkin, LobbyState } from '../../state/game';
 import { useGame } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
-import { COLORS, PANEL_ON_FELT } from '../colors';
 import { Hand } from '../Hand';
+import { portraitHandFit } from '../handFit';
+import { MENU } from '../menu/theme';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { WIND_GLYPH } from '../winds';
 import { CoachingHintBar } from './CoachingHintBar';
@@ -32,6 +34,10 @@ import { type SortMode, SortPicker } from './SortPicker';
 import type { Position } from './seatColor';
 import type { SeatPlacement } from './seatPlacement';
 import type { FELT_SKINS } from './skins';
+import { MatchMenuButton, ViewerCount } from './TopBar';
+
+const ACTION_PAD = 8;
+const HALO_PAD = 4;
 
 interface PortraitShellProps {
   state: GameState;
@@ -122,6 +128,18 @@ export function PortraitShell({
   setMenuOpen,
 }: PortraitShellProps): ReactNode {
   const { m } = useI18n();
+  const { width, height } = useWindowDimensions();
+  const { left, right } = useSafeAreaInsets();
+  const availableWidth = width - left - right - 2 * (ACTION_PAD + HALO_PAD);
+  const stackedTurn = width - left - right < 360;
+  const short = height < 640;
+  const handFit = portraitHandFit(
+    availableWidth,
+    Math.max(state.hands[seat].length, 14 - 3 * state.melds[seat].length),
+    // Don't grow the hand after a claim on short phones. The melds share
+    // this space with the controls and the discard pool.
+    short ? { min: 30, max: 36, wrapped: 38 } : undefined,
+  );
   // Solo's matchCode is the placeholder `'SOLO'`; the trailing chrome
   // renders a `SOLO` badge in its place so the user still knows what
   // kind of match they're in. Online / LAN matches keep the real
@@ -141,8 +159,8 @@ export function PortraitShell({
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 8,
-          paddingHorizontal: 12,
+          gap: 6,
+          paddingHorizontal: 8,
           paddingTop: 12,
           // Floor for chrome → first-row separation at the no-scroll
           // start state. Trimmed (8 → 2) so the self-player status
@@ -173,7 +191,7 @@ export function PortraitShell({
             }
           />
         </View>
-        <MenuPill onPress={() => setMenuOpen(true)} />
+        <MatchMenuButton onPress={() => setMenuOpen(true)} />
       </View>
       <View
         style={{
@@ -243,10 +261,11 @@ export function PortraitShell({
         }}
       >
         <View
+          testID="portrait-pool"
           style={{
             flex: 1,
             backgroundColor: felt.bottom,
-            borderColor: 'rgba(255,255,255,0.12)',
+            borderColor: MENU.hairline,
             borderWidth: 1,
             borderRadius: 12,
             // Tightened (8 → 4) for the same reason — extra
@@ -301,7 +320,7 @@ export function PortraitShell({
         style={{
           // Matches the trimmed `paddingHorizontal: 8` on the
           // opponent and discard-pool sections above.
-          paddingHorizontal: 8,
+          paddingHorizontal: ACTION_PAD,
           // Small (4) — the breathing room between the pool and
           // the action zone is owned by the pool section's
           // `paddingBottom`, not by this one. Keeping this tight
@@ -310,9 +329,9 @@ export function PortraitShell({
           // rather than floating in dead felt.
           paddingTop: 4,
           paddingBottom: 4,
-          gap: 8,
+          gap: short ? 4 : 8,
           backgroundColor: felt.top,
-          borderTopColor: 'rgba(0,0,0,0.12)',
+          borderTopColor: MENU.hairline,
           borderTopWidth: 1,
         }}
       >
@@ -332,7 +351,7 @@ export function PortraitShell({
                   style={{
                     fontSize: 10,
                     fontWeight: '800',
-                    color: 'rgba(255,255,255,0.7)',
+                    color: MENU.text2,
                     letterSpacing: 0.5,
                   }}
                 >
@@ -369,7 +388,12 @@ export function PortraitShell({
         ) : null}
 
         {dismissCoach ? (
-          <CoachingHintBar state={state} seat={seat} size="card" onDismiss={dismissCoach} />
+          <CoachingHintBar
+            state={state}
+            seat={seat}
+            size={short ? 'line' : 'card'}
+            onDismiss={dismissCoach}
+          />
         ) : null}
 
         {/* SortPicker sits flush-right above the hand so the user can
@@ -389,11 +413,13 @@ export function PortraitShell({
             flexWrap: 'wrap',
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: stackedTurn ? 38 : 26 }}
+          >
             {/* Compact YOUR TURN pill (smaller font + width) so it
                 shares the row with the slim SortPicker on a 393-px
                 portrait viewport without wrapping. */}
-            {myTurn ? <YourTurnBadge needsDraw={needsDraw} compact /> : null}
+            {myTurn ? <YourTurnBadge needsDraw={needsDraw} compact stacked={stackedTurn} /> : null}
           </View>
           <View style={{ marginLeft: 'auto' }}>
             {/* Slim segmented picker — shrunk padding + smaller font
@@ -413,10 +439,19 @@ export function PortraitShell({
               flex stretched it left-aligned. The halo's still
               relative to this centred wrapper, so it tracks the
               hand correctly. */}
-          <View style={{ position: 'relative', padding: 4, alignSelf: 'center' }}>
+          <View
+            style={{
+              position: 'relative',
+              padding: HALO_PAD,
+              alignSelf: 'center',
+              width: handFit.rowWidth + 2 * HALO_PAD,
+            }}
+          >
             {myTurn && !needsDraw ? <YourHandActiveHalo /> : null}
             <Hand
               tiles={state.hands[seat]}
+              tileWidth={handFit.tileWidth}
+              availableWidth={handFit.rowWidth}
               onTileClick={myTurn && state.hasDrawn ? onTileTap : undefined}
               sortMode={sortMode}
               drawnTileId={drawnTileId}
@@ -450,38 +485,38 @@ function ChromeTrailing({ showCode, matchCode, viewers }: ChromeTrailingProps) {
   const hasViewers = viewers !== null && viewers > 0;
   if (!showCode && !isSolo && !hasViewers) return null;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 }}>
       {showCode && matchCode ? (
         <Text
+          numberOfLines={1}
           style={{
             fontSize: 11,
             fontWeight: '800',
-            color: COLORS.red,
-            letterSpacing: 1.2,
+            color: MENU.gold,
+            letterSpacing: 0.6,
           }}
         >
           #{matchCode}
         </Text>
       ) : null}
       {/* `SOLO` reads as an identity badge for the offline flow —
-          no `#` prefix because there's nothing to share, and the
-          ink3 grey instead of the red used for shareable codes
-          signals "informational, not actionable". */}
+          no `#` prefix because there's nothing to share, and muted
+          text instead of the gold used for shareable codes signals
+          "informational, not actionable". */}
       {isSolo ? (
         <Text
+          numberOfLines={1}
           style={{
             fontSize: 11,
             fontWeight: '800',
-            color: COLORS.ink3,
-            letterSpacing: 1.2,
+            color: MENU.text3,
+            letterSpacing: 0.8,
           }}
         >
           {m.solo.toUpperCase()}
         </Text>
       ) : null}
-      {viewers && viewers > 0 ? (
-        <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '600' }}>👁 {viewers}</Text>
-      ) : null}
+      <ViewerCount viewers={viewers} />
     </View>
   );
 }
@@ -502,7 +537,9 @@ function InlineScores() {
   const allZero = SEATS.every((s) => state.scoreboard[s] === 0);
   if (allZero) return null;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+    <View
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1, minWidth: 0 }}
+    >
       {SEATS.map((s) => {
         const isDealer = s === state.dealer;
         const seatWind = seatWindFor(state.dealer, s);
@@ -515,7 +552,7 @@ function InlineScores() {
                 fontFamily: 'Noto Serif TC',
                 fontSize: 11,
                 fontWeight: '700',
-                color: isDealer ? COLORS.red : COLORS.ink2,
+                color: isDealer ? MENU.gold : MENU.text2,
               }}
             >
               {WIND_GLYPH[seatWind]}
@@ -524,7 +561,7 @@ function InlineScores() {
               style={{
                 fontSize: 10,
                 fontWeight: '800',
-                color: isDealer ? COLORS.red : COLORS.ink2,
+                color: isDealer ? MENU.gold : MENU.text2,
               }}
             >
               {sign}
@@ -534,30 +571,5 @@ function InlineScores() {
         );
       })}
     </View>
-  );
-}
-
-/**
- * Standalone ☰ pill rendered next to `GameStatusBar` on mobile.
- * Hosts its own background so it can sit outside the status pill
- * — keeping the GameStatusBar a single row even with `YOUR TURN`
- * surfaced.
- */
-function MenuPill({ onPress }: { onPress: () => void }) {
-  const { m } = useI18n();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={m.openMenu}
-      style={({ pressed }) => ({
-        paddingHorizontal: 12,
-        paddingVertical: 7,
-        ...PANEL_ON_FELT,
-        ...(pressed ? { backgroundColor: COLORS.creamLow } : null),
-      })}
-    >
-      <Text style={{ fontSize: 16, fontWeight: '700', color: COLORS.ink }}>☰</Text>
-    </Pressable>
   );
 }

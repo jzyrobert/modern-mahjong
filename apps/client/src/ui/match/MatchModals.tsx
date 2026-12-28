@@ -1,8 +1,6 @@
 import type { Seat } from '@mahjong/game-logic';
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
-import { useGame } from '../../state/game';
-import { resolveRenderer } from '../../three/renderer';
 import { GameLog } from './GameLog';
 import { matchShortcutAction } from './keyboardShortcuts';
 import { MenuSheet } from './MenuSheet';
@@ -11,7 +9,6 @@ import { PlayersSheet } from './PlayersSheet';
 import { ScoringRulesSheet } from './ScoringRulesSheet';
 import { SettingsPanel } from './SettingsPanel';
 import { ShortcutsModal } from './ShortcutsModal';
-import type { SheetTheme } from './sheetTheme';
 import { TileReferenceSheet } from './TileReferenceSheet';
 
 interface MatchModalsProps {
@@ -39,9 +36,6 @@ interface MatchModalsProps {
    *  Driven by `DesktopShell` — mobile shells leave it false / omit
    *  it and keep the bottom-sheet pattern. */
   menuVariant?: 'sheet' | 'sidePanel';
-  /** Sheet chrome. Omit to follow the resolved renderer: the 3D table
-   *  gets the dark glass language, the classic shells keep paper. */
-  theme?: SheetTheme;
 }
 
 /**
@@ -73,11 +67,7 @@ export function MatchModals({
   onLeave,
   onSendChat,
   menuVariant = 'sheet',
-  theme,
 }: MatchModalsProps) {
-  const rendererChoice = useGame((s) => s.settings.renderer);
-  const resolvedTheme: SheetTheme =
-    theme ?? (resolveRenderer(rendererChoice) === '3d' ? 'glass' : 'paper');
   const MenuComponent = menuVariant === 'sidePanel' ? MenuSidePanel : MenuSheet;
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
@@ -110,31 +100,12 @@ export function MatchModals({
         onOpenShortcuts={() => setShortcutsOpen(true)}
         onLeave={onLeave}
         onSendChat={onSendChat}
-        theme={resolvedTheme}
       />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <GameLog
-        open={logOpen}
-        onClose={() => setLogOpen(false)}
-        mySeat={mySeat}
-        theme={resolvedTheme}
-      />
-      <TileReferenceSheet
-        open={referenceOpen}
-        onClose={() => setReferenceOpen(false)}
-        theme={resolvedTheme}
-      />
-      <ScoringRulesSheet
-        open={scoringOpen}
-        onClose={() => setScoringOpen(false)}
-        theme={resolvedTheme}
-      />
-      <PlayersSheet
-        open={playersOpen}
-        onClose={() => setPlayersOpen(false)}
-        mySeat={mySeat}
-        theme={resolvedTheme}
-      />
+      <GameLog open={logOpen} onClose={() => setLogOpen(false)} mySeat={mySeat} />
+      <TileReferenceSheet open={referenceOpen} onClose={() => setReferenceOpen(false)} />
+      <ScoringRulesSheet open={scoringOpen} onClose={() => setScoringOpen(false)} />
+      <PlayersSheet open={playersOpen} onClose={() => setPlayersOpen(false)} mySeat={mySeat} />
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </>
   );

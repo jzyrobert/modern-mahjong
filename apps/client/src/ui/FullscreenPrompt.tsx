@@ -2,31 +2,10 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useTutorial } from '../state/tutorial';
-import { useRenderer } from '../three/renderer';
-import { COLORS } from './colors';
 import { FullscreenIcon } from './menu/icons';
+import { MENU } from './menu/palette';
 import { TouchTarget } from './TouchTarget';
 import { useIsLandscape } from './useOrientation';
-
-/**
- * Over the Three.js shells the prompt wears the HUD's glass language —
- * a secondary pill (dark glass, gold-tinted hairline) so the only gold
- * fill on screen stays the primary CTA / active turn. The classic
- * shells keep the original gold chip.
- */
-const GLASS_PROMPT = {
-  bg: 'rgba(14,20,17,0.78)',
-  bgPressed: 'rgba(30,38,33,0.9)',
-  border: 'rgba(216,168,90,0.55)',
-  fg: 'rgba(255,255,255,0.92)',
-  gold: '#d8a85a',
-  dismissBg: 'rgba(14,20,17,0.9)',
-  // Secondary text that *measures* ≥ 0.62 alpha on screen: the label
-  // sits on a translucent pill over a bright felt, and 0.72 on a 0.78
-  // pill read as ~0.55 grey to the round-5 critic. A denser pill and
-  // 0.84 ink keep it a secondary label that still clears 4.5:1.
-  dismissFg: 'rgba(255,255,255,0.84)',
-} as const;
 
 /**
  * Surfaces that host the prompt *inline* (the wide lobby's header on a
@@ -54,6 +33,14 @@ function subscribeClaims(fn: () => void): () => void {
 }
 const readClaims = () => inlineClaims > 0;
 const readNoClaims = () => false;
+// Changing from the lobby header to the table must keep a prior dismissal.
+let dismissedForLandscape = false;
+const readDismissed = () => dismissedForLandscape;
+function setDismissed(value: boolean) {
+  if (dismissedForLandscape === value) return;
+  dismissedForLandscape = value;
+  for (const notify of claimListeners) notify();
+}
 
 /**
  * Browsers reject `Element.requestFullscreen()` outside a user-activation
@@ -90,14 +77,14 @@ const readNoClaims = () => false;
  * iOS / Android, and the OS already handles fullscreen via its own
  * shell). SSR-safe — every DOM access is gated on `typeof document`.
  */
-export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) {
+export function FullscreenPrompt({ inline = false }: { inline?: boolean | 'table' } = {}) {
   const { m } = useI18n();
   const { height } = useWindowDimensions();
   const isLandscape = useIsLandscape();
   const [inFullscreen, setInFullscreen] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const dismissed = useSyncExternalStore(subscribeClaims, readDismissed, readNoClaims);
   const tutorialShowing = useTutorial((s) => s.active !== null || s.justCompleted !== null);
-  const glass = useRenderer() === '3d' || inline;
+  const compact = inline === 'table';
   const claimed = useSyncExternalStore(subscribeClaims, readClaims, readNoClaims);
   // An inline host owns the prompt while mounted (see `claimInlinePrompt`).
   useEffect(() => (inline ? claimInlinePrompt() : undefined), [inline]);
@@ -134,17 +121,9 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
   if (!inline && claimed) return null;
 
   return (
-    // Top-right corner. The post-V2_3 landscape layout puts the ☰
-    // menu pill at top-LEFT in the chrome row, so placing the
-    // fullscreen prompt there now intercepts the menu tap. The right
-    // edge of the chrome row hosts the rightmost `DenseOppRow` strip
-    // — non-interactive (no Pressable wrap), and the prompt
-    // self-hides as soon as the user accepts / dismisses, so the
-    // brief visual overlap with the opponent's name + countdown is
-    // acceptable. `pointerEvents="box-none"` so the wrapper itself
-    // doesn't catch taps — only its Pressable children do.
     <View
       pointerEvents="box-none"
+      testID="fullscreen-prompt"
       style={
         inline
           ? // In a header row: the two pills side by side, scrolling with
@@ -157,69 +136,54 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
         onPress={requestWebFullscreen}
         accessibilityRole="button"
         accessibilityLabel={m.enterFullscreen}
-        style={({ pressed }) =>
-          glass
-            ? {
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 6,
-                paddingHorizontal: 12,
-                paddingVertical: 7,
-                borderRadius: inline ? 12 : 999,
-                ...(inline ? { minHeight: 44, paddingHorizontal: 9 } : {}),
-                backgroundColor: pressed ? GLASS_PROMPT.bgPressed : GLASS_PROMPT.bg,
-                borderWidth: 1,
-                borderColor: GLASS_PROMPT.border,
-                boxShadow: '0px 12px 40px rgba(0,0,0,0.35)',
-              }
-            : {
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 5,
-                paddingHorizontal: 9,
-                paddingVertical: 5,
-                borderRadius: 8,
-                backgroundColor: pressed ? '#c89432' : 'rgba(216,168,90,0.95)',
-                borderWidth: 1,
-                borderColor: '#a87f24',
-                boxShadow: '0px 2px 6px rgba(0,0,0,0.25)',
-              }
-        }
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 6,
+          paddingHorizontal: compact ? 0 : inline ? 9 : 12,
+          paddingVertical: compact ? 0 : 7,
+          borderRadius: inline ? 12 : 999,
+          ...(inline ? { minHeight: 44 } : {}),
+          ...(compact ? { width: 44 } : {}),
+          backgroundColor: pressed ? MENU.jade : MENU.glassBg,
+          borderWidth: 1,
+          borderColor: MENU.goldEdge,
+          boxShadow: MENU.shadowSoft,
+        })}
       >
-        <FullscreenIcon size={inline ? 16 : 14} color={glass ? GLASS_PROMPT.gold : '#3a2c0d'} />
-        <Text
-          style={{
-            fontSize: glass ? 10 : 9,
-            lineHeight: 14,
-            fontWeight: glass ? '800' : '900',
-            color: glass ? GLASS_PROMPT.fg : '#3a2c0d',
-            letterSpacing: glass ? 1.6 : 0.5,
-          }}
-        >
-          {m.fullscreen}
-        </Text>
+        <FullscreenIcon size={compact ? 21 : inline ? 16 : 14} color={MENU.goldHi} />
+        {!compact && (
+          <Text
+            style={{
+              fontSize: 10,
+              lineHeight: 14,
+              fontWeight: '800',
+              color: MENU.text,
+              letterSpacing: 1.6,
+            }}
+          >
+            {m.fullscreen}
+          </Text>
+        )}
       </Pressable>
       <TouchTarget
         // Stacked, it borrows the edge of the taller button above: the match has
         // controls of its own right below.
-        slop={
-          inline
-            ? { top: 8, bottom: 8, left: 6, right: 3 }
-            : { top: glass ? 8 : 10, bottom: glass ? 2 : 5, left: 8 }
-        }
+        slop={inline ? {} : { top: 8, bottom: 2, left: 8 }}
         onPress={() => setDismissed(true)}
         accessibilityRole="button"
         accessibilityLabel={m.dismissFullscreen}
         style={({ pressed }) => ({
-          marginTop: inline ? 0 : glass ? 4 : 2,
+          marginTop: inline ? 0 : 4,
           alignSelf: inline ? 'center' : 'flex-end',
-          paddingHorizontal: glass ? 9 : 6,
-          paddingVertical: glass ? 3 : 2,
+          paddingHorizontal: 9,
+          paddingVertical: 3,
           opacity: pressed ? 0.55 : 1,
-          backgroundColor: glass ? GLASS_PROMPT.dismissBg : 'rgba(0,0,0,0.62)',
-          borderWidth: glass ? 1 : 0,
-          borderColor: glass ? 'rgba(255,255,255,0.12)' : 'transparent',
-          borderRadius: glass ? 999 : 5,
+          backgroundColor: MENU.glassSolid,
+          borderWidth: 1,
+          borderColor: MENU.hairline,
+          borderRadius: 999,
           ...(inline
             ? {
                 width: 44,
@@ -233,11 +197,11 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
       >
         <Text
           style={{
-            fontSize: inline ? 16 : glass ? 10 : 8,
+            fontSize: inline ? 16 : 10,
             lineHeight: inline ? 20 : 14,
             fontWeight: '800',
-            color: glass ? GLASS_PROMPT.dismissFg : COLORS.paper,
-            letterSpacing: glass ? 1.2 : 0.5,
+            color: MENU.text2,
+            letterSpacing: 1.2,
             textTransform: 'uppercase',
           }}
         >

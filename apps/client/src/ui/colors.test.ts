@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { CAPTION_ON_FELT, CLAIM_BUTTON, COLORS } from './colors';
 import { SEAT_COLOR } from './match/seatColor';
 import { FELT_SKINS } from './match/skins';
 import { MENU } from './menu/palette';
@@ -9,10 +8,12 @@ type Rgb = [number, number, number];
 
 const hex = (s: string): Rgb => [1, 3, 5].map((i) => Number.parseInt(s.slice(i, i + 2), 16)) as Rgb;
 
-/** A translucent white, as it looks on `ground`. */
-function whiteOn(rgba: string, ground: Rgb): Rgb {
-  const alpha = Number(/^rgba\(255,255,255,([\d.]+)\)$/.exec(rgba)![1]);
-  return ground.map((v) => 255 * alpha + v * (1 - alpha)) as Rgb;
+/** Composite the text or glass over the actual surface underneath it. */
+function over(color: string, ground: Rgb): Rgb {
+  if (color.startsWith('#')) return hex(color);
+  const channels = color.slice(5, -1).split(',').map(Number);
+  const alpha = channels[3]!;
+  return ground.map((v, i) => channels[i]! * alpha + v * (1 - alpha)) as Rgb;
 }
 
 const luminance = (rgb: Rgb) => {
@@ -32,44 +33,50 @@ function contrast(a: Rgb, b: Rgb): number {
 /** What WCAG AA asks of text this small. */
 const READABLE = 4.5;
 
-describe('small text on the paper theme is readable', () => {
-  it.each(['paperHi', 'paper', 'cream', 'creamLow'] as const)('captions on %s', (ground) => {
-    expect(contrast(hex(COLORS.ink3), hex(COLORS[ground]))).toBeGreaterThan(READABLE);
+describe('web table contrast', () => {
+  it.each(Object.entries(FELT_SKINS))(
+    'glass controls and captions on the %s felt',
+    (_, { top, bottom }) => {
+      for (const felt of [top, bottom].map(hex)) {
+        expect(contrast(over(MENU.captionOnFelt, felt), felt)).toBeGreaterThan(READABLE);
+        for (const surface of [MENU.glassSolid, MENU.glassBg, MENU.glassQuiet]) {
+          const bg = over(surface, felt);
+          for (const label of [MENU.text, MENU.text2, MENU.goldHi, MENU.redHi, MENU.successHi]) {
+            expect(contrast(over(label, bg), bg), label).toBeGreaterThan(READABLE);
+          }
+        }
+      }
+    },
+  );
+
+  it.each([MENU.void0, MENU.void1, MENU.voidMid])('muted captions over %s', (surface) => {
+    const bg = hex(surface);
+    expect(contrast(over(MENU.text3, bg), bg)).toBeGreaterThan(READABLE);
   });
 
-  it('the seat whose turn it is, and the chosen option, in a replay', () => {
-    expect(contrast(hex('#ffffff'), hex(COLORS.red))).toBeGreaterThan(READABLE);
-    expect(contrast(hex(COLORS.ink), hex(COLORS.accentSalmonSwatch))).toBeGreaterThan(READABLE);
+  it.each([MENU.gold, MENU.goldHi, MENU.goldPressed])(
+    'primary actions and selected options on %s',
+    (surface) => {
+      expect(contrast(hex(MENU.goldInk), hex(surface))).toBeGreaterThan(READABLE);
+    },
+  );
+
+  it('dealer marks and secondary claim actions', () => {
+    expect(contrast(hex('#ffffff'), hex(MENU.red))).toBeGreaterThan(READABLE);
+    for (const fill of [MENU.fill, MENU.fillHi, MENU.goldTint]) {
+      expect(contrast(hex(MENU.text), over(fill, hex(MENU.void1)))).toBeGreaterThan(READABLE);
+    }
   });
 
-  it.each(Object.entries(SEAT_COLOR))('the winner of a saved replay, %s seat', (_, seat) => {
-    expect(contrast(hex(MENU.goldInk), hex(seat))).toBeGreaterThan(READABLE);
-  });
+  it.each(Object.entries(SEAT_COLOR))(
+    'initials, wind and winner labels on the %s seat',
+    (_, seat) => {
+      expect(contrast(hex(MENU.goldInk), hex(seat))).toBeGreaterThan(READABLE);
+    },
+  );
 
   it('a mistake on its own tint in the review', () => {
     // The tint over the glass sheet at its lightest.
     expect(contrast(hex(MISTAKE_TEXT), hex('#503d37'))).toBeGreaterThan(READABLE);
-  });
-
-  it.each(['paperHi', 'paper', 'cream', 'creamLow', 'botSwatch'] as const)(
-    'bot labels on %s',
-    (ground) => {
-      expect(contrast(hex(COLORS.bot), hex(COLORS[ground]))).toBeGreaterThan(READABLE);
-    },
-  );
-
-  it('the selected choice', () => {
-    expect(contrast(hex(COLORS.red), hex(COLORS.accentSalmonSwatch))).toBeGreaterThan(READABLE);
-  });
-
-  it.each(Object.entries(CLAIM_BUTTON))('the %s button', (_, { bg, pressed, fg }) => {
-    expect(contrast(hex(fg), hex(bg))).toBeGreaterThan(READABLE);
-    expect(contrast(hex(fg), hex(pressed))).toBeGreaterThan(READABLE);
-  });
-
-  it.each(Object.entries(FELT_SKINS))('captions on the %s felt', (_, { top, bottom }) => {
-    for (const felt of [top, bottom].map(hex)) {
-      expect(contrast(whiteOn(CAPTION_ON_FELT, felt), felt)).toBeGreaterThan(READABLE);
-    }
   });
 });

@@ -3,7 +3,7 @@ import Svg, { Line, Path, Rect } from 'react-native-svg';
 /**
  * Transport + chrome icons for the glass replay player — inline strokes
  * that paint with `color`, like `menu/icons.tsx` (asset policy §5: no
- * emoji, no bitmaps). The paper scrubber keeps its text glyphs.
+ * emoji, no bitmaps).
  */
 interface IconProps {
   size?: number;

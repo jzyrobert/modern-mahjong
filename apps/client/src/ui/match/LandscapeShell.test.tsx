@@ -22,6 +22,7 @@ vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
 vi.mock('../Hand', () => ({ Hand: () => <div data-testid="mock-hand" /> }));
+vi.mock('../useOrientation', () => ({ useIsLandscape: () => true }));
 vi.mock('./SharedDiscardPool', () => ({
   SharedDiscardPool: () => <div data-testid="mock-discard-pool" />,
 }));

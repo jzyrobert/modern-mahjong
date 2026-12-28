@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import { useI18n } from '../../../i18n';
+import { GLASS, glassStyle } from '../../../ui/match/tableGlass';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
-import { GLASS, glassStyle } from './glass';
 
 export interface TurnChipProps {
   /** It is the user's turn (draw or discard). */

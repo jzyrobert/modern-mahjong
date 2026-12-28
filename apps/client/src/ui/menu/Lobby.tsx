@@ -305,7 +305,7 @@ export function Lobby() {
         </View>
       </View>
       {quickMatchError ? (
-        <Text style={{ fontSize: 12, color: '#e59a8b', fontWeight: '700', lineHeight: 16 }}>
+        <Text style={{ fontSize: 12, color: MENU.redHi, fontWeight: '700', lineHeight: 16 }}>
           {quickMatchErrorText(quickMatchError.errorCode, locale, quickMatchError.status)}
         </Text>
       ) : null}
@@ -427,7 +427,7 @@ export function Lobby() {
         {t.joinLanMatch}
       </GlassButton>
       {hostError ? (
-        <Text style={{ fontSize: 12, color: '#e59a8b', fontWeight: '700', lineHeight: 16 }}>
+        <Text style={{ fontSize: 12, color: MENU.redHi, fontWeight: '700', lineHeight: 16 }}>
           {hostError}
         </Text>
       ) : null}
@@ -822,7 +822,7 @@ export function OnlineConnectionStatus({ compact = false }: { compact?: boolean 
     const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
     return (
       <View style={{ gap: 2 }}>
-        <Text style={{ fontSize: compact ? 11 : 12, color: '#e59a8b', fontWeight: '800' }}>
+        <Text style={{ fontSize: compact ? 11 : 12, color: MENU.redHi, fontWeight: '800' }}>
           {t.serverUnreachable}
         </Text>
         <Text style={TYPE.small}>

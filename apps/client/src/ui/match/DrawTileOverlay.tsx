@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Animated, Dimensions, Easing, View } from 'react-native';
 import { useGame } from '../../state/game';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from '../Tile';
+import { IGNORE_TUTORIAL_CHROME } from '../tutorial/chromeRects';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 
 /** Y-anchor for the at-rest `MobileDrawCue` and the post-tap popup
@@ -232,6 +233,10 @@ export function DrawTileOverlay() {
 
   return (
     <View
+      // A flipping tile becomes edge-on and disappears from the chrome
+      // scan for one frame. Including it can move Done during a press.
+      {...IGNORE_TUTORIAL_CHROME}
+      aria-hidden
       pointerEvents="none"
       style={{
         position: 'absolute',

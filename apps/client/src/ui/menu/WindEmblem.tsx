@@ -1,5 +1,7 @@
+import { useId } from 'react';
 import { Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { MENU } from './palette';
 
 interface WindEmblemProps {
   /** Wind glyph to show on the emblem face — defaults to 東. */
@@ -9,10 +11,11 @@ interface WindEmblemProps {
 }
 
 /**
- * Hero emblem on the lobby — a single ivory wind-tile with a deep-red
- * Chinese character on its face. Decorative, no interaction.
+ * Decorative wind tile for saved replays and the empty library.
  */
 export function WindEmblem({ wind = '東', size = 100 }: WindEmblemProps) {
+  // The shelf can have many copies. Each SVG needs its own gradient IDs.
+  const uid = `we${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const r = size * 0.14;
   const h = size * 1.32;
   return (
@@ -31,20 +34,24 @@ export function WindEmblem({ wind = '東', size = 100 }: WindEmblemProps) {
     >
       <Svg width={size} height={h} viewBox={`0 0 ${size} ${h}`}>
         <Defs>
-          <LinearGradient id="we-side" x1="0" x2="0" y1="0" y2="1">
+          <LinearGradient id={`${uid}-side`} x1="0" x2="0" y1="0" y2="1">
             <Stop offset="0%" stopColor="#e3d8c0" />
             <Stop offset="100%" stopColor="#bfae8c" />
           </LinearGradient>
-          {/* Face gradient straddles the lobby bg `#f1eadc` so the
-              face reads as warm paper with subtle depth without
-              looking like a different shade laid on the page. */}
-          <LinearGradient id="we-face" x1="0" x2="0" y1="0" y2="1">
+          <LinearGradient id={`${uid}-face`} x1="0" x2="0" y1="0" y2="1">
             <Stop offset="0%" stopColor="#f4ede0" />
             <Stop offset="100%" stopColor="#e6dec9" />
           </LinearGradient>
         </Defs>
-        <Rect x={0} y={size * 0.05} width={size} height={size * 1.27} rx={r} fill="url(#we-side)" />
-        <Rect x={0} y={0} width={size} height={size * 1.21} rx={r} fill="url(#we-face)" />
+        <Rect
+          x={0}
+          y={size * 0.05}
+          width={size}
+          height={size * 1.27}
+          rx={r}
+          fill={`url(#${uid}-side)`}
+        />
+        <Rect x={0} y={0} width={size} height={size * 1.21} rx={r} fill={`url(#${uid}-face)`} />
         <Rect
           x={2}
           y={2}
@@ -75,7 +82,7 @@ export function WindEmblem({ wind = '東', size = 100 }: WindEmblemProps) {
             fontWeight: '700',
             fontSize: size * 0.78,
             lineHeight: size * 0.78,
-            color: '#b14d3a',
+            color: MENU.red,
           }}
         >
           {wind}

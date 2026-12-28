@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import {
   CHROME_MAX_HEIGHT,
   chromeSignature,
@@ -12,6 +12,8 @@ import {
   OVERLAY_ATTR,
   TARGET_ATTR,
 } from './chromeRects';
+
+afterEach(() => document.body.replaceChildren());
 
 const phone = { width: 412, height: 915 };
 
@@ -79,6 +81,25 @@ describe('collectChromeRects (DOM walk)', () => {
       ({ ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height }) as DOMRect;
     return node;
   }
+
+  test('reserves a meld tray once while tiles move into it, ignoring the temporary draw', () => {
+    const tray = { left: 100, top: 680, width: 142, height: 32 };
+    const group = el('div', { 'data-tutorial-group': '1' }, tray);
+    const moving = { left: 190, top: 410, width: 18, height: 24 };
+    group.appendChild(el('div', { 'aria-label': '7 pin' }, moving));
+    group.appendChild(el('div', { dir: 'auto' }, moving, 'PROMOTED GANG'));
+    const draw = el('div', { 'data-tutorial-ignore': '1' }, moving);
+    draw.appendChild(el('div', { 'data-testid': 'tile-back' }, moving));
+    document.body.append(group, draw);
+    expect(
+      collectChromeRects({
+        doc: document,
+        origin: { x: 0, y: 0 },
+        viewport: phone,
+        activeTargetId: null,
+      }),
+    ).toEqual([tray]);
+  });
 
   test('skips the overlay, the active target subtree and tile glyphs; keeps controls and labels', () => {
     document.body.innerHTML = '';

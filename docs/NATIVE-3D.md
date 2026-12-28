@@ -1,13 +1,12 @@
 # Bringing the 3D renderer to the native (Android) app
 
-Status: **assessment only, not scheduled.** Written after PR #434 (the
-Three.js rewrite) so the next person to ask "is the expo-gl port easy?" has
-the answer and the numbers without re-surveying the tree.
+> **Archived assessment.** Android builds and distribution have been retired.
+> Play on [the web](https://mahjong.robertj.in) in 2D or 3D, including on Android phones.
+> The [deployment guide](DEPLOY.md#android-apk) describes the current web release.
 
-**Short answer: no.** It is a medium-to-large project (weeks, not days) with
-its own verification problem. Two cheaper routes are listed at the end.
+This assessment followed PR #434 and records the cost of an expo-gl port at that time.
 
-## What the native app does today
+## How the native app worked at the time
 
 `apps/client/src/three/entry.tsx` is a native stub exporting `null`s; Metro
 picks `entry.web.tsx` on web (ARCHITECTURE.md §3). `resolveRenderer()`

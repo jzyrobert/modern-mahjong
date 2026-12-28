@@ -685,8 +685,6 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
             cursor: 'pointer',
             pointerEvents: 'auto',
             borderRadius: 6,
-            minWidth: 30,
-            minHeight: 30,
           }}
         />
       ) : null}

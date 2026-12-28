@@ -40,7 +40,7 @@ const LazyConfirmLeaveMatchModal = lazy(() =>
  *                               host from `window.location.origin`
  *                               and treat the URL as a LAN join.
  *                               This is what makes the single URL the
- *                               host shares from `LanInviteCard` (or
+ *                               host shares from the LAN invite (or
  *                               the lobby's header-row Copy URL
  *                               button) work for browser guests on
  *                               the same Wi-Fi without needing the

@@ -58,7 +58,9 @@ test.describe('tutorial: basics', () => {
     // pace = 0; assert directly on step 6 ("Lesson complete!").
     await expect(page.getByText('Lesson complete!')).toBeVisible({ timeout: 30_000 });
 
-    await page.getByRole('button', { name: 'Done' }).click();
+    // Keep the pointer down through the discard animation and the next
+    // placement scan. The button must stay under the pointer on release.
+    await page.getByRole('button', { name: 'Done' }).click({ delay: 600 });
 
     // Lesson's "Lesson complete!" caption tears down — the post-
     // completion prompt that takes its place uses "Nice work!" as

@@ -602,7 +602,7 @@ test('phone landscape lobby: three columns above a felt band, bot skill controls
   const botsBox = (await bots.boundingBox())!;
   const rules = (await page.getByText('Rules', { exact: true }).first().boundingBox())!;
   expect(botsBox.x).toBeGreaterThan(rules.x + 40);
-  const controls = page.locator('fieldset[aria-label$="bot skill"]');
+  const controls = page.getByRole('radiogroup', { name: /bot skill$/ });
   await expect(controls).toHaveCount(3);
   const boxes = await controls.evaluateAll((els) =>
     els.map((el) => {
@@ -1006,10 +1006,11 @@ test('the scoring breakdown header names the players, not their seat indices', a
   const card = page.getByTestId('result-veil-card');
   await expect(card).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'View breakdown' }).dispatchEvent('click');
-  const title = page.getByText(/wins — 3 faan/);
+  const dialog = page.getByRole('dialog', { name: /wins — 3 faan/ });
+  const title = dialog.getByRole('heading', { name: /wins — 3 faan/ });
   await expect(title).toBeVisible({ timeout: 10_000 });
   await expect(title).not.toContainText(/Seat \d/);
-  await expect(page.getByText(/Discarded by you/i)).toBeVisible();
+  await expect(dialog.getByText(/Discarded by you/i)).toBeVisible();
   await expect(page.getByText(/by seat \d/i)).toHaveCount(0);
   expect(errors, 'console / page errors').toEqual([]);
 });

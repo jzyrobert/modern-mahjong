@@ -404,7 +404,7 @@ test.describe('classic coach-marks: chrome avoidance (phone)', () => {
       })
       .toBe('below:true:true');
     // Snug: the card docks CARD_GAP under the ring and covers the dimmed
-    // rules chips itself, instead of floating 90 px below with the notch
+    // rules summary itself, instead of floating 90 px below with the notch
     // aimed at them (round-4 critic, issue 2).
     const snug = await page.evaluate(() => globalThis.__MAHJONG_TEST_TUTORIAL_LAYOUT__);
     expect(snug?.placement.gap).toBeLessThanOrEqual(14.5);
@@ -413,7 +413,7 @@ test.describe('classic coach-marks: chrome avoidance (phone)', () => {
     const breakdown = (await page
       .getByRole('button', { name: 'View breakdown' })
       .boundingBox()) as Box;
-    const rules = (await page.getByText('Minimum faan').boundingBox()) as Box;
+    const rules = (await page.getByRole('button', { name: 'Show rules' }).boundingBox()) as Box;
     expect(contains(halo, hand)).toBe(true);
     expect(contains(halo, breakdown)).toBe(true);
     expect(rules.y).toBeGreaterThan(halo.y + halo.height);
@@ -541,9 +541,7 @@ test.describe('classic coach-marks: landscape side dock', () => {
     });
   });
 
-  test('dice step: the ring is trimmed above the hand row instead of bisecting it', async ({
-    page,
-  }) => {
+  test('dice step: the ring encloses all four rolls and clears the hand', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
     await page.evaluate(() => {
@@ -571,11 +569,11 @@ test.describe('classic coach-marks: landscape side dock', () => {
       )
       .toBe('clear');
     const layout = await page.evaluate(() => globalThis.__MAHJONG_TEST_TUTORIAL_LAYOUT__);
-    expect(layout?.open?.bottom).toBe(true);
-    // The dice card still shows its rolls above the cut.
-    const dice = (await page.getByTestId('dice-ceremony-paper').boundingBox()) as Box;
+    // The compact dice card fits entirely above the hand.
+    expect(layout?.open?.bottom).toBe(false);
+    const dice = (await page.getByTestId('dice-ceremony-glass').boundingBox()) as Box;
     const halo = (await page.getByTestId('tutorial-halo').boundingBox()) as Box;
-    expect(halo.y + halo.height).toBeGreaterThan(dice.y + dice.height * 0.5);
+    expect(contains(halo, dice)).toBe(true);
   });
 
   test('halo clamps to the safe area, CTA keeps 44 px, fullscreen prompt hides', async ({
@@ -1013,7 +1011,7 @@ test.describe('3D coach-marks: tsumo button ring (phone)', () => {
     await expect(page.getByText('Winning a hand')).toBeVisible({ timeout: 15_000 });
     await page.getByTestId('tutorial-next').click();
     await expect(page.getByText("You're already winning!")).toBeVisible();
-    const button = page.getByRole('button', { name: /^Declare win \(tsumo/ });
+    const button = page.getByRole('button', { name: /^Declare win \(/ });
     await expect(button).toBeVisible();
     const halo = page.getByTestId('tutorial-halo');
     await expect
@@ -1062,7 +1060,7 @@ test.describe('3D coach-marks: tsumo button ring (desktop)', () => {
     await expect(page.getByText('Winning a hand')).toBeVisible({ timeout: 15_000 });
     await page.getByTestId('tutorial-next').click();
     await expect(page.getByText("You're already winning!")).toBeVisible();
-    const button = page.getByRole('button', { name: /^Declare win \(tsumo/ });
+    const button = page.getByRole('button', { name: /^Declare win \(/ });
     await expect(button).toBeVisible();
     const tiles = await ownHandTileBoxes(page);
     expect(tiles.length).toBeGreaterThan(0);

@@ -57,7 +57,9 @@ async function reachPostHandPopup(page: Page): Promise<void> {
   });
   // Drawn-game banner is unique to the resolved-panel render — the
   // win-only branches don't render in a draw.
-  await expect(page.getByText('Drawn game (wall empty)')).toBeVisible();
+  const result = page.getByRole('region', { name: 'Drawn game (wall empty)' });
+  await expect(result.getByText('Wall empty', { exact: true })).toBeVisible();
+  await expect(result.getByText('Drawn game', { exact: true })).toBeVisible();
 }
 
 test('post-hand SAVE button: tapping it persists the replay and toggles to SAVED', async ({
@@ -131,7 +133,9 @@ test('post-hand SAVE button: hidden when auto-record is on', async ({ page }) =>
       lastResult: { kind: 'draw', reason: 'wall-empty' },
     });
   });
-  await expect(page.getByText('Drawn game (wall empty)')).toBeVisible();
+  const result = page.getByRole('region', { name: 'Drawn game (wall empty)' });
+  await expect(result.getByText('Wall empty', { exact: true })).toBeVisible();
+  await expect(result.getByText('Drawn game', { exact: true })).toBeVisible();
 
   await expect(page.getByRole('button', { name: 'Save replay' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Replay saved — tap to discard' })).toBeHidden();

@@ -18,22 +18,21 @@ import {
 import { useI18n } from '../../i18n';
 import { patternDescription, patternName, patternNote, RULES_SHEET } from '../../i18n/patterns';
 import { TryRuleLink } from '../calculator/TryRuleLink';
-import { COLORS } from '../colors';
 import { Modal } from '../Modal';
+import { ChevronRightIcon } from '../menu/icons';
 import { Tile } from '../Tile';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { SheetBody } from './SheetBody';
 import { filterScoringRulesByCategory, SCORING_CATEGORY_ORDER } from './scoringRulesFilter';
 import { EXAMPLE_TILE_GAP, exampleTileWidth } from './sheetLayout';
-import { microLabel, type SheetPalette, type SheetTheme, sheetPalette } from './sheetTheme';
+import { GLASS_SHEET, microLabel } from './sheetTheme';
 import { useSheetPlacement } from './useSheetPlacement';
+
+const G = GLASS_SHEET;
 
 interface ScoringRulesSheetProps {
   open: boolean;
   onClose: () => void;
-  /** `paper` (default) is the classic cream sheet; `glass` is the 3D
-   *  HUD's dark panel — the categories fold into a glass accordion. */
-  theme?: SheetTheme;
 }
 
 /**
@@ -47,9 +46,7 @@ interface ScoringRulesSheetProps {
  * so the names + fan values stay in lockstep with `scoring.ts`. This
  * component is purely presentational.
  */
-export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRulesSheetProps) {
-  const glass = theme === 'glass';
-  const P = sheetPalette(theme);
+export function ScoringRulesSheet({ open, onClose }: ScoringRulesSheetProps) {
   const { t, locale } = useI18n();
   const text = RULES_SHEET[locale];
   // Glass accordion: the first category starts open, the rest fold to
@@ -57,6 +54,9 @@ export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRul
   const [openCat, setOpenCat] = useState<ScoringRuleCategory | null>(
     SCORING_CATEGORY_ORDER[0] ?? null,
   );
+  // Search opens every matching group. Players can fold individual
+  // results without losing their place in the unfiltered catalog.
+  const [folded, setFolded] = useState<ScoringRuleCategory[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [includeExtended, setIncludeExtended] = useState(true);
   const placement = useSheetPlacement();
@@ -70,26 +70,24 @@ export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRul
       open={open}
       title={t.menuScoringRules}
       onClose={onClose}
-      placement={glass ? placement : 'bottom'}
+      placement={placement}
       maxWidth={620}
-      variant={theme}
     >
       <SheetBody
-        theme={theme}
         testID="scoring-rules-body"
         contentContainerStyle={{
-          padding: glass ? 14 : 18,
+          padding: 14,
           paddingBottom: 28,
-          gap: glass ? 10 : 22,
+          gap: 10,
         }}
       >
         <Text
           style={{
-            fontSize: glass ? 13 : 12,
-            color: glass ? P.text2 : COLORS.ink3,
-            fontWeight: glass ? '500' : '600',
+            fontSize: 13,
+            color: G.text2,
+            fontWeight: '500',
             lineHeight: 18,
-            marginBottom: glass ? 4 : 0,
+            marginBottom: 4,
           }}
         >
           {text.intro}
@@ -105,23 +103,27 @@ export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRul
           <TextInput
             testID="scoring-rules-search"
             value={searchQuery}
-            onChangeText={setSearchQuery}
+            onChangeText={(value) => {
+              setFolded([]);
+              setSearchQuery(value);
+            }}
             placeholder={t.scoringSearchPlaceholder}
-            placeholderTextColor={glass ? P.text3 : COLORS.ink3}
+            placeholderTextColor={G.text3}
             accessibilityLabel={t.scoringSearchPlaceholder}
             autoCapitalize="none"
             autoCorrect={false}
             style={{
               flex: 1,
               minWidth: 180,
+              minHeight: 44,
               paddingHorizontal: 12,
               paddingVertical: 8,
               borderRadius: 10,
               borderWidth: 1,
-              borderColor: glass ? P.border : COLORS.hairline,
-              backgroundColor: glass ? P.surface : 'white',
-              color: glass ? P.text : COLORS.ink,
-              fontSize: 12,
+              borderColor: G.border,
+              backgroundColor: G.surface,
+              color: G.text,
+              fontSize: 16,
               fontWeight: '600',
             }}
           />
@@ -130,43 +132,26 @@ export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRul
             accessibilityRole="switch"
             accessibilityState={{ checked: includeExtended }}
             aria-checked={includeExtended}
-            onPress={() => setIncludeExtended((prev) => !prev)}
+            onPress={() => {
+              setFolded([]);
+              setIncludeExtended((prev) => !prev);
+            }}
             style={({ pressed }) => ({
+              minHeight: 44,
+              justifyContent: 'center',
               paddingHorizontal: 10,
               paddingVertical: 8,
               borderRadius: 10,
               borderWidth: 1,
-              borderColor: includeExtended
-                ? glass
-                  ? P.goldBorder
-                  : COLORS.ink2
-                : glass
-                  ? P.border
-                  : COLORS.hairline,
-              backgroundColor: includeExtended
-                ? glass
-                  ? 'rgba(216,168,90,0.16)'
-                  : '#f6edda'
-                : pressed
-                  ? glass
-                    ? P.surfaceHi
-                    : '#f4efe6'
-                  : glass
-                    ? P.surface
-                    : 'transparent',
+              borderColor: includeExtended ? G.goldBorder : G.border,
+              backgroundColor: includeExtended ? G.goldTint : pressed ? G.surfaceHi : G.surface,
             })}
           >
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: includeExtended ? '800' : '600',
-                color: includeExtended
-                  ? glass
-                    ? P.gold
-                    : COLORS.ink
-                  : glass
-                    ? P.text2
-                    : COLORS.ink3,
+                color: includeExtended ? G.gold : G.text2,
               }}
             >
               {text.extended(t.scoringShowExtended, includeExtended)}
@@ -179,7 +164,7 @@ export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRul
             style={{
               fontSize: 13,
               fontWeight: '600',
-              color: glass ? P.text2 : COLORS.ink3,
+              color: G.text2,
               paddingVertical: 12,
               textAlign: 'center',
             }}
@@ -189,96 +174,65 @@ export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRul
         ) : null}
         {groups.map(({ category: cat, rules }) => {
           const meta = text.categories[cat];
-          if (glass) {
-            const expanded = hasSearch || openCat === cat;
-            const lo = rules[0]?.faan ?? 0;
-            const hi = rules[rules.length - 1]?.faan ?? lo;
-            return (
-              <View
-                key={cat}
-                style={{
-                  borderRadius: 14,
-                  borderWidth: 1,
-                  borderColor: expanded ? P.goldBorder : P.border,
-                  backgroundColor: P.surface,
-                  overflow: 'hidden',
-                }}
-              >
-                <Pressable
-                  onPress={() => setOpenCat(expanded && !hasSearch ? null : cat)}
-                  accessibilityRole="button"
-                  accessibilityLabel={meta.title}
-                  accessibilityState={{ expanded }}
-                  aria-expanded={expanded}
-                  testID={`scoring-cat-${cat}`}
-                  style={({ pressed }) => ({
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 10,
-                    paddingHorizontal: 14,
-                    paddingVertical: 12,
-                    minHeight: 48,
-                    backgroundColor: pressed ? P.surfaceHi : 'transparent',
-                  })}
-                >
-                  <View style={{ flex: 1, gap: 3 }}>
-                    <Text style={microLabel(expanded ? P.gold : P.text)}>{meta.title}</Text>
-                    <Text
-                      style={{ fontSize: 12, lineHeight: 16, fontWeight: '500', color: P.text2 }}
-                    >
-                      {expanded
-                        ? meta.subtitle
-                        : text.patterns(rules.length, text.faan(lo === hi ? lo : `${lo}–${hi}`))}
-                    </Text>
-                  </View>
-                  <Text style={{ fontSize: 12, fontWeight: '800', color: P.text3 }}>
-                    {expanded ? '▴' : '▾'}
-                  </Text>
-                </Pressable>
-                {expanded ? (
-                  <Expand>
-                    {rules.map((r) => (
-                      <RuleCard
-                        key={`${r.name}-${r.english}`}
-                        rule={r}
-                        onClose={onClose}
-                        P={P}
-                        glass
-                      />
-                    ))}
-                  </Expand>
-                ) : null}
-              </View>
-            );
-          }
+          const expanded = hasSearch ? !folded.includes(cat) : openCat === cat;
+          const lo = rules[0]?.faan ?? 0;
+          const hi = rules[rules.length - 1]?.faan ?? lo;
           return (
-            <View key={cat} style={{ gap: 10 }}>
-              <View style={{ gap: 2 }}>
-                <Text style={{ fontWeight: '900', fontSize: 14, color: COLORS.ink2 }}>
-                  {meta.title}
-                </Text>
-                <Text
-                  style={{
-                    fontSize: 11,
-                    fontWeight: '600',
-                    color: COLORS.ink3,
-                    lineHeight: 15,
-                  }}
+            <View
+              key={cat}
+              style={{
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: expanded ? G.goldBorder : G.border,
+                backgroundColor: G.surface,
+                overflow: 'hidden',
+              }}
+            >
+              <Pressable
+                onPress={() => {
+                  if (!hasSearch) setOpenCat(expanded ? null : cat);
+                  else
+                    setFolded((prev) =>
+                      expanded ? [...prev, cat] : prev.filter((id) => id !== cat),
+                    );
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={meta.title}
+                accessibilityState={{ expanded }}
+                aria-expanded={expanded}
+                testID={`scoring-cat-${cat}`}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  paddingHorizontal: 14,
+                  paddingVertical: 12,
+                  minHeight: 48,
+                  backgroundColor: pressed ? G.surfaceHi : 'transparent',
+                })}
+              >
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={microLabel(expanded ? G.gold : G.text)}>{meta.title}</Text>
+                  <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '500', color: G.text2 }}>
+                    {expanded
+                      ? meta.subtitle
+                      : text.patterns(rules.length, text.faan(lo === hi ? lo : `${lo}–${hi}`))}
+                  </Text>
+                </View>
+                <View
+                  aria-hidden
+                  style={{ transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }}
                 >
-                  {meta.subtitle}
-                </Text>
-              </View>
-              <View style={{ gap: 12 }}>
-                {rules.map((r) => (
-                  <RuleCard
-                    key={`${r.name}-${r.english}`}
-                    rule={r}
-                    onClose={onClose}
-                    P={P}
-                    glass={false}
-                  />
-                ))}
-              </View>
+                  <ChevronRightIcon size={14} color={expanded ? G.gold : G.text2} />
+                </View>
+              </Pressable>
+              {expanded ? (
+                <Expand>
+                  {rules.map((r) => (
+                    <RuleCard key={`${r.name}-${r.english}`} rule={r} onClose={onClose} />
+                  ))}
+                </Expand>
+              ) : null}
             </View>
           );
         })}
@@ -331,25 +285,15 @@ function Expand({ children }: { children: React.ReactNode }) {
   );
 }
 
-function RuleCard({
-  rule,
-  onClose,
-  P,
-  glass,
-}: {
-  rule: ScoringRule;
-  onClose: () => void;
-  P: SheetPalette;
-  glass: boolean;
-}) {
+function RuleCard({ rule, onClose }: { rule: ScoringRule; onClose: () => void }) {
   const { locale } = useI18n();
   return (
     <View
       style={{
         gap: 8,
         padding: 12,
-        backgroundColor: glass ? 'rgba(0,0,0,0.22)' : COLORS.cream,
-        borderColor: glass ? P.hairline : COLORS.hairline,
+        backgroundColor: 'rgba(0,0,0,0.22)',
+        borderColor: G.hairline,
         borderWidth: 1,
         borderRadius: 12,
       }}
@@ -364,10 +308,10 @@ function RuleCard({
       >
         <Text
           style={{
-            fontFamily: glass ? P.serif : undefined,
-            fontWeight: glass ? '700' : '900',
-            fontSize: glass ? 17 : 16,
-            color: P.text,
+            fontFamily: G.serif,
+            fontWeight: '700',
+            fontSize: 17,
+            color: G.text,
           }}
         >
           {patternName(rule.name, locale)}
@@ -376,8 +320,8 @@ function RuleCard({
           <Text
             style={{
               fontSize: 12,
-              fontWeight: glass ? '600' : '700',
-              color: glass ? P.text2 : COLORS.ink3,
+              fontWeight: '600',
+              color: G.text2,
             }}
           >
             {rule.english}
@@ -389,25 +333,19 @@ function RuleCard({
             paddingHorizontal: 8,
             paddingVertical: 2,
             borderRadius: 999,
-            backgroundColor: glass ? P.goldTint : '#ede5d3',
-            borderColor: glass ? P.goldBorder : COLORS.hairline,
+            backgroundColor: G.goldTint,
+            borderColor: G.goldBorder,
             borderWidth: 1,
           }}
         >
-          <Text
-            style={
-              glass ? microLabel(P.gold) : { fontSize: 11, fontWeight: '900', color: COLORS.ink2 }
-            }
-          >
-            +{RULES_SHEET[locale].faan(rule.faan)}
-          </Text>
+          <Text style={microLabel(G.gold)}>+{RULES_SHEET[locale].faan(rule.faan)}</Text>
         </View>
       </View>
       <Text
         style={{
           fontSize: 12,
-          fontWeight: glass ? '500' : '600',
-          color: glass ? P.text2 : COLORS.ink2,
+          fontWeight: '500',
+          color: G.text2,
           lineHeight: 17,
         }}
       >
@@ -418,10 +356,8 @@ function RuleCard({
         melds={rule.example.melds}
         winningTile={rule.example.winningTile}
         note={patternNote(rule, locale)}
-        P={P}
-        glass={glass}
       />
-      <TryRuleLink ruleName={rule.name} color={glass ? P.gold : COLORS.ink2} onNavigate={onClose} />
+      <TryRuleLink ruleName={rule.name} color={G.gold} onNavigate={onClose} />
     </View>
   );
 }
@@ -431,8 +367,6 @@ interface ExampleHandProps {
   melds: ExampleMeld[];
   winningTile: MTile;
   note?: string | undefined;
-  P: SheetPalette;
-  glass: boolean;
 }
 
 /**
@@ -443,10 +377,10 @@ interface ExampleHandProps {
  * (`exampleTileWidth`) so a 14-tile hand stays on one line down to a
  * 320 px viewport instead of wrapping.
  */
-function ExampleHand({ concealed, melds, winningTile, note, P, glass }: ExampleHandProps) {
+function ExampleHand({ concealed, melds, winningTile, note }: ExampleHandProps) {
   const { locale } = useI18n();
   const [rowW, setRowW] = useState(0);
-  const pad = glass ? 8 : 0;
+  const pad = 8;
   const tileW = exampleTileWidth(rowW - 2 * pad, concealed.length);
   const tileH = Math.round((tileW * 34) / 24);
   const onLayout = (e: LayoutChangeEvent) => setRowW(e.nativeEvent.layout.width);
@@ -459,13 +393,11 @@ function ExampleHand({ concealed, melds, winningTile, note, P, glass }: ExampleH
           flexWrap: 'wrap',
           alignItems: 'center',
           gap: EXAMPLE_TILE_GAP,
-          ...(glass && {
-            padding: 8,
-            borderRadius: 10,
-            backgroundColor: P.feltCard,
-            borderWidth: 1,
-            borderColor: P.feltCardBorder,
-          }),
+          padding: 8,
+          borderRadius: 10,
+          backgroundColor: G.feltCard,
+          borderWidth: 1,
+          borderColor: G.feltCardBorder,
         }}
       >
         {concealed.map((t, i) => (
@@ -477,10 +409,10 @@ function ExampleHand({ concealed, melds, winningTile, note, P, glass }: ExampleH
           style={{
             padding: 2,
             borderRadius: 4,
-            backgroundColor: glass ? 'rgba(216,168,90,0.22)' : '#fff5d6',
-            borderColor: glass ? P.gold : '#d4a73a',
+            backgroundColor: 'rgba(216,168,90,0.22)',
+            borderColor: G.gold,
             borderWidth: 1,
-            ...(glass && { boxShadow: '0 0 10px rgba(216,168,90,0.5)' }),
+            boxShadow: '0 0 10px rgba(216,168,90,0.5)',
           }}
         >
           <Tile tile={winningTile} width={tileW} height={tileH} />
@@ -495,11 +427,11 @@ function ExampleHand({ concealed, melds, winningTile, note, P, glass }: ExampleH
               style={{
                 flexDirection: 'row',
                 gap: 1,
-                backgroundColor: glass ? P.feltCard : COLORS.creamLow,
-                borderColor: glass ? P.feltCardBorder : COLORS.hairline,
+                backgroundColor: G.feltCard,
+                borderColor: G.feltCardBorder,
                 borderWidth: 1,
-                borderRadius: glass ? 8 : 4,
-                padding: glass ? 4 : 2,
+                borderRadius: 8,
+                padding: 4,
               }}
             >
               {m.tiles.map((t, j) => (
@@ -510,10 +442,10 @@ function ExampleHand({ concealed, melds, winningTile, note, P, glass }: ExampleH
                 style={{
                   fontSize: 8,
                   fontWeight: '700',
-                  color: glass ? P.text2 : COLORS.ink3,
+                  color: G.text2,
                   alignSelf: 'flex-end',
                   paddingLeft: 4,
-                  ...(glass && { letterSpacing: 1 }),
+                  letterSpacing: 1,
                 }}
               >
                 {RULES_SHEET[locale].melds[m.kind]}
@@ -525,9 +457,9 @@ function ExampleHand({ concealed, melds, winningTile, note, P, glass }: ExampleH
       {note ? (
         <Text
           style={{
-            fontSize: glass ? 11 : 10,
-            fontWeight: glass ? '500' : '600',
-            color: glass ? P.text3 : COLORS.ink3,
+            fontSize: 11,
+            fontWeight: '500',
+            color: G.text3,
             fontStyle: 'italic',
           }}
         >

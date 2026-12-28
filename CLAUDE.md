@@ -78,18 +78,20 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   120/min per-IP replay read rate limiting, materialized `0006` metadata
   queries, and optional/informational `0007_hands_match_id_index.sql`
   (`handsMatchIdIndex` in `/health?check=db`, not required for `allApplied`).
-- `apps/client` — Expo Router + Metro app (web + native). On web with
+- `apps/client` — Expo Router + Metro web app. In a browser with
   WebGL2, `Match.tsx` defaults to the Three.js 3D shell
   (`src/three/table/Table3DShell.tsx`) and `SpectatorView` renders on
-  `ReplayTable3D`; classic/native builds use `DesktopShell.tsx` (wide),
-  `LandscapeShell.tsx`, and `MobileShell.tsx`. Supports typed i18n
+  `ReplayTable3D`. The lightweight 2D view uses `DesktopShell.tsx` (wide)
+  or `MobileShell.tsx` with the portrait and landscape shells. Both views
+  share `ui/menu/palette.ts`, `ui/match/tableGlass.tsx` and the same
+  `LobbyGlassView` waiting room. Supports typed i18n
   (`src/i18n/`: `en` / `zh-HK` / `zh-Hans` + Cantonese/Mandarin claim
   terminology — `zh-HK` defaults to Cantonese with sticky
   `terminologyOverridden` persistence), active-match leave confirmation
   (`useConfirmLeaveMatch` / `ConfirmLeaveMatchModal` / `activeMatch.ts` across
   every lobby entry point in `Lobby` & `MobileLobby`, clearing stale
   `?join=`/`?spectate=` on Stay; plus `app/index.tsx` & `app/match.tsx`),
-  single-row `<700px` landscape classic
+  single-row `<700px` landscape 2D
   14-tile hand fit (`src/ui/handFit.ts`, `Hand.tsx`, `LandscapeShell.tsx`),
   post-restart tutorial coach-mark settle guard (`src/ui/tutorial/session.ts`,
   `chromeRects.ts`, `useChromeRects.ts`, `useTargetTracking.ts`), normalized
@@ -527,9 +529,8 @@ return (patch) => {
 
 The render-time variant looks correct in isolation, but two callback
 calls fired in the same React batch each see the same pre-batch
-snapshot — the second write silently drops the first. Lives are fixed
-in `RulePanel` (PR #384) and `LobbyAccordion.useRuleSetter` (follow-up
-to #384's review). Applies to *any* read-modify-write pattern against a
+snapshot — the second write silently drops the first. Examples include
+`RulePanel` (PR #384) and `LobbyGlassView.usePersistedOpenSections`. Applies to *any* read-modify-write pattern against a
 store slice: settings, lobby prefs, accordion-open sections,
 hand-local UI state that's been lifted. Selectors are still the right
 choice for plain *reads* (rendered values); the live-read rule is
@@ -550,7 +551,8 @@ Use the shared `useIsLandscape` hook in
 `width > height` on native (where `useWindowDimensions` reflects the
 stable layout viewport and matchMedia isn't available). PR #389 hit
 this in `MobileLobby` (the home lobby) and the follow-up extended it
-to `LobbyAccordion` (the in-match waiting room). The same rule applies
+to the waiting room. In `LobbyGlassView`, `useStableViewportHeight` keeps
+the rules field mounted through height-only resizes. The same rule applies
 to any *other* dimension-derived boolean that gates which subtree
 mounts — phone-vs-tablet width gates can flip the same way if the
 short edge is near the breakpoint and the keyboard opens.
@@ -644,9 +646,10 @@ short edge is near the breakpoint and the keyboard opens.
   SDK 54 compatibility by ignoring major bumps of Expo/React/Babel
   packages, and minor bumps of those the SDK pins to a minor version.
   `apps/client/src/ci.test.ts` covers that list, the `ci-ok` gate and the
-  shell scripts of the Android workflows.
+  retirement of Android build and release workflows.
 
-- **Native LAN server (`expo-lan-server`)**: Android `LanServerModule.kt`
+- **Archived native LAN server (`expo-lan-server`)**. The web build can join a LAN host.
+  Android `LanServerModule.kt`
   uses Android 14+ (API 34+) `serviceInfo.hostAddresses` with IPv4-first /
   bracketed scope-stripped IPv6 mDNS resolution (filtering cellular/VPN IPs),
   enforces `wsPath`, avoids head-of-line blocking and concurrency races
@@ -733,7 +736,8 @@ CC0-only asset policy, verifier rules. Operational notes:
 - **Renderer switch**: `resolveRenderer(settings.renderer)` in
   `src/three/renderer.ts`. Precedence: `__MAHJONG_TEST_RENDERER__`
   global > `?renderer=classic|3d` query > persisted setting > auto
-  (3D on web with WebGL2, classic elsewhere / native). The legacy
+  (3D on web with WebGL2, 2D elsewhere). The stored `classic` value
+  names the 2D view. Both views use the same styling. The legacy
   Playwright suite pins `classic` through `e2e/_helpers.ts` (the
   fixture wraps `browser.newContext` and installs external non-localhost
   worker route stubs on `context` via `hermeticTest` with a `WeakSet`

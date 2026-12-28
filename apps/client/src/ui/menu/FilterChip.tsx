@@ -4,6 +4,7 @@ import { CONTROL_WEIGHT, HOVER_TRANSITION, MENU, TYPE } from './theme';
 
 export function FilterChip({
   label,
+  accessibilityLabel,
   active,
   role = 'radio',
   style,
@@ -11,6 +12,7 @@ export function FilterChip({
   onPress,
 }: {
   label: string;
+  accessibilityLabel?: string;
   active: boolean;
   role?: 'radio' | 'checkbox';
   style?: ViewStyle;
@@ -25,6 +27,7 @@ export function FilterChip({
       onHoverOut={() => setHovered(false)}
       testID={testID}
       accessibilityRole={role}
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: active, selected: active }}
       aria-checked={active}
       style={({ pressed }) => ({

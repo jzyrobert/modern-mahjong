@@ -19,6 +19,7 @@ import type { SortMode } from '../../ui/match/SortPicker';
 import { type Position, SEAT_COLOR } from '../../ui/match/seatColor';
 import { layoutFor } from '../../ui/match/seatPlacement';
 import { computeStripToastLayout } from '../../ui/match/stripToastLayout';
+import { GLASS, GlassButton, HUD_CSS } from '../../ui/match/tableGlass';
 import { TutorialTarget } from '../../ui/tutorial/TargetRegistry';
 import { useReducedMotion } from '../../ui/tutorial/useReducedMotion';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
@@ -62,7 +63,6 @@ import {
   hasActionCtas,
   ReadyBadgeCta,
 } from './hud/ActionRow';
-import { GLASS, GlassButton, HUD_CSS } from './hud/glass';
 import { DrawPill, HandRail } from './hud/HandRail';
 import { HitTargets, type HitTargetsHandle, type HudRects } from './hud/HitTargets';
 import { MenuButtons } from './hud/MenuButtons';
@@ -819,7 +819,8 @@ export function Table3DShell(props: Table3DShellProps) {
         (p.needsDraw || tutorialWallAnchorRef.current) && nextId !== null
           ? scene.tileRect(nextId)
           : null;
-      hitRef.current?.setWallRect(wallRect ? padRect(wallRect, 6, 36, 36) : null);
+      // Keep a full touch target centred on the wall tile even on short phones.
+      hitRef.current?.setWallRect(wallRect ? padRect(wallRect, 6, 44, 44) : null);
 
       // River region: the square inside the walls.
       const w = ctx.size.width;
@@ -1373,8 +1374,8 @@ export function Table3DShell(props: Table3DShellProps) {
     : 50;
   const toastSlot = (
     <>
-      <ClaimMissedToast theme="glass" top={0} />
-      <ClaimAnnouncementToast theme="glass" top={0} />
+      <ClaimMissedToast top={0} />
+      <ClaimAnnouncementToast top={0} />
     </>
   );
   // Portrait footer on a phone: the three-segment sort control leaves the
@@ -1657,7 +1658,6 @@ export function Table3DShell(props: Table3DShellProps) {
             reconnectExhausted={props.reconnectExhausted}
             onReconnect={props.onReconnect}
             onLeave={props.onLeave}
-            theme="glass"
           />
 
           {/* Top chrome. Landscape keeps everything in the left cluster
@@ -1837,12 +1837,7 @@ export function Table3DShell(props: Table3DShellProps) {
                         className="mj-hud-fade"
                         style={{ pointerEvents: 'auto', maxWidth: '100%' }}
                       >
-                        <ClaimBar
-                          onAction={props.onAction}
-                          seat={seat}
-                          orientation="portrait"
-                          theme="glass"
-                        />
+                        <ClaimBar onAction={props.onAction} seat={seat} orientation="portrait" />
                       </div>
                     </TutorialTarget>
                   ) : null}
@@ -2063,7 +2058,6 @@ export function Table3DShell(props: Table3DShellProps) {
                             onAction={props.onAction}
                             seat={seat}
                             orientation="portrait"
-                            theme="glass"
                             dense
                             size={landscape ? 'footer' : desktopStripSize}
                           />
@@ -2099,9 +2093,8 @@ export function Table3DShell(props: Table3DShellProps) {
             </div>
           ) : portrait ? (
             <>
-              <ClaimMissedToast theme="glass" top={toastTop} onVisibleChange={setMissedUp} />
+              <ClaimMissedToast top={toastTop} onVisibleChange={setMissedUp} />
               <ClaimAnnouncementToast
-                theme="glass"
                 top={toastTop}
                 solid
                 compact={stripToastLayout.compact}

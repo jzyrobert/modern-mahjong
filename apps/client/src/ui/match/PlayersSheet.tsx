@@ -1,15 +1,16 @@
-import { SEATS, type Seat, seatWindFor, type Wind } from '@mahjong/game-logic';
+import { type GameState, SEATS, type Seat, seatWindFor, type Wind } from '@mahjong/game-logic';
 import type { BotKind } from '@mahjong/protocol';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { type LobbyState, nameForSeat, playerForSeat, useGame } from '../../state/game';
 import { computeInitials } from '../../util';
-import { COLORS } from '../colors';
 import { Modal } from '../Modal';
 import { WIND_GLYPH } from '../winds';
 import { SheetBody } from './SheetBody';
-import { microLabel, type SheetPalette, type SheetTheme, sheetPalette } from './sheetTheme';
+import { GLASS_SHEET, microLabel, seatColorFrom } from './sheetTheme';
 import { useSheetPlacement } from './useSheetPlacement';
+
+const G = GLASS_SHEET;
 
 interface PlayersSheetProps {
   open: boolean;
@@ -18,26 +19,13 @@ interface PlayersSheetProps {
    *  picks up the bottom-seat colour. Spectators / pre-seat callers
    *  pass `null`. */
   mySeat: Seat | null;
-  /** `paper` (default) is the classic cream sheet; `glass` is the 3D
-   *  HUD's dark panel — glass rows with seat-wind badges. */
-  theme?: SheetTheme;
+  /** A spectator may be inspecting an earlier turn. */
+  frame?: GameState;
 }
-
-// Seat colours mirror the perimeter layout (`PlayerBadge.SEAT_COLOR`):
-// the player at the bottom of the table is red-orange, opponents
-// rotate through jade / lavender / blue. The mapping here is by
-// *relative* seat (you / next / across / prev) so swapping host /
-// guest seats still surfaces the right colour for each badge.
-const RELATIVE_COLOR: Record<'you' | 'next' | 'across' | 'prev', string> = {
-  you: '#de7660',
-  next: '#5db698',
-  across: '#c581b7',
-  prev: '#729fc6',
-};
 
 /**
  * Bottom-sheet roster of every seat in the current match. Opens from
- * the match `TopBar`'s 📋 button. Each row carries the seat's
+ * the match or spectator status bar. Each row carries the seat's
  * coloured avatar, display name, seat-wind glyph + name, dealer
  * badge, cumulative points, and a soft "your turn" highlight
  * for the seat the engine's currently waiting on. Mirrors the
@@ -45,28 +33,18 @@ const RELATIVE_COLOR: Record<'you' | 'next' | 'across' | 'prev', string> = {
  * so on a portrait phone every player is visible at once without
  * the player needing to interpret the perimeter layout.
  */
-export function PlayersSheet({ open, onClose, mySeat, theme = 'paper' }: PlayersSheetProps) {
+export function PlayersSheet({ open, onClose, mySeat, frame }: PlayersSheetProps) {
   const { m } = useI18n();
-  const state = useGame((s) => s.state);
+  const state = useGame((s) => frame ?? s.state);
   const lobby = useGame((s) => s.lobby);
-  const glass = theme === 'glass';
-  const P = sheetPalette(theme);
-  // Glass: bottom sheet on phones, centred panel on desktop.
+  // Bottom sheet on phones, centred panel on desktop.
   const placement = useSheetPlacement();
 
   return (
-    <Modal
-      open={open}
-      title={m.players}
-      onClose={onClose}
-      placement={glass ? placement : 'bottom'}
-      maxWidth={520}
-      variant={theme}
-    >
+    <Modal open={open} title={m.players} onClose={onClose} placement={placement} maxWidth={520}>
       <SheetBody
-        theme={theme}
         testID="players-body"
-        contentContainerStyle={{ padding: glass ? 14 : 18, paddingBottom: 28, gap: 10 }}
+        contentContainerStyle={{ padding: 14, paddingBottom: 28, gap: 10 }}
       >
         {state ? (
           <View style={{ gap: 8 }}>
@@ -80,9 +58,7 @@ export function PlayersSheet({ open, onClose, mySeat, theme = 'paper' }: Players
                 isActive={state.phase === 'turn' && state.turn === seat}
                 isMe={mySeat === seat}
                 seatWind={seatWindFor(state.dealer, seat)}
-                relativeKey={relativeKey(mySeat, seat)}
-                P={P}
-                glass={glass}
+                seatColor={seatColorFrom(mySeat ?? state.dealer, seat)}
               />
             ))}
           </View>
@@ -90,8 +66,8 @@ export function PlayersSheet({ open, onClose, mySeat, theme = 'paper' }: Players
           <Text
             style={{
               fontSize: 13,
-              color: glass ? P.text2 : COLORS.ink3,
-              fontWeight: glass ? '500' : '600',
+              color: G.text2,
+              fontWeight: '500',
             }}
           >
             {m.waitingToStart}
@@ -110,9 +86,7 @@ interface PlayerRowProps {
   isActive: boolean;
   isMe: boolean;
   seatWind: Wind;
-  relativeKey: 'you' | 'next' | 'across' | 'prev';
-  P: SheetPalette;
-  glass: boolean;
+  seatColor: string;
 }
 
 function PlayerRow({
@@ -123,9 +97,7 @@ function PlayerRow({
   isActive,
   isMe,
   seatWind,
-  relativeKey,
-  P,
-  glass,
+  seatColor,
 }: PlayerRowProps) {
   const { m } = useI18n();
   const name = nameForSeat(lobby, seat, m.seat);
@@ -133,27 +105,20 @@ function PlayerRow({
   const player = playerForSeat(lobby, seat);
   const botKind = (player?.isBot ? (player.botKind ?? null) : null) as BotKind | null;
   const botStatus = player?.isBot ? m.botLabel(botKind) : null;
-  const seatColor = RELATIVE_COLOR[relativeKey];
   return (
     <View
       style={{
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
-        paddingVertical: glass ? 12 : 10,
+        paddingVertical: 12,
         paddingHorizontal: 12,
-        borderRadius: glass ? 14 : 12,
-        backgroundColor: glass ? (isActive ? P.goldTint : P.surface) : COLORS.paperHi,
-        borderWidth: glass ? 1 : isActive ? 2 : 1,
-        borderColor: glass
-          ? isActive
-            ? P.goldBorder
-            : P.border
-          : isActive
-            ? COLORS.gold
-            : COLORS.hairline,
+        borderRadius: 14,
+        backgroundColor: isActive ? G.goldTint : G.surface,
+        borderWidth: 1,
+        borderColor: isActive ? G.goldBorder : G.border,
         // Room for the ON THE MOVE pill that overhangs the top edge.
-        marginTop: glass && isActive ? 6 : 0,
+        marginTop: isActive ? 6 : 0,
       }}
     >
       <View
@@ -164,62 +129,51 @@ function PlayerRow({
           backgroundColor: seatColor,
           alignItems: 'center',
           justifyContent: 'center',
-          ...(glass && { boxShadow: '0 4px 12px rgba(0,0,0,0.35)' }),
+          boxShadow: '0 4px 12px rgba(0,0,0,0.35)',
         }}
       >
-        <Text style={{ color: 'white', fontWeight: '800', fontSize: 13 }}>{initials}</Text>
+        <Text style={{ color: G.goldInk, fontWeight: '800', fontSize: 13 }}>{initials}</Text>
       </View>
-      <View style={{ flex: 1, gap: glass ? 5 : 2 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
           <Text
-            numberOfLines={1}
             style={{
               fontSize: 14,
-              fontWeight: glass ? '800' : '900',
-              color: P.text,
-              maxWidth: 200,
+              fontWeight: '800',
+              color: G.text,
+              maxWidth: '100%',
+              flexShrink: 1,
             }}
           >
             {name}
           </Text>
           {isMe ? (
-            <Text
-              style={
-                glass
-                  ? { ...microLabel(P.gold), fontSize: 9, lineHeight: 11 }
-                  : { fontSize: 9, fontWeight: '900', color: COLORS.success, letterSpacing: 0.6 }
-              }
-            >
+            <Text style={{ ...microLabel(G.gold), fontSize: 9, lineHeight: 11 }}>
               {m.you.toUpperCase()}
             </Text>
           ) : null}
           {isDealer ? (
-            <Text
-              style={
-                glass
-                  ? { ...microLabel(P.red), fontSize: 9, lineHeight: 11 }
-                  : { fontSize: 9, fontWeight: '900', color: COLORS.red, letterSpacing: 0.6 }
-              }
-            >
+            <Text style={{ ...microLabel(G.red), fontSize: 9, lineHeight: 11 }}>
               {m.dealer.toUpperCase()}
             </Text>
           ) : null}
           {botStatus ? (
             <View
               style={{
-                backgroundColor: glass ? P.surfaceHi : 'rgba(115,90,163,0.12)',
+                backgroundColor: G.surfaceHi,
                 borderRadius: 4,
                 paddingVertical: 1,
                 paddingHorizontal: 5,
-                ...(glass && { borderWidth: 1, borderColor: P.border }),
+                borderWidth: 1,
+                borderColor: G.border,
               }}
             >
               <Text
                 style={{
                   fontSize: 9,
                   fontWeight: '800',
-                  letterSpacing: glass ? 0.6 : 0.3,
-                  color: glass ? P.text2 : COLORS.bot,
+                  letterSpacing: 0.6,
+                  color: G.text2,
                 }}
               >
                 {botStatus}
@@ -237,7 +191,7 @@ function PlayerRow({
               borderColor: seatColor,
               alignItems: 'center',
               justifyContent: 'center',
-              ...(glass && { backgroundColor: 'rgba(0,0,0,0.25)' }),
+              backgroundColor: 'rgba(0,0,0,0.25)',
             }}
           >
             <Text
@@ -245,19 +199,13 @@ function PlayerRow({
                 fontFamily: 'Noto Serif TC',
                 fontSize: 13,
                 lineHeight: 16,
-                color: glass ? P.gold : COLORS.red,
+                color: G.gold,
               }}
             >
               {WIND_GLYPH[seatWind]}
             </Text>
           </View>
-          <Text
-            style={
-              glass
-                ? { ...microLabel(P.text2), letterSpacing: 1.2 }
-                : { fontSize: 11, color: COLORS.ink3, fontWeight: '700' }
-            }
-          >
+          <Text style={{ ...microLabel(G.text2), letterSpacing: 1, flexShrink: 1 }}>
             {m.windSeat(seatWind, seat)}
           </Text>
         </View>
@@ -266,8 +214,8 @@ function PlayerRow({
         <Text
           style={{
             fontSize: 18,
-            fontWeight: glass ? '800' : '900',
-            color: P.text,
+            fontWeight: '800',
+            color: G.text,
             fontVariant: ['tabular-nums'],
           }}
         >
@@ -283,16 +231,16 @@ function PlayerRow({
             paddingHorizontal: 8,
             paddingVertical: 2,
             borderRadius: 8,
-            backgroundColor: P.gold,
-            ...(glass && { boxShadow: '0 4px 12px rgba(216,168,90,0.35)' }),
+            backgroundColor: G.gold,
+            boxShadow: '0 4px 12px rgba(216,168,90,0.35)',
           }}
         >
           <Text
             style={{
               fontSize: 9,
-              fontWeight: glass ? '800' : '900',
-              color: glass ? P.goldInk : COLORS.ink,
-              letterSpacing: glass ? 1.2 : 0.6,
+              fontWeight: '800',
+              color: G.goldInk,
+              letterSpacing: 1.2,
             }}
           >
             {m.onTheMove.toUpperCase()}
@@ -301,14 +249,4 @@ function PlayerRow({
       ) : null}
     </View>
   );
-}
-
-function relativeKey(mySeat: Seat | null, seat: Seat): 'you' | 'next' | 'across' | 'prev' {
-  if (mySeat === null)
-    return seat === 0 ? 'you' : seat === 1 ? 'next' : seat === 2 ? 'across' : 'prev';
-  const offset = (seat - mySeat + 4) % 4;
-  if (offset === 0) return 'you';
-  if (offset === 1) return 'next';
-  if (offset === 2) return 'across';
-  return 'prev';
 }

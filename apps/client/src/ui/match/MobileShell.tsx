@@ -1,8 +1,10 @@
 import type { Action, GameState, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { Platform, ScrollView, View } from 'react-native';
+import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { TransportStatus } from '../../net/transport';
 import type { FeltSkin, LobbyState } from '../../state/game';
+import { useTutorial } from '../../state/tutorial';
+import { compactResultTileWidth } from '../handFit';
 import { ResultPanel } from '../ResultPanel';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { ChatBubbles } from './ChatBubbles';
@@ -113,12 +115,11 @@ interface MobileShellProps {
  * The chrome row + scroll body + bottom band live inside the
  * orientation-specific shells. The outer felt-coloured `View` wraps
  * the SafeAreaView here so the background extends beneath the
- * safe-area inset; without it, on Android Chrome the area below the
- * URL-bar's retract zone shows the Stack's default cream
- * `contentStyle` through, which reads as a stripe of "white"
- * beneath the felt.
+ * safe-area inset, including the extra space when the URL bar retracts.
  */
 export function MobileShell(props: MobileShellProps) {
+  const { width } = useWindowDimensions();
+  const inLesson = useTutorial((s) => s.active !== null);
   const {
     state,
     seat,
@@ -174,6 +175,12 @@ export function MobileShell(props: MobileShellProps) {
     setMenuOpen,
   } = props;
   const resolved = Boolean(state.lastResult);
+  // Give the caption the same right-hand column as in the 3D scoring
+  // lessons. The tiles must fit the panel, not the full landscape screen.
+  const sideLesson = isLandscape && inLesson;
+  const panelWidth = isLandscape
+    ? Math.min(440, (width - 32) * (sideLesson ? 0.58 : 1))
+    : width - 32;
 
   return (
     <View style={{ flex: 1, backgroundColor: felt.top }}>
@@ -185,7 +192,6 @@ export function MobileShell(props: MobileShellProps) {
           reconnectExhausted={reconnectExhausted}
           onReconnect={onReconnect}
           onLeave={onLeave}
-          theme="paper"
         />
         <View
           testID="mobile-table-backdrop"
@@ -309,28 +315,26 @@ export function MobileShell(props: MobileShellProps) {
               flexGrow: 1,
               justifyContent: 'center',
               padding: 16,
+              // Clear the seat strip and leave space for the spotlight edge.
+              paddingTop: sideLesson ? 64 : 16,
             }}
           >
-            {/* Wrap in TutorialTarget so the `scoring-intro` /
-                `yaku-gallery` lessons can anchor their captions to
-                the panel rect rather than overlapping it with a
-                centered card. The target only registers while
-                `state.lastResult` is set (this branch only renders
-                in that case), so the rect mounts/unmounts cleanly.
-                On landscape phones the panel is capped to ~480 px
-                wide so the tutorial caption has a clear side strip
-                to dock into without occluding the winning-hand row
-                at the top of the panel. Portrait stays full-width
-                — its panel content (large win heading + wide 13-
-                tile concealed row + rule grid) reads cleanest
-                using the full viewport, and the caption falls back
-                to a bottom-dock that leaves the panel's top
-                exposed. */}
             <View
-              style={isLandscape ? { alignSelf: 'center', maxWidth: 440, width: '100%' } : null}
+              style={{
+                alignSelf: sideLesson ? 'flex-start' : 'center',
+                maxWidth: panelWidth,
+                width: '100%',
+              }}
             >
               <TutorialTarget id="result-panel">
-                <ResultPanel onAction={onAction} mySeat={seat} isHost={isHost} onLeave={onLeave} />
+                <ResultPanel
+                  compact
+                  handTileWidth={compactResultTileWidth(panelWidth - 2 * (14 + 1))}
+                  onAction={onAction}
+                  mySeat={seat}
+                  isHost={isHost}
+                  onLeave={onLeave}
+                />
               </TutorialTarget>
             </View>
           </ScrollView>

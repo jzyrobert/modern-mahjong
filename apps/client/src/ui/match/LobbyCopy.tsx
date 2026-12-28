@@ -16,7 +16,7 @@ export function useLobbyCopy() {
 
 /** One confirmation across the code, invite link and LAN links. Keep the
  * fallback available even if the phone changes orientation mid-copy. */
-export function LobbyCopyProvider({ children, glass }: { children: ReactNode; glass: boolean }) {
+export function LobbyCopyProvider({ children }: { children: ReactNode }) {
   const request = useRef(0);
   const [copiedText, setCopiedText] = useState<string | null>(null);
   const [manual, setManual] = useState<string | null>(null);
@@ -43,7 +43,6 @@ export function LobbyCopyProvider({ children, glass }: { children: ReactNode; gl
       {manual !== null && (
         <ManualCopyDialog
           testID="lobby-copy-manual"
-          glass={glass}
           value={manual}
           onClose={() => setManual(null)}
         />

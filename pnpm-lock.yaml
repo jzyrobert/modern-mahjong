@@ -62,9 +62,6 @@ importers:
       expo-audio:
         specifier: ~1.1.1
         version: 1.1.1(expo-asset@12.0.14(expo@54.0.38)(react-native@0.81.6(@babel/core@7.29.21)(@react-native/metro-config@0.85.2(@babel/core@7.29.21))(@types/react@19.1.17)(react@19.1.10))(react@19.1.10)(typescript@5.9.3))(expo@54.0.38)(react-native@0.81.6(@babel/core@7.29.21)(@react-native/metro-config@0.85.2(@babel/core@7.29.21))(@types/react@19.1.17)(react@19.1.10))(react@19.1.10)
-      expo-build-properties:
-        specifier: ^55.0.18
-        version: 55.0.18(expo@54.0.38)
       expo-clipboard:
         specifier: ~8.0.8
         version: 8.0.8(expo@54.0.38)(react-native@0.81.6(@babel/core@7.29.21)(@react-native/metro-config@0.85.2(@babel/core@7.29.21))(@types/react@19.1.17)(react@19.1.10))(react@19.1.10)
@@ -1504,9 +1501,6 @@ packages:
 
   '@expo/schema-utils@0.1.9':
     resolution: {integrity: sha512-t9bYwG4Z0yCVzHYJoDMci1OFq2FkBkhStlfUGSkspKYTwB/84+x6sY+CXCgdhkQNQtvWaugW5KUs9YZfAXq9Sg==}
-
-  '@expo/schema-utils@55.0.5':
-    resolution: {integrity: sha512-wdV4SzWJ/l+6y/r9vDaqPqXGyfxUD1igbX8rRbRBfkVXenAUY2qenq6HF4S0iJ0pjpVDNTANn5aQY7VV55hhsA==}
 
   '@expo/sdk-runtime-versions@1.0.0':
     resolution: {integrity: sha512-Doz2bfiPndXYFPMRwPyGa1k5QaKDVpY806UJj570epIiMzWaYyCtobasyfC++qfIXVb5Ocy7r3tP9d62hAQ7IQ==}
@@ -3244,11 +3238,6 @@ packages:
       expo-asset: '*'
       react: '*'
       react-native: '*'
-
-  expo-build-properties@55.0.18:
-    resolution: {integrity: sha512-LLTuab2S4Gv9dYjolBF/noRAUosa9Fu1o374yoQ7WD+NLWP8rn3fUd5ciKlx7f702JqO7tDJB2+BUjTwtgciCg==}
-    peerDependencies:
-      expo: '*'
 
   expo-clipboard@8.0.8:
     resolution: {integrity: sha512-VKoBkHIpZZDJTB0jRO4/PZskHdMNOEz3P/41tmM6fDuODMpqhvyWK053X0ebspkxiawJX9lX33JXHBCvVsTTOA==}
@@ -7105,8 +7094,6 @@ snapshots:
 
   '@expo/schema-utils@0.1.9': {}
 
-  '@expo/schema-utils@55.0.5': {}
-
   '@expo/sdk-runtime-versions@1.0.0': {}
 
   '@expo/spawn-async@1.7.2':
@@ -9010,13 +8997,6 @@ snapshots:
       expo-asset: 12.0.14(expo@54.0.38)(react-native@0.81.6(@babel/core@7.29.21)(@react-native/metro-config@0.85.2(@babel/core@7.29.21))(@types/react@19.1.17)(react@19.1.10))(react@19.1.10)(typescript@5.9.3)
       react: 19.1.10
       react-native: 0.81.6(@babel/core@7.29.21)(@react-native/metro-config@0.85.2(@babel/core@7.29.21))(@types/react@19.1.17)(react@19.1.10)
-
-  expo-build-properties@55.0.18(expo@54.0.38):
-    dependencies:
-      '@expo/schema-utils': 55.0.5
-      expo: 54.0.38(@babel/core@7.29.21)(@expo/metro-runtime@6.1.2)(expo-router@6.0.24)(react-native@0.81.6(@babel/core@7.29.21)(@react-native/metro-config@0.85.2(@babel/core@7.29.21))(@types/react@19.1.17)(react@19.1.10))(react@19.1.10)(typescript@5.9.3)
-      resolve-from: 5.0.0
-      semver: 7.8.6
 
   expo-clipboard@8.0.8(expo@54.0.38)(react-native@0.81.6(@babel/core@7.29.21)(@react-native/metro-config@0.85.2(@babel/core@7.29.21))(@types/react@19.1.17)(react@19.1.10))(react@19.1.10):
     dependencies:

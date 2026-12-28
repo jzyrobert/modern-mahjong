@@ -99,7 +99,6 @@ describe('ConnectionBanner safe-area insets', () => {
           reconnectAttempt={2}
           onReconnect={() => {}}
           onLeave={() => {}}
-          theme="glass"
         />,
       );
     });

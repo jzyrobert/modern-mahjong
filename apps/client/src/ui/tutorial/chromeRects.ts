@@ -75,7 +75,14 @@ export const TARGET_ATTR = 'data-tutorial-target';
  *  ~300 ms of the fade. */
 export const IGNORE_ATTR = 'data-tutorial-ignore';
 
-const SELECTOR = '[role="button"], [data-testid], [aria-label], div[dir="auto"]';
+/** Neither the departing dice nor the moving copy of a drawn tile is a
+ * stationary control. The tutorial follows the real hand and its tiles. */
+export const IGNORE_TUTORIAL_CHROME: Record<string, unknown> = { dataSet: { tutorialIgnore: '1' } };
+
+/** Measure a group of animated tiles at the stationary tray that holds them. */
+export const TUTORIAL_GROUP: Record<string, unknown> = { dataSet: { tutorialGroup: '1' } };
+const GROUP = '[data-tutorial-group]';
+const SELECTOR = `[role="button"], [data-testid], [aria-label], div[dir="auto"], ${GROUP}`;
 
 interface CollectOptions {
   doc: Document;
@@ -106,8 +113,13 @@ export function collectChromeRects({
   const nodes = Array.from(doc.querySelectorAll<HTMLElement>(SELECTOR));
   for (const el of nodes) {
     if (el.closest(`[${OVERLAY_ATTR}], [${IGNORE_ATTR}]`)) continue;
+    const group = el.closest(GROUP);
+    if (group && group !== el) continue;
     if (handParked && el.dataset.testid === 'own-hand-tile') continue;
     const inTarget = targetSel !== null && el.closest(targetSel) !== null;
+    // With the scoring veil up, only the controls inside the result
+    // panel need space. Everything on the table behind it is inactive.
+    if (activeTargetId === 'result-panel' && !inTarget) continue;
     if (inTarget && !focusBand) continue;
     // An element that *contains* the spotlit target is the slot it sits
     // in (the portrait action tray, the footer's claim-float row), not a
@@ -116,14 +128,17 @@ export function collectChromeRects({
     // claim-strip ring off the strip.
     if (targetSel !== null && !inTarget && el.querySelector(targetSel) !== null) continue;
     const control =
-      el.hasAttribute('role') || el.hasAttribute('data-testid') || el.hasAttribute('aria-label');
+      group === el ||
+      el.hasAttribute('role') ||
+      el.hasAttribute('data-testid') ||
+      el.hasAttribute('aria-label');
     // A labelled container that paints nothing of its own and holds other
     // candidates is a layout slot (the portrait action tray around the
     // turn / table chips, the footer's claim-float row), not a control a
     // card could bisect — its chips are scanned in their own right. The
     // tray's 96 px otherwise counted as chrome the card had to clear whole,
     // which no strip in the 146 px band under the hand could.
-    if (control && isLayoutSlot(el)) continue;
+    if (control && !group && isLayoutSlot(el)) continue;
     let text: string | null = null;
     if (!control) {
       if (el.childElementCount !== 0) continue;
@@ -167,7 +182,7 @@ export interface FocusRects {
   /** The descendant that ends the band (`focus.through`), or `null`. */
   through: HaloRect | null;
   /** The target's first element child — its content box without the
-   *  wrapper's outer margin — so the band starts at the panel's paper
+   *  wrapper's outer margin — so the band starts at the panel's edge
    *  rather than 16 px of margin above it. */
   from: HaloRect | null;
 }

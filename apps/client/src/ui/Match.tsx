@@ -20,8 +20,6 @@ import { isSeatHost, nameForSeat, useGame } from '../state/game';
 import { useTutorial } from '../state/tutorial';
 import { Table3DShell } from '../three/entry';
 import { giveUpOnWebGL, useRenderer } from '../three/renderer';
-import { GhostButton, PrimaryButton } from './buttons';
-import { COLORS } from './colors';
 import { SceneErrorBoundary } from './ErrorBoundary';
 import { orderHand } from './handSort';
 import { useCoach } from './match/CoachingHintBar';
@@ -39,6 +37,8 @@ import { type Position, SEAT_COLOR } from './match/seatColor';
 import { layoutFor, type SeatPlacement } from './match/seatPlacement';
 import { FELT_SKINS } from './match/skins';
 import { useDeadlineCrossed, useSecondsUntil } from './match/useClaimCue';
+import { GlassButton, GoldButton } from './menu/MenuButtons';
+import { MENU } from './menu/palette';
 import { useRefusal } from './useRefusal';
 import { WIND_GLYPH } from './winds';
 
@@ -377,12 +377,9 @@ export function Match() {
             }
           : null;
     return (
-      // Outer cream View extends the background past the bottom
-      // safe-area inset (Android software nav, iOS home indicator)
-      // so scrolling doesn't reveal the Stack's default content
-      // background as a stripe. Same pattern as `MobileShell`.
-      <View style={{ flex: 1, backgroundColor: COLORS.cream }}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
+      // Carry the page surface under the phone's bottom safe area.
+      <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: MENU.void0 }}>
           <View
             style={{
               flex: 1,
@@ -399,7 +396,7 @@ export function Match() {
                   style={{
                     fontSize: 22,
                     fontWeight: '900',
-                    color: COLORS.ink,
+                    color: MENU.text,
                     textAlign: 'center',
                   }}
                 >
@@ -407,7 +404,7 @@ export function Match() {
                 </Text>
                 <Text
                   style={{
-                    color: COLORS.ink3,
+                    color: MENU.text2,
                     fontSize: 14,
                     textAlign: 'center',
                     maxWidth: 360,
@@ -417,19 +414,17 @@ export function Match() {
                 </Text>
                 {problem.retry ? (
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    <PrimaryButton onPress={problem.retry.onPress}>
-                      {problem.retry.label}
-                    </PrimaryButton>
-                    <GhostButton onPress={onLeave}>{t.backToMainMenu}</GhostButton>
+                    <GoldButton onPress={problem.retry.onPress}>{problem.retry.label}</GoldButton>
+                    <GlassButton onPress={onLeave}>{t.backToMainMenu}</GlassButton>
                   </View>
                 ) : (
-                  <PrimaryButton onPress={stranded ? () => router.dismissTo('/') : onLeave}>
+                  <GoldButton onPress={stranded ? () => router.dismissTo('/') : onLeave}>
                     {t.backToMainMenu}
-                  </PrimaryButton>
+                  </GoldButton>
                 )}
               </>
             ) : (
-              <Text style={{ color: COLORS.ink3 }}>{t.waitingForGame}</Text>
+              <Text style={{ color: MENU.text2 }}>{t.waitingForGame}</Text>
             )}
           </View>
         </SafeAreaView>
@@ -461,7 +456,6 @@ export function Match() {
           reconnectExhausted={transport.reconnectExhausted}
           onReconnect={transport.reconnectNow}
           onLeave={onLeave}
-          theme={use3D ? 'glass' : 'paper'}
         />
       </View>
     );
@@ -525,12 +519,12 @@ export function Match() {
   // is always rendered at the bottom-position seat slot, so the
   // accent colour is fixed to `SEAT_COLOR.bottom`; the glyph rotates
   // with dealer changes (`seatWindFor` returns the user's wind
-  // relative to whoever currently sits East). White-on-coral keeps
-  // the glyph legible against the user's accent.
+  // relative to whoever currently sits East). Dark ink keeps
+  // the glyph legible on the seat colors.
   const userName = nameForSeat(lobby, seat, m.seat);
   const userWindGlyph = WIND_GLYPH[seatWindFor(state.dealer, seat)];
   const userWindBg = SEAT_COLOR.bottom;
-  const userWindFg = 'white';
+  const userWindFg = MENU.goldInk;
 
   const sharedProps = {
     state,

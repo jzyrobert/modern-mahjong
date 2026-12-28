@@ -1,32 +1,24 @@
 {
   "expo": {
+    "platforms": ["web"],
     "name": "Modern Mahjong",
     "slug": "modern-mahjong",
     "version": "0.0.0",
     "scheme": "modernmahjong",
     "orientation": "default",
     "newArchEnabled": true,
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "cover",
-      "backgroundColor": "#4a6a47"
+      "backgroundColor": "#0B1512"
     },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.modernmahjong.app",
       "requireFullScreen": true,
       "icon": "./assets/icon.png"
-    },
-    "android": {
-      "package": "com.modernmahjong.app",
-      "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#4a6a47"
-      },
-      "edgeToEdgeEnabled": false,
-      "permissions": []
     },
     "web": {
       "bundler": "metro",
@@ -42,14 +34,6 @@
         {
           "microphonePermission": false,
           "recordAudioAndroid": false
-        }
-      ],
-      [
-        "expo-build-properties",
-        {
-          "android": {
-            "usesCleartextTraffic": true
-          }
         }
       ]
     ],

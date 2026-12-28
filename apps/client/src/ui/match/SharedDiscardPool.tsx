@@ -4,7 +4,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { tileName } from '../../i18n/tiles';
 import { type LobbyState, nameForSeat, useGame } from '../../state/game';
-import { CAPTION_ON_FELT } from '../colors';
+import { MENU } from '../menu/palette';
 import { Tile } from '../Tile';
 import { TouchTarget } from '../TouchTarget';
 import { WIND_GLYPH } from '../winds';
@@ -197,7 +197,7 @@ function PlayerView({
                 fontFamily: 'Noto Serif TC',
                 fontSize: 13,
                 fontWeight: '700',
-                color: CAPTION_ON_FELT,
+                color: MENU.captionOnFelt,
               }}
             >
               {WIND_GLYPH[wind]}
@@ -279,7 +279,7 @@ function SortToggle({ mode, onChange }: { mode: SortMode; onChange: (m: SortMode
     <View
       style={{
         flexDirection: 'row',
-        backgroundColor: 'rgba(0,0,0,0.18)',
+        backgroundColor: MENU.glassBg,
         borderRadius: 6,
         padding: 2,
       }}
@@ -327,11 +327,7 @@ function SortToggleButton({
         paddingVertical: 3,
         paddingHorizontal: 8,
         borderRadius: 4,
-        backgroundColor: active
-          ? 'rgba(255,255,255,0.92)'
-          : pressed
-            ? 'rgba(255,255,255,0.12)'
-            : 'transparent',
+        backgroundColor: active ? MENU.gold : pressed ? 'rgba(255,255,255,0.12)' : 'transparent',
       })}
     >
       <Text
@@ -339,7 +335,7 @@ function SortToggleButton({
           fontSize: 10,
           fontWeight: '800',
           letterSpacing: 0.4,
-          color: active ? '#3a3328' : 'rgba(255,255,255,0.78)',
+          color: active ? MENU.goldInk : MENU.text2,
         }}
       >
         {label}

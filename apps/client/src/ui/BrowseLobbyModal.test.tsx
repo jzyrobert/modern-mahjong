@@ -2,11 +2,17 @@ import type { ListLobbiesResponse, LobbySummary } from '@mahjong/protocol';
 import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LobbyListFilters } from '../net/lobby-filters';
+import type { FetchLobbyListOptions } from '../net/transport';
 import { BrowseLobbyModal } from './BrowseLobbyModal';
 
 const transportMock = vi.hoisted(() => {
   const fetchOpenLobbies =
-    vi.fn<(filters?: LobbyListFilters) => Promise<ListLobbiesResponse | null>>();
+    vi.fn<
+      (
+        filters?: LobbyListFilters,
+        options?: FetchLobbyListOptions,
+      ) => Promise<ListLobbiesResponse | null>
+    >();
   return { fetchOpenLobbies };
 });
 const fetchOpenLobbiesMock = transportMock.fetchOpenLobbies;
@@ -164,6 +170,8 @@ describe('BrowseLobbyModal fetch-race guards', () => {
     });
     expect(fetchOpenLobbiesMock).toHaveBeenCalledTimes(1);
 
+    const firstSignal = fetchOpenLobbiesMock.mock.calls[0]?.[1]?.signal;
+    expect(firstSignal?.aborted).toBe(false);
     const openSeatsBtn = host.querySelector(
       '[data-testid="lobby-filter-open-seats"]',
     ) as HTMLButtonElement;
@@ -171,7 +179,9 @@ describe('BrowseLobbyModal fetch-race guards', () => {
       openSeatsBtn.click();
     });
     expect(fetchOpenLobbiesMock).toHaveBeenCalledTimes(2);
-    expect(fetchOpenLobbiesMock).toHaveBeenLastCalledWith({ hasOpenSeat: true });
+    expect(firstSignal?.aborted).toBe(true);
+    expect(fetchOpenLobbiesMock.mock.calls.at(-1)?.[1]?.signal?.aborted).toBe(false);
+    expect(fetchOpenLobbiesMock.mock.calls.at(-1)?.[0]).toEqual({ hasOpenSeat: true });
 
     await act(async () => {
       second.resolve({ lobbies: [makeLobby('NEW01', 'NewHost')] });
@@ -220,6 +230,45 @@ describe('BrowseLobbyModal fetch-race guards', () => {
     expect(host.textContent).not.toContain('StaleHost');
   });
 
+  it('matches the exact minimum, hides stale rooms and recovers from an empty filter', async () => {
+    const reply = createDeferred<ListLobbiesResponse | null>();
+    const rooms = { lobbies: [makeLobby('ABCDE', 'River')] };
+    fetchOpenLobbiesMock
+      .mockResolvedValueOnce(rooms)
+      .mockReturnValueOnce(reply.promise)
+      .mockResolvedValueOnce({ lobbies: [] })
+      .mockResolvedValueOnce({ lobbies: [] })
+      .mockResolvedValueOnce(rooms);
+    await act(async () => {
+      root.render(<BrowseLobbyModal open onClose={() => {}} onJoin={() => {}} />);
+    });
+    expect(host.textContent).toContain('River');
+    const chip = (id: string) =>
+      host.querySelector<HTMLButtonElement>(`[data-testid="lobby-filter-${id}"]`)!;
+    expect(chip('faan-3').textContent).toBe('3');
+    await act(async () => chip('faan-3').click());
+    expect(host.textContent).not.toContain('River');
+    expect(fetchOpenLobbiesMock.mock.calls.at(-1)?.[0]).toEqual({ faanMin: 3 });
+    await act(async () => reply.resolve({ lobbies: [] }));
+    await act(async () => chip('length-east').click());
+    await act(async () => chip('open-seats').click());
+    expect(fetchOpenLobbiesMock.mock.calls.at(-1)?.[0]).toEqual({
+      faanMin: 3,
+      matchLength: 'east',
+      hasOpenSeat: true,
+    });
+    expect(host.textContent).toContain('No lobbies match these filters.');
+    const clear = Array.from(host.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Clear filters',
+    );
+    await act(async () => clear!.click());
+    expect(fetchOpenLobbiesMock.mock.calls.at(-1)?.[0]).toEqual({});
+    expect(chip('faan-any').getAttribute('aria-checked')).toBe('true');
+    expect(chip('length-any').getAttribute('aria-checked')).toBe('true');
+    expect(chip('open-seats').getAttribute('aria-checked')).toBe('false');
+    expect(host.textContent).toContain('River');
+  });
+
   it('ignores stale rejections after a newer filter succeeds', async () => {
     const first = createDeferred<ListLobbiesResponse | null>();
     const second = createDeferred<ListLobbiesResponse | null>();
@@ -260,6 +309,7 @@ describe('BrowseLobbyModal fetch-race guards', () => {
       root.render(<BrowseLobbyModal open={false} onClose={() => {}} onJoin={() => {}} />);
     });
     await act(async () => {
+      expect(fetchOpenLobbiesMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
       pendingClose.resolve({ lobbies: [makeLobby('LATE1', 'LateHost')] });
     });
     expect(host.textContent).toBe('');
@@ -272,6 +322,7 @@ describe('BrowseLobbyModal fetch-race guards', () => {
       root.unmount();
     });
     await act(async () => {
+      expect(fetchOpenLobbiesMock.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
       pendingUnmount.resolve({ lobbies: [makeLobby('DEAD1', 'DeadHost')] });
     });
 
@@ -301,21 +352,21 @@ describe('BrowseLobbyModal fetch-race guards', () => {
     await act(async () => {
       root.render(<BrowseLobbyModal open onClose={() => {}} onJoin={() => {}} />);
     });
-    expect(uiMock.lastModalProps).toMatchObject({ variant: 'glass', placement: 'center' });
+    expect(uiMock.lastModalProps).toMatchObject({ placement: 'center' });
 
     uiMock.width = 390;
     uiMock.height = 844;
     await act(async () => {
       root.render(<BrowseLobbyModal open onClose={() => {}} onJoin={() => {}} />);
     });
-    expect(uiMock.lastModalProps).toMatchObject({ variant: 'glass', placement: 'bottom' });
+    expect(uiMock.lastModalProps).toMatchObject({ placement: 'bottom' });
 
     uiMock.width = 844;
     uiMock.height = 390;
     await act(async () => {
       root.render(<BrowseLobbyModal open onClose={() => {}} onJoin={() => {}} />);
     });
-    expect(uiMock.lastModalProps).toMatchObject({ variant: 'glass', placement: 'bottom' });
+    expect(uiMock.lastModalProps).toMatchObject({ placement: 'bottom' });
   });
 
   it('shows Join only when seats are open and keeps Watch operable for filled rooms', async () => {

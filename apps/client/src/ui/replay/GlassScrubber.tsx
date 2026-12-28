@@ -44,8 +44,7 @@ import { type Decisions, useTimelineSlider } from './useDecisions';
  * Three arrangements: `stack` (portrait dock — leading row, timeline,
  * controls), `two-rows` (upright tablet — timeline, everything else) and
  * `row` (landscape footer / desktop panel — everything on one line).
- * Accessible names match the paper `Scrubber`'s so the
- * replay specs drive either.
+ * Both tables share the same accessible names and keyboard behavior.
  */
 export function GlassScrubber({
   chapters,

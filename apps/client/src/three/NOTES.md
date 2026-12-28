@@ -69,18 +69,13 @@ before touching anything under `apps/client/src/three/`.
 - **Critic scoreboard**: `docs/STATUS.json` — every gauntlet round
   writes scores + ranked open issues there; the next `/loop` iteration
   resumes from the lowest-scoring subsystem.
-- **Page chrome keys on the surface, not the renderer**: `usePageChrome()`
-  in `app/_layout.tsx` (`pageSurface(pathname)` + `pageChrome(surface,
-  renderer)` in `src/ui/menu/palette.ts`) paints html/body/theme-color,
-  the hydration shell and the Stack `contentStyle`. The lobby and
-  `/replays*` are the void under both renderers; only the classic
-  `/match` is cream. Android Chrome keeps the layout box at the *small*
-  viewport when the URL bar retracts, so whatever is behind the app root
-  shows in the exposed strip — the static default in `+html.tsx` is the
-  void too, and `LobbyBackdrop` overshoots the root by 160 px. Round-FB2
-  feedback ("white band at the bottom when scrolling") was this. Sticky
-  bars over the scrolling hero rack need a ≥ 0.94-alpha void fill, not
-  quiet glass — blur over ivory tiles reads khaki.
+- **All routes use the same dark surface.** The static HTML, hydration
+  view, status bar and navigation stack use `MENU.void0`. The 2D and
+  3D views share the same waiting room, menus, sheets and results.
+  Android Chrome can reveal the area behind the app when the URL bar
+  retracts. Keep the page background dark and extend the felt behind
+  the safe area. Sticky bars over the hero rack need a dark fill with
+  alpha ≥ 0.94 to keep the ivory tiles from showing through.
 - **The menu hero scrolls as DOM, not as a re-aimed camera**: the rack +
   dice render into a canvas mounted *inside* `HeroBandSlot` (ScrollView
   content, `data-testid="menu-3d-hero"`), so the compositor moves them
@@ -336,8 +331,7 @@ before touching anything under `apps/client/src/three/`.
   an optional pinned `footer` — the breakdown's TOTAL row lives there so
   it is always reachable). The glass `Modal` drives its own presence
   tween (`useGlassPresence`: 280 ms in / 180 ms out, transform +
-  opacity, ≤ 120 ms under reduced motion; RN's `slide` / `fade` stay on
-  paper). The card is wrapped in an `Animated.View` that carries the
+  opacity, ≤ 120 ms under reduced motion). The card is wrapped in an `Animated.View` that carries the
   width / height caps — the title's grandparent is still the card.
   Settings recipes measure the sheet *over the live table*, so the
   `settings` budget in `shot-states.mjs` is a page total (18 programs /

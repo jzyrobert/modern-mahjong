@@ -15,7 +15,7 @@ import { ReferenceDetailModal } from './learn/ReferenceDetailModal';
 import { Modal } from './Modal';
 import { GameLog } from './match/GameLog';
 import { GameStatusBar } from './match/GameStatusBar';
-import { LobbyAccordion } from './match/LobbyAccordion';
+import { LobbyGlassView } from './match/LobbyGlassView';
 import { MeldStrip } from './match/MeldStrip';
 import { MenuSidePanel } from './match/MenuSidePanel';
 import { SharedDiscardPool } from './match/SharedDiscardPool';
@@ -50,7 +50,6 @@ vi.mock('react-native-safe-area-context', () => ({
 vi.mock('expo-clipboard', () => ({}));
 vi.mock('../net/transport-context', () => ({ useTransport: () => ({}) }));
 vi.mock('expo-linking', () => ({ createURL: () => '' }));
-vi.mock('./menu/LanInviteCard', () => ({ LanHostNote: () => null }));
 vi.mock('./useOrientation', () => ({ useIsLandscape: () => false }));
 vi.mock('../three/table/hud/LobbyTableBackdrop', () => ({
   LobbyTableBackdrop: () => null,
@@ -233,13 +232,13 @@ test('the log says which tile a call took', async () => {
       },
     ],
   });
-  await show(<GameLog open onClose={() => {}} theme="glass" />);
+  await show(<GameLog open onClose={() => {}} />);
   expect(labels('[data-testid="game-log-tile"]')).toEqual(['Red dragon', 'Red dragon']);
 });
 
 test.each([
   ['3D', LobbyGlass],
-  ['classic phone', LobbyAccordion],
+  ['2D', LobbyGlassView],
 ])('host buttons in the %s waiting room name the player and are easy to hit', async (_, Room) => {
   const nothing = () => {};
   await show(

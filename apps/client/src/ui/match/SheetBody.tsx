@@ -8,7 +8,7 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import { COLORS } from '../colors';
+import { MENU, webStyle } from '../menu/theme';
 import {
   SHEET_CUE_STRIP_PX,
   SHEET_FADE_PX,
@@ -16,10 +16,9 @@ import {
   sheetCueGradient,
   sheetShowsCue,
 } from './sheetLayout';
-import { type SheetTheme, sheetPalette } from './sheetTheme';
+import { GLASS_SHEET } from './sheetTheme';
 
 interface SheetBodyProps {
-  theme: SheetTheme;
   children: ReactNode;
   contentContainerStyle?: ViewStyle;
   /**
@@ -32,9 +31,8 @@ interface SheetBodyProps {
   testID?: string;
 }
 
-/** Sheet ground the fade blends into (matches `Modal`'s card fill). */
-const GLASS_FILL = 'rgb(14,20,17)';
-const PAPER_FILL = COLORS.paperHi;
+/** Sheet ground the fade blends into (matches `Modal`'s glass card fill). */
+const GLASS_FILL = MENU.voidMid;
 
 /**
  * The scrolling body of an in-match sheet. The `Modal` card caps its
@@ -52,20 +50,11 @@ const PAPER_FILL = COLORS.paperHi;
  * sizes the scroll region and the footer directly — a wrapper View
  * would need its own shrink rules to let the region give up height.
  */
-export function SheetBody({
-  theme,
-  children,
-  contentContainerStyle,
-  footer,
-  testID,
-}: SheetBodyProps) {
-  const glass = theme === 'glass';
-  const P = sheetPalette(theme);
+export function SheetBody({ children, contentContainerStyle, footer, testID }: SheetBodyProps) {
   const [layoutH, setLayoutH] = useState(0);
   const [contentH, setContentH] = useState(0);
   const [scrollY, setScrollY] = useState(0);
   const cue = sheetShowsCue(layoutH, contentH, scrollY);
-  const fill = glass ? GLASS_FILL : PAPER_FILL;
   const onLayout = (e: LayoutChangeEvent) => setLayoutH(e.nativeEvent.layout.height);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) =>
     setScrollY(e.nativeEvent.contentOffset.y);
@@ -74,6 +63,8 @@ export function SheetBody({
       <View style={{ flexShrink: 1 }}>
         <ScrollView
           testID={testID}
+          // Keep the focused row and its outline clear of the scroll cue.
+          style={webStyle({ scrollPaddingTop: 6, scrollPaddingBottom: SHEET_FADE_PX + 6 })}
           onLayout={onLayout}
           onContentSizeChange={(_w, h) => setContentH(h)}
           onScroll={onScroll}
@@ -82,7 +73,7 @@ export function SheetBody({
         >
           {children}
         </ScrollView>
-        {cue ? <FoldCue fill={fill} chevron={P.text2} /> : null}
+        {cue ? <FoldCue /> : null}
       </View>
       {footer}
     </>
@@ -97,8 +88,8 @@ const FADE_STEPS = 6;
 const CHEVRON_PX = 9;
 const CHEVRON_INSET_PX = 5;
 
-function FoldCue({ fill, chevron }: { fill: string; chevron: string }) {
-  const rgb = fill.startsWith('rgb(') ? fill.slice(4, -1) : hexToRgb(fill);
+function FoldCue() {
+  const rgb = hexToRgb(GLASS_FILL);
   const rampH = SHEET_FADE_PX - SHEET_CUE_STRIP_PX;
   return (
     <View
@@ -143,7 +134,7 @@ function FoldCue({ fill, chevron }: { fill: string; chevron: string }) {
           height: CHEVRON_PX,
           borderRightWidth: 1.5,
           borderBottomWidth: 1.5,
-          borderColor: chevron,
+          borderColor: GLASS_SHEET.text2,
           transform: [{ rotate: '45deg' }],
         }}
       />

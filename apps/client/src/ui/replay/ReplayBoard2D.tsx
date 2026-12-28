@@ -46,8 +46,8 @@ import { useReplayKeys } from './useReplayKeys';
 
 type Density = 'portrait' | 'landscape' | 'roomy';
 
-const SCORE_POS = '#7fd6a3';
-const SCORE_NEG = '#e59a8b';
+const SCORE_POS = MENU.successHi;
+const SCORE_NEG = MENU.redHi;
 const ACTIVE_BORDER = 'rgba(216,168,90,0.9)';
 
 /**

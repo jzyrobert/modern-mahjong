@@ -1,24 +1,25 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { MENU } from '../menu/palette';
 
 /**
- * Glass-language primitives for the DOM HUD over the WebGL table.
+ * Shared DOM controls for the waiting room and the WebGL table.
  * Plain DOM (`div` / `button`) rather than RN primitives so we get
  * `backdrop-filter`, `:hover` transitions and real `<button>`
- * semantics for free. Web-only — this tree never renders on native.
+ * semantics. Keep this module independent of the optional 3D scene.
  */
 export const GLASS = {
-  bg: 'rgba(12,25,21,0.88)',
-  bgStrong: 'rgba(12,25,21,0.94)',
-  border: '1px solid rgba(244,238,225,0.14)',
-  borderGold: '1px solid rgba(216,168,90,0.5)',
-  shadow: '0 6px 18px rgba(0,0,0,0.28)',
+  bg: MENU.glassBg,
+  bgStrong: MENU.glassSolid,
+  border: `1px solid ${MENU.hairline}`,
+  borderGold: `1px solid ${MENU.goldEdge}`,
+  shadow: MENU.shadow,
   blur: 'blur(8px) saturate(115%)',
-  text: 'rgba(255,255,255,0.92)',
-  text2: 'rgba(244,238,225,0.68)',
-  gold: '#D8A85A',
-  goldInk: '#2a2418',
-  red: '#b14d3a',
-  success: '#3aa066',
+  text: MENU.text,
+  text2: MENU.text2,
+  gold: MENU.gold,
+  goldInk: MENU.goldInk,
+  red: MENU.red,
+  success: MENU.success,
   font: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
   serif: "Georgia, 'Noto Serif TC', 'Noto Serif CJK TC', serif",
 } as const;
@@ -109,7 +110,7 @@ export function GlassButton({
   };
   const kinds: Record<GlassButtonKind, CSSProperties> = {
     primary: {
-      background: 'linear-gradient(180deg, #e2b568 0%, #D8A85A 100%)',
+      background: `linear-gradient(180deg, ${MENU.goldHi} 0%, ${MENU.gold} 100%)`,
       color: GLASS.goldInk,
       border: '1px solid rgba(255,235,190,0.5)',
       boxShadow: '0 4px 14px rgba(216,168,90,0.24), inset 0 1px 0 rgba(255,244,220,0.3)',
@@ -123,8 +124,8 @@ export function GlassButton({
       boxShadow: GLASS.shadow,
     },
     destructive: {
-      background: 'rgba(177,77,58,0.12)',
-      color: '#f0a08e',
+      background: MENU.redTint,
+      color: MENU.redHi,
       border: '1px solid rgba(177,77,58,0.75)',
     },
     ghost: {
@@ -154,7 +155,7 @@ export const HUD_CSS = `
 .mj-glass-btn:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.05)}
 .mj-glass-btn:active:not(:disabled){transform:scale(0.97)}
 .mj-hand-hit::before{content:"";position:absolute;inset:var(--mj-hit-inset,0);pointer-events:auto}
-.mj-hit:focus-visible{outline:2px solid #d8a85a;outline-offset:2px}
+.mj-hit:focus-visible{outline:2px solid ${MENU.goldHi};outline-offset:2px}
 .mj-hud-fade{animation:mjFade 200ms cubic-bezier(.2,.7,.2,1)}
 @keyframes mjFade{from{transform:translateY(8px)}to{transform:none}}
 .mj-pulse{animation:mjPulse 1.6s ease-in-out infinite}
@@ -163,4 +164,6 @@ export const HUD_CSS = `
 @keyframes mjStamp{0%{transform:rotate(-8deg) scale(1.7)}60%{transform:rotate(-8deg) scale(.94)}100%{transform:rotate(-8deg) scale(1)}}
 @media (prefers-reduced-motion: reduce){.mj-hud-fade,.mj-pulse,.mj-win-stamp{animation:none;transition:none}}
 [data-reduced-motion="true"] .mj-hud-fade,[data-reduced-motion="true"] .mj-pulse,[data-reduced-motion="true"] .mj-win-stamp{animation:none;transition:none}
+@media (prefers-reduced-motion: reduce){.mj-glass-btn{transition:none !important;transform:none !important}}
+[data-reduced-motion="true"] .mj-glass-btn{transition:none !important;transform:none !important}
 `;

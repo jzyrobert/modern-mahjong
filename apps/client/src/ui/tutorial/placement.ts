@@ -1120,6 +1120,17 @@ function placeCentred(
       }
     }
   }
+  // A wide landscape intro can land well off centre to clear the
+  // status column. Trim the opposite edge of an unobstructed card to
+  // restore alignment without moving the edge beside that column.
+  const drift = best[0] - idealLeft;
+  if (Math.abs(drift) > CENTRE_DRIFT_MAX && bestKey?.[2] === 0) {
+    const trim = (Math.abs(drift) - CENTRE_DRIFT_MAX) * 2;
+    if (width - trim >= CARD_MAX_WIDTH) {
+      width -= trim;
+      return finish(best[0] + (drift < 0 ? trim : 0), best[1]);
+    }
+  }
   if (
     hard.length === 0 ||
     hard.every((r) => intersectionArea({ left: best[0], top: best[1], width, height: h }, r) <= 0)

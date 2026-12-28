@@ -171,7 +171,7 @@ export interface MessageCatalog {
   replaysCommunityEmpty: string;
   replaysCommunityOffline: string;
   replaysCommunitySubtitle: string;
-  replaysResetFilters: string;
+  resetFilters: string;
   replaysFilterModeLabel: string;
   replaysFilterFaanLabel: string;
   replaysCommunitySearchPlaceholder: string;
@@ -295,12 +295,11 @@ export interface MessageCatalog {
   browseLengthEast: string;
   browseLengthFull: string;
   browseIntro: string;
-  browseFilterFaan: string;
-  browseFilterLength: string;
   browseUnreachable: string;
   browseUnreachableHint: string;
   browseLoading: string;
   browseEmpty: string;
+  browseNoMatch: string;
   browseNoHost: string;
   browsePlaying: string;
   browseExtended: string;
@@ -644,7 +643,7 @@ const EN: MessageCatalog = {
   stats: 'Stats',
   tileReference: 'Tile reference',
   settingsTitle: 'Settings',
-  sectionRenderer: 'Renderer',
+  sectionRenderer: 'Table view',
   sectionQuality: 'Quality',
   sectionFelt: 'Felt',
   sectionTileBack: 'Tile back',
@@ -667,7 +666,7 @@ const EN: MessageCatalog = {
     'Show Western corner indices (1M–9S, E/S/W/N, C/F/B) with crisp high-contrast faces.',
   autoRecordReplays: 'Auto-record replays',
   menuTitle: 'Menu',
-  menuSettingsHint: 'Table felt, tile back, renderer, language & behaviour',
+  menuSettingsHint: 'Table view, felt, tile backs, language and controls',
   menuGameLog: 'Game log',
   menuGameLogHint: 'Recent draws, discards and claims',
   menuTileReference: 'Tile reference',
@@ -729,7 +728,7 @@ const EN: MessageCatalog = {
   replaysCommunityEmpty: 'No shared replays yet — share one from your local library!',
   replaysCommunityOffline: 'Community replays unavailable',
   replaysCommunitySubtitle: 'Shared matches from the community',
-  replaysResetFilters: 'Clear filters',
+  resetFilters: 'Clear filters',
   replaysFilterModeLabel: 'Mode',
   replaysFilterFaanLabel: 'Min faan',
   replaysCommunitySearchPlaceholder: 'Search shared replays…',
@@ -856,8 +855,7 @@ const EN: MessageCatalog = {
   browseLengthFull: '4-Wind',
   browseIntro:
     'Live online matches with at least one human host. Tap Join to take a seat, or Watch to spectate.',
-  browseFilterFaan: 'Minimum faan filter',
-  browseFilterLength: 'Match length filter',
+  browseNoMatch: 'No lobbies match these filters.',
   browseUnreachable: "Couldn't reach the lobby browser",
   browseUnreachableHint: 'Refresh to try again, or enter a match code in the lobby.',
   browseLoading: 'Loading…',
@@ -865,7 +863,7 @@ const EN: MessageCatalog = {
     'No open lobbies right now. Host your own from the Online card, or refresh in a moment.',
   browseNoHost: '(no host)',
   browsePlaying: 'PLAYING',
-  browseExtended: 'Extra patterns',
+  browseExtended: 'Extended patterns',
   browseSeats: ({ humans, bots, open, faanMin }) =>
     [
       `${humans} human${humans === 1 ? '' : 's'}`,
@@ -1208,7 +1206,7 @@ const ZH_HK: MessageCatalog = {
   stats: '戰績',
   tileReference: '牌面圖鑑',
   settingsTitle: '設定',
-  sectionRenderer: '畫面引擎',
+  sectionRenderer: '牌桌畫面',
   sectionQuality: '畫質',
   sectionFelt: '枱布',
   sectionTileBack: '牌背',
@@ -1229,7 +1227,7 @@ const ZH_HK: MessageCatalog = {
   tileAssistHint: '於牌角顯示 1M–9S、E/S/W/N、C/F/B 標記並加強對比度。',
   autoRecordReplays: '自動儲存回放',
   menuTitle: '選單',
-  menuSettingsHint: '枱布、牌背、語言與操作設定',
+  menuSettingsHint: '牌桌畫面、枱布、牌背、語言與操作設定',
   menuGameLog: '牌局記錄',
   menuGameLogHint: '檢視最近的摸牌、打牌與吃碰槓',
   menuTileReference: '牌面圖鑑',
@@ -1288,7 +1286,7 @@ const ZH_HK: MessageCatalog = {
   replaysCommunityEmpty: '暫無社群分享回放 — 可從本機回放分享第一局！',
   replaysCommunityOffline: '暫時無法連線至社群回放',
   replaysCommunitySubtitle: '社群玩家分享的對局回放',
-  replaysResetFilters: '清除篩選',
+  resetFilters: '清除篩選',
   replaysFilterModeLabel: '模式',
   replaysFilterFaanLabel: '最低番數',
   replaysCommunitySearchPlaceholder: '搜尋社群回放…',
@@ -1406,9 +1404,8 @@ const ZH_HK: MessageCatalog = {
   browseLengthEndless: '不限局',
   browseLengthEast: '東風圈',
   browseLengthFull: '四風圈',
+  browseNoMatch: '沒有符合篩選條件的對局。',
   browseIntro: '以下是有真人房主的線上對局。輕觸「加入」入座，或輕觸「觀戰」旁觀。',
-  browseFilterFaan: '按起糊番數篩選',
-  browseFilterLength: '按對局長度篩選',
   browseUnreachable: '未能載入公開房間',
   browseUnreachableHint: '請重新整理，或返回大堂直接輸入房號加入對局。',
   browseLoading: '載入中…',
@@ -1741,7 +1738,7 @@ const ZH_HANS: MessageCatalog = {
   stats: '战绩',
   tileReference: '牌面图鉴',
   settingsTitle: '设置',
-  sectionRenderer: '画面渲染',
+  sectionRenderer: '牌桌画面',
   sectionQuality: '画质',
   sectionFelt: '桌布',
   sectionTileBack: '牌背',
@@ -1762,7 +1759,7 @@ const ZH_HANS: MessageCatalog = {
   tileAssistHint: '在牌角显示 1M–9S、E/S/W/N、C/F/B 标记并增强对比度。',
   autoRecordReplays: '自动保存回放',
   menuTitle: '菜单',
-  menuSettingsHint: '桌布、牌背、语言与操作设置',
+  menuSettingsHint: '牌桌画面、桌布、牌背、语言与操作设置',
   menuGameLog: '牌局记录',
   menuGameLogHint: '查看最近的摸牌、出牌与吃碰杠',
   menuTileReference: '牌面图鉴',
@@ -1821,7 +1818,7 @@ const ZH_HANS: MessageCatalog = {
   replaysCommunityEmpty: '暂无社区分享回放 — 可从本地回放分享第一局！',
   replaysCommunityOffline: '暂时无法连接社区回放',
   replaysCommunitySubtitle: '社区玩家分享的对局回放',
-  replaysResetFilters: '清除筛选',
+  resetFilters: '清除筛选',
   replaysFilterModeLabel: '模式',
   replaysFilterFaanLabel: '最低番数',
   replaysCommunitySearchPlaceholder: '搜索社区回放…',
@@ -1940,9 +1937,8 @@ const ZH_HANS: MessageCatalog = {
   browseLengthEndless: '不限局',
   browseLengthEast: '东风圈',
   browseLengthFull: '四风圈',
+  browseNoMatch: '没有符合筛选条件的对局。',
   browseIntro: '以下是有真人房主的联机对局。点击“加入”入座，或点击“观战”旁观。',
-  browseFilterFaan: '按起和番数筛选',
-  browseFilterLength: '按对局长度筛选',
   browseUnreachable: '无法加载公开房间',
   browseUnreachableHint: '请刷新重试，或返回大厅直接输入房间号加入对局。',
   browseLoading: '加载中…',

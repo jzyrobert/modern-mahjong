@@ -21,7 +21,7 @@ const SAMPLES: { [K in keyof MatchMessages]?: unknown[] } = {
   sayGang: ['◆', '◇', '□'],
   logOpeningRolls: [true],
   logWon: [77, true],
-  nextDealer: ['◆', 'paper'],
+  nextDealer: ['◆'],
   declareGang: [{ glyph: '槓', label: 'Kong' }],
   promoteGang: [{ glyph: '槓', label: 'Kong' }],
   removeBot: [76],
@@ -40,7 +40,7 @@ const SAMPLES: { [K in keyof MatchMessages]?: unknown[] } = {
   summaryRow: [77, 88, 99],
   summaryTotals: [77, 88, 99],
   windSeat: ['S', 76],
-  wonBy: [77, { selfDraw: false, from: '◆' }, 'paper'],
+  wonBy: [77, { selfDraw: false, from: '◆' }],
   wonInBrief: ['◆', 77, true],
   winTitle: ['◆', 77],
   withTile: ['◆', '◇'],
@@ -163,36 +163,31 @@ describe('the result card', () => {
   const offYou = { selfDraw: false, from: null };
   const offBot = { selfDraw: false, from: 'Amy' };
 
-  it('words the win and the next dealer for each card in English', () => {
-    expect([selfDraw, offYou, offBot].map((how) => en.wonBy(3, how, 'glass'))).toEqual([
-      '3 faan · self-draw 自摸',
-      '3 faan · ron from you',
-      '3 faan · ron from Amy',
+  it('names the winning method and the next dealer', () => {
+    expect([selfDraw, offYou, offBot].map((how) => en.wonBy(3, how))).toEqual([
+      '3 faan · Self-draw',
+      '3 faan · Discarded by you',
+      '3 faan · Discarded by Amy',
     ]);
-    expect([selfDraw, offYou, offBot].map((how) => en.wonBy(3, how, 'paper'))).toEqual([
-      '3 faan (self-draw 自摸)',
-      '3 faan (from you)',
-      '3 faan (from Amy)',
-    ]);
-    expect([en.nextDealer(null, 'glass'), en.nextDealer('Amy', 'paper')]).toEqual([
+    expect([en.nextDealer(null), en.nextDealer('Amy')]).toEqual([
       'Next dealer · you',
-      'Next dealer: Amy',
+      'Next dealer · Amy',
     ]);
   });
 
   it('says in Chinese who discarded the tile', () => {
-    expect([selfDraw, offYou, offBot].map((how) => hk.wonBy(3, how, 'glass'))).toEqual([
+    expect([selfDraw, offYou, offBot].map((how) => hk.wonBy(3, how))).toEqual([
       '3 番 · 自摸',
       '3 番 · 你出沖',
       '3 番 · Amy出沖',
     ]);
-    expect(hans.wonBy(3, offBot, 'paper')).toBe('3 番 · Amy点炮');
+    expect(hans.wonBy(3, offBot)).toBe('3 番 · Amy点炮');
   });
 
   it('sums a hand up for a spectator', () => {
     expect([true, false].map((drawn) => en.wonInBrief('Amy', 3, drawn))).toEqual([
-      'Amy tsumo · 3 faan',
-      'Amy ron · 3 faan',
+      'Amy · Self-draw · 3 faan',
+      'Amy · Discard win · 3 faan',
     ]);
     expect(hk.wonInBrief('Amy', 3, false)).toBe('Amy食糊 · 3 番');
   });

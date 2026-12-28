@@ -7,6 +7,7 @@ import {
 } from '../src/ui/match/sheetLayout';
 import { GLASS_SWITCH } from '../src/ui/match/sheetTheme';
 import { TILE_BACK_SKINS } from '../src/ui/match/skins';
+import { MENU } from '../src/ui/menu/palette';
 import { expect, test } from './_helpers';
 
 /**
@@ -189,7 +190,7 @@ test.describe('3D settings panel', () => {
     for (const id of ['quality-auto', 'quality-low', 'quality-mid', 'quality-high']) {
       await expect(page.getByTestId(id)).toBeVisible();
     }
-    await expect(page.getByText('3D needs WebGL2; Classic is the original table.')).toBeVisible();
+    await expect(page.getByText('3D uses WebGL2. Choose 2D for a lighter table.')).toBeVisible();
     await expect(page.getByRole('radio', { name: 'Felt skin: Jade' })).toBeVisible();
     await expect(page.getByRole('radio', { name: 'Tile back skin: Plum' })).toBeVisible();
     await expect(page.getByTestId('renderer-auto')).toHaveAttribute('aria-checked', 'true');
@@ -293,7 +294,7 @@ test.describe('3D settings panel', () => {
     // The status pill reads "Classic active" here (the legacy fixture
     // pins the classic shells) — either label is the same 11 px pill.
     expect(
-      await page.getByText(/^(3D|Classic) active$/).evaluate((el) => getComputedStyle(el).fontSize),
+      await page.getByText(/^(3D|2D) active$/).evaluate((el) => getComputedStyle(el).fontSize),
     ).toBe('11px');
 
     // Renderer control writes through to the store.
@@ -307,7 +308,7 @@ test.describe('3D settings panel', () => {
     await expect(page.getByTestId('settings-preview-static')).toBeVisible();
     await expect(page.getByTestId('settings-preview-3d')).toHaveCount(0);
     await expect(page.getByTestId('quality-auto')).toHaveCount(0);
-    await expect(page.getByText('Classic active')).toBeVisible();
+    await expect(page.getByText('2D active')).toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -429,6 +430,17 @@ test.describe('3D settings panel', () => {
       Math.round(box.y + box.height * 0.62),
     );
     expect(mid[1], `felt rgb(${mid.join(',')})`).toBeGreaterThan(mid[0]);
+
+    // In a shorter window the selector moves beside the preview.
+    await page.setViewportSize({ width: 568, height: 320 });
+    const narrow = await settledPreviewBox(page);
+    const selector = page.getByTestId('renderer-3d');
+    await expect(selector).toBeInViewport({ ratio: 1 });
+    const active = (await selector.boundingBox())!;
+    const fade = (await page.getByTestId('sheet-scroll-cue').boundingBox())!;
+    expect(narrow.x + narrow.width).toBeLessThanOrEqual(active.x);
+    expect(active.y + active.height).toBeLessThanOrEqual(fade.y);
+    await expect(preview.locator('canvas')).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -479,8 +491,9 @@ test.describe('3D in-match sheets', () => {
     });
   });
 
-  const GLASS_ROW = 'rgba(255, 255, 255, 0.06)';
-  const GLASS_TEXT = 'rgba(255, 255, 255, 0.92)';
+  const toRgb = (hex: string) => `rgb(${hexToRgb(hex).join(', ')})`;
+  const GLASS_ROW = MENU.fill.replace(/,\s*/g, ', ');
+  const GLASS_TEXT = toRgb(MENU.text);
 
   async function openMenuRow(page: import('@playwright/test').Page, row: string) {
     for (let attempt = 0; attempt < 6; attempt++) {
@@ -692,8 +705,12 @@ test.describe('3D in-match sheets', () => {
     const chevron = await page.getByTestId('sheet-scroll-chevron').boundingBox();
     if (!cueBox || !chevron) throw new Error('missing cue boxes');
     const gradient = await cue.evaluate((el) => getComputedStyle(el).backgroundImage);
-    expect(gradient).toContain(`rgba(14, 20, 17, ${SHEET_CUE_STRIP_ALPHA}) 100%`);
-    expect(gradient).toContain(`rgba(14, 20, 17, ${SHEET_CUE_STRIP_ALPHA}) 60%`);
+    expect(gradient).toContain(
+      `rgba(${hexToRgb(MENU.voidMid).join(', ')}, ${SHEET_CUE_STRIP_ALPHA}) 100%`,
+    );
+    expect(gradient).toContain(
+      `rgba(${hexToRgb(MENU.voidMid).join(', ')}, ${SHEET_CUE_STRIP_ALPHA}) 60%`,
+    );
     const stripTop = cueBox.y + cueBox.height - SHEET_CUE_STRIP_PX;
     // The 9 px box turns 45°, so its glyph spans ~13 px around its centre.
     const chevronCy = chevron.y + chevron.height / 2;
@@ -752,10 +769,6 @@ test.describe('3D in-match sheets', () => {
           thumb: getComputedStyle(thumb).backgroundColor,
         };
       });
-    const toRgb = (hex: string) => {
-      const [r, g, b] = hexToRgb(hex);
-      return `rgb(${r}, ${g}, ${b})`;
-    };
     const rgbaOf = (rgba: string) =>
       rgba
         .replace(/^rgba\(/, '')
@@ -852,7 +865,7 @@ test.describe('3D in-match sheets', () => {
     await expect(page.getByText('Total', { exact: true })).toBeVisible();
     // Faan deltas read in gold on glass.
     const total = page.getByText(/^\+\d+$/).last();
-    expect(await total.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(216, 168, 90)');
+    expect(await total.evaluate((el) => getComputedStyle(el).color)).toBe(toRgb(MENU.gold));
     await closeSheet(page);
     expect(errors).toEqual([]);
   });

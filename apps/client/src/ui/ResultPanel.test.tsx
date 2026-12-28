@@ -77,34 +77,29 @@ describe('ResultPanel calculator link during active tutorial', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(['paper', 'glass'] as const)(
-    'hides open-in-calculator in %s theme while a tutorial is active and shows it outside tutorials',
-    async (theme) => {
-      await act(async () => {
-        root.render(
-          <ResultPanel onAction={vi.fn()} mySeat={0} isHost onLeave={vi.fn()} theme={theme} />,
-        );
-      });
+  it('hides open-in-calculator while a tutorial is active and shows it outside tutorials', async () => {
+    await act(async () => {
+      root.render(<ResultPanel onAction={vi.fn()} mySeat={0} isHost onLeave={vi.fn()} />);
+    });
 
-      // Outside a tutorial: calculator link is shown and pushes to /calculator.
-      const calcBtn = host.querySelector<HTMLElement>('[data-testid="open-in-calculator"]');
-      expect(calcBtn).not.toBeNull();
-      expect(host.querySelector('[data-testid="view-breakdown"]')).not.toBeNull();
-      await act(async () => {
-        calcBtn!.click();
-      });
-      expect(mocks.push).toHaveBeenCalledTimes(1);
-      expect(String(mocks.push.mock.calls[0]?.[0])).toMatch(/^\/calculator\?/);
+    // Outside a tutorial: calculator link is shown and pushes to /calculator.
+    const calcBtn = host.querySelector<HTMLElement>('[data-testid="open-in-calculator"]');
+    expect(calcBtn).not.toBeNull();
+    expect(host.querySelector('[data-testid="view-breakdown"]')).not.toBeNull();
+    await act(async () => {
+      calcBtn!.click();
+    });
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+    expect(String(mocks.push.mock.calls[0]?.[0])).toMatch(/^\/calculator\?/);
 
-      // While a tutorial is active (e.g. Lessons 13–14): calculator link is hidden.
-      await act(async () => {
-        useTutorial.setState({
-          active: { lessonId: 'scoring-intro', stepIndex: 1 },
-          justCompleted: null,
-        });
+    // While a tutorial is active (e.g. Lessons 13–14): calculator link is hidden.
+    await act(async () => {
+      useTutorial.setState({
+        active: { lessonId: 'scoring-intro', stepIndex: 1 },
+        justCompleted: null,
       });
-      expect(host.querySelector('[data-testid="open-in-calculator"]')).toBeNull();
-      expect(host.querySelector('[data-testid="view-breakdown"]')).not.toBeNull();
-    },
-  );
+    });
+    expect(host.querySelector('[data-testid="open-in-calculator"]')).toBeNull();
+    expect(host.querySelector('[data-testid="view-breakdown"]')).not.toBeNull();
+  });
 });

@@ -2,9 +2,9 @@ import type { Tile as MTile, Seat, Wind } from '@mahjong/game-logic';
 import type { CSSProperties } from 'react';
 import { useI18n } from '../../../i18n';
 import { tileName } from '../../../i18n/tiles';
+import { GLASS, glassStyle, labelStyle } from '../../../ui/match/tableGlass';
 import { TileGlyph } from '../../../ui/TileGlyph';
 import { WIND_GLYPH } from '../../../ui/winds';
-import { GLASS, glassStyle, labelStyle } from './glass';
 
 export interface TableChipProps {
   /** Newest discard of the hand, or null before the first one. */

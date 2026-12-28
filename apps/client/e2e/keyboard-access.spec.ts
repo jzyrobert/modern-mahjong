@@ -155,6 +155,31 @@ async function endOffer(page: Page): Promise<void> {
   });
 }
 
+for (const key of ['Enter', 'Space']) {
+  test(`holding ${key} selects one tile and a separate press confirms the discard`, async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('mj.settings.v1', JSON.stringify({ confirmDiscard: true }));
+    });
+    await scriptPengOffer(page);
+    await startSolo(page);
+    const tiles = page.getByTestId('own-hand-tile');
+    const first = tiles.first();
+    await expect(tiles).toHaveCount(14);
+    await first.focus();
+    await page.keyboard.down(key);
+    await expect(first).toHaveAttribute('aria-pressed', 'true');
+    // Playwright sends repeat keydown events until the key is released.
+    await page.keyboard.down(key);
+    await page.keyboard.up(key);
+    await expect(first).toHaveAttribute('aria-pressed', 'true');
+    await expect(tiles).toHaveCount(14);
+    await page.keyboard.press(key);
+    await expect(page.getByTestId('claim-bar')).toBeVisible();
+  });
+}
+
 test('claims have keys, and focus moves to the result when the hand ends', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await scriptPengOffer(page);
@@ -184,7 +209,7 @@ test('claims have keys, and focus moves to the result when the hand ends', async
   expect(await focusRingShown(page)).toBe(false);
 });
 
-test('the classic desktop lobby says which bot skill is chosen', async ({ page }) => {
+test('bot skills have one Tab stop per seat and arrow keys change the choice', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Play vs bots' }).click();
@@ -195,7 +220,14 @@ test('the classic desktop lobby says which bot skill is chosen', async ({ page }
   await easy.focus();
   await page.keyboard.press('Space');
   await expect(easy).toBeChecked();
+  await page.keyboard.press('ArrowRight');
+  const next = skills.getByRole('radio', { name: 'Set seat 2 to Standard' });
+  await expect(next).toBeChecked();
+  await expect(next).toBeFocused();
   await expect(skills.getByRole('radio', { checked: true })).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  const third = page.getByRole('radiogroup', { name: 'Seat 3 bot skill' });
+  await expect(third.getByRole('radio', { checked: true })).toBeFocused();
 });
 
 test('the classic replay player answers the keys the shortcuts dialog lists', async ({ page }) => {

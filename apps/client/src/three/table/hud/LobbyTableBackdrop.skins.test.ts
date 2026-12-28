@@ -5,6 +5,9 @@ import type { SceneContext, SceneHandle, SceneHostProps } from '../../core/Scene
 import type { TableScene } from '../TableScene';
 import { LobbyTableBackdrop } from './LobbyTableBackdrop';
 
+// Use the browser platform for the renderer's WebGL failure handler.
+vi.mock('react-native', () => ({ Platform: { OS: 'web' } }));
+
 const hostLog: { rebuildKeys: (string | undefined)[]; builds: number } = {
   rebuildKeys: [],
   builds: 0,

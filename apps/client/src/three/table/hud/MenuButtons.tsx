@@ -1,7 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
+import { GLASS, glassStyle } from '../../../ui/match/tableGlass';
+import { MenuIcon, SettingsIcon } from '../../../ui/menu/icons';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
-import { GLASS, glassStyle } from './glass';
 
 interface MenuButtonsProps {
   onOpenSettings: () => void;
@@ -16,9 +17,6 @@ interface MenuButtonsProps {
   /** Button diameter, CSS px (44 default; landscape runs 40). */
   size?: number | undefined;
 }
-
-const GEAR =
-  'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm8.4 3.5c0-.6-.1-1.1-.2-1.6l2-1.6-1.9-3.3-2.4 1a8 8 0 0 0-2.8-1.6L14.7 2H9.3l-.4 2.9a8 8 0 0 0-2.8 1.6l-2.4-1L1.8 8.8l2 1.6c-.1.5-.2 1-.2 1.6s.1 1.1.2 1.6l-2 1.6 1.9 3.3 2.4-1a8 8 0 0 0 2.8 1.6l.4 2.9h5.4l.4-2.9a8 8 0 0 0 2.8-1.6l2.4 1 1.9-3.3-2-1.6c.1-.5.2-1 .2-1.6Z';
 
 /**
  * Top-right chrome: a direct Settings button (`open-settings`) and the
@@ -85,9 +83,7 @@ export function MenuButtons({
         className="mj-glass-btn"
         style={glassStyle({ ...btn })}
       >
-        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-          <path d={GEAR} fill="currentColor" />
-        </svg>
+        <SettingsIcon size={20} color={GLASS.text} />
       </button>
       <TutorialTarget id="menu-pill">
         <button
@@ -102,7 +98,7 @@ export function MenuButtons({
             color: menuOpen ? GLASS.gold : GLASS.text,
           })}
         >
-          ☰
+          <MenuIcon color={menuOpen ? GLASS.gold : GLASS.text} />
         </button>
       </TutorialTarget>
     </div>

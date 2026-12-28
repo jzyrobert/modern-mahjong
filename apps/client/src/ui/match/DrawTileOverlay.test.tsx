@@ -47,7 +47,13 @@ vi.mock('react-native', () => {
       return 0;
     }
   }
-  const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
+  const View = ({
+    children,
+    dataSet,
+  }: {
+    children?: ReactNode;
+    dataSet?: { tutorialIgnore: string };
+  }) => <div data-tutorial-ignore={dataSet?.tutorialIgnore}>{children}</div>;
   return {
     AccessibilityInfo: {
       isReduceMotionEnabled: () => Promise.resolve(false),
@@ -144,6 +150,14 @@ describe('DrawTileOverlay reduced motion lifecycle', () => {
     expect(animMock.timings).toHaveLength(0);
     expect(useGame.getState().drawAnimation).toBeNull();
     expect(host.querySelector('[data-testid="tile-face"]')).toBeNull();
+  });
+
+  it('keeps both moving tile faces out of the tutorial layout scan', async () => {
+    await act(async () => root.render(<DrawTileOverlay />));
+    await act(async () => useGame.getState().flashDrawAnimation(SAMPLE_TILE));
+    const popup = host.querySelector('[data-tutorial-ignore="1"]');
+    expect(popup?.querySelector('[data-testid="tile-face"]')).toBeTruthy();
+    expect(popup?.querySelector('[data-testid="tile-back"]')).toBeTruthy();
   });
 
   it('only clears drawAnimation when timing finishes cleanly', async () => {

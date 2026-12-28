@@ -518,6 +518,23 @@ describe('placeCaption: centred card over chrome', () => {
     );
   });
 
+  test('a landscape intro narrows to clear the status column and stay centred', () => {
+    for (const left of [21, 722]) {
+      const rail = { left, top: 102, width: 172, height: 200 };
+      const p = placeCaption({
+        viewport: landscape,
+        halo: null,
+        cardHeight: 209,
+        avoid: [rail],
+      });
+      expect(p.overlapsChrome).toBe(false);
+      expect(Math.abs(p.left + p.width / 2 - landscape.width / 2)).toBeLessThanOrEqual(
+        CENTRE_DRIFT_MAX + 0.5,
+      );
+      expect(p.width).toBeGreaterThanOrEqual(440);
+    }
+  });
+
   test('prefers a vertical shift over a sideways one when both clear the chrome', () => {
     const chip = { left: 430, top: 60, width: 60, height: 20 };
     const p = placeCaption({ viewport: landscape, halo: null, cardHeight: 200, avoid: [chip] });

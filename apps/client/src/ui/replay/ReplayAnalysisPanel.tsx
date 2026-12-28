@@ -264,12 +264,10 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
       title={t.replayReview}
       onClose={onClose}
       onOpened={() => setOpened(true)}
-      variant="glass"
       placement={isDesktop ? 'right' : 'bottom'}
       maxWidth={isDesktop ? 460 : 620}
     >
       <SheetBody
-        theme="glass"
         testID="replay-analysis-panel"
         contentContainerStyle={{
           padding: isDesktop ? 18 : 14,

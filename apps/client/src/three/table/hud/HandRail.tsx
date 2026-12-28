@@ -1,9 +1,9 @@
 import { type Tile as MTile, tileId } from '@mahjong/game-logic';
 import { useI18n } from '../../../i18n';
 import { tileName } from '../../../i18n/tiles';
+import { GLASS, glassStyle } from '../../../ui/match/tableGlass';
 import { TileGlyph } from '../../../ui/TileGlyph';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
-import { GLASS, glassStyle } from './glass';
 
 /** Thumbnail size, CSS px (a 36 : 50 face). */
 export const RAIL_TILE_W = 24;

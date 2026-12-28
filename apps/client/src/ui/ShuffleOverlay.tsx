@@ -5,6 +5,7 @@ import { startShuffle } from '../sound';
 import { useGame } from '../state/game';
 import { resolveRenderer } from '../three/renderer';
 import { useFadeInOut, usePulse } from './animations';
+import { MENU } from './menu/palette';
 import { useReducedMotion } from './tutorial/useReducedMotion';
 
 const SHUFFLE_MS = 1700;
@@ -30,10 +31,10 @@ const RADIUS = 80;
  * Between-hand shuffle ceremony. Triggered by a fresh `seed`
  * landing in `useGame.state` — sets the store's `shuffling` flag and
  * plays the shuffle sound while the wall is being rebuilt for the next
- * hand. RN core `Animated` (no reanimated) so it works in Expo Go.
+ * hand. Both tables use the same jade and gold treatment.
  *
- * Two looks, one lifecycle:
- *   - classic renderer: the cream scrim with 12 face-down tile tokens
+ * Only the table motion differs.
+ *   - 2D uses a jade scrim with 12 face-down tile tokens
  *     fanning out from the centre;
  *   - Three.js renderer: the table itself animates the shuffle (the
  *     choreographer dispenses every tile out of the walls on slow
@@ -157,7 +158,7 @@ export function ShuffleOverlay() {
         bottom: 0,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: 'rgba(241, 234, 220, 0.78)',
+        backgroundColor: MENU.glassQuiet,
         zIndex: 90,
         opacity: fade,
         pointerEvents: 'none',
@@ -182,7 +183,7 @@ export function ShuffleOverlay() {
         >
           <Text
             style={{
-              color: '#403c33',
+              color: MENU.goldHi,
               fontSize: 13,
               fontWeight: '800',
               letterSpacing: 0.6,
@@ -247,7 +248,7 @@ function GlassShufflePill({ fade }: { fade: Animated.Value }) {
           paddingRight: 18,
           borderRadius: 999,
           // Near-opaque: on portrait the pill sits over the far seat's badge.
-          backgroundColor: 'rgba(14,20,17,0.96)',
+          backgroundColor: MENU.glassSolid,
           borderWidth: 1,
           borderColor: 'rgba(216,168,90,0.6)',
           boxShadow:
@@ -260,7 +261,7 @@ function GlassShufflePill({ fade }: { fade: Animated.Value }) {
             fontSize: 22,
             lineHeight: 28,
             fontWeight: '700',
-            color: '#d8a85a',
+            color: MENU.gold,
           }}
         >
           {locale === 'en' ? '洗牌' : m.shuffling}
@@ -270,7 +271,7 @@ function GlassShufflePill({ fade }: { fade: Animated.Value }) {
             width: 8,
             height: 8,
             borderRadius: 4,
-            backgroundColor: '#d8a85a',
+            backgroundColor: MENU.gold,
             opacity: dotOpacity,
             boxShadow: '0px 0px 10px rgba(216,168,90,0.9)',
           }}
@@ -282,7 +283,7 @@ function GlassShufflePill({ fade }: { fade: Animated.Value }) {
               fontWeight: '800',
               letterSpacing: 2.2,
               textTransform: 'uppercase',
-              color: 'rgba(255,255,255,0.92)',
+              color: MENU.text,
             }}
           >
             {m.shuffling}
@@ -336,7 +337,7 @@ function SpinningTile({ index }: { index: number }) {
         height: 44,
         borderRadius: 4,
         backgroundColor: '#7fa9c1',
-        borderColor: '#cdc1ad',
+        borderColor: MENU.ivory,
         borderWidth: 1,
         boxShadow: '0px 2px 6px rgba(0,0,0,0.25)',
         opacity: t,

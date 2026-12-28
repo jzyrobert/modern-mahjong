@@ -4,9 +4,9 @@ import { useI18n } from '../../../i18n';
 import { type LobbyState, nameForSeat } from '../../../state/game';
 import { oppIdentity } from '../../../ui/match/oppIdentity';
 import { type Position, SEAT_COLOR } from '../../../ui/match/seatColor';
+import { GLASS, glassStyle } from '../../../ui/match/tableGlass';
 import { WIND_GLYPH } from '../../../ui/winds';
 import { computeInitials } from '../../../util';
-import { GLASS, glassStyle } from './glass';
 
 export interface SeatBadgeModel {
   seat: Seat;
@@ -74,6 +74,8 @@ export function SeatBadge({
   const { name, botLabel } = oppIdentity(lobby, model.seat, m);
   const fullName = model.isYou ? nameForSeat(lobby, model.seat, m.seat) : name;
   const initials = computeInitials(fullName);
+  const discSize = dense ? 24 : compact ? 26 : 30;
+  const discFontSize = compact ? 11 : 12;
   const displayName = shortName ? (fullName.split(/\s+/)[0] ?? fullName) : fullName;
   const colour = SEAT_COLOR[model.position];
   const cue = !model.isActive && model.aboutToDraw;
@@ -120,15 +122,19 @@ export function SeatBadge({
       <span
         style={{
           position: 'relative',
-          width: dense ? 24 : compact ? 26 : 30,
-          height: dense ? 24 : compact ? 26 : 30,
+          width: discSize,
+          height: discSize,
           borderRadius: 999,
           background: colour,
           filter: 'saturate(0.68)',
-          color: 'white',
+          color: GLASS.goldInk,
           fontFamily: glyphOnly ? GLASS.serif : GLASS.font,
           fontWeight: 700,
-          fontSize: compact ? 11 : 12,
+          fontSize: discFontSize,
+          lineHeight: 1,
+          letterSpacing: 0,
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',

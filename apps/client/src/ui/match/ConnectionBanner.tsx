@@ -3,8 +3,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { BACKOFF_MAX_RETRIES } from '../../net/reconnect-backoff';
 import type { TransportStatus } from '../../net/transport';
-import { COLORS } from '../colors';
+import { MENU } from '../menu/palette';
 import { useRefusal } from '../useRefusal';
+import { GLASS_SHEET } from './sheetTheme';
 
 export interface ConnectionBannerProps {
   status: 'idle' | TransportStatus;
@@ -14,8 +15,9 @@ export interface ConnectionBannerProps {
   reconnectExhausted?: boolean | undefined;
   onReconnect?: (() => void) | undefined;
   onLeave: () => void;
-  theme?: 'glass' | 'paper' | undefined;
 }
+
+const G = GLASS_SHEET;
 
 /**
  * Non-blocking banner surfaced at the top of an active online / LAN match
@@ -31,7 +33,6 @@ export function ConnectionBanner({
   reconnectExhausted = false,
   onReconnect,
   onLeave,
-  theme = 'paper',
 }: ConnectionBannerProps) {
   const { t, m } = useI18n();
   const refusal = useRefusal();
@@ -39,7 +40,6 @@ export function ConnectionBanner({
   // During a retry, an open socket proves nothing until the match arrives on it.
   const connected = status === 'open' && reconnectAttempt === 0;
   if (isSolo || status === 'idle' || (connected && !refusal)) return null;
-  const glass = theme === 'glass';
   const lost = refusal !== null || reconnectExhausted;
 
   let label = refusal?.message ?? t.connectionLost;
@@ -81,10 +81,10 @@ export function ConnectionBanner({
           paddingVertical: 6,
           paddingHorizontal: 12,
           borderRadius: 20,
-          backgroundColor: glass ? 'rgba(28, 16, 16, 0.92)' : '#fff4f0',
+          backgroundColor: 'rgba(28, 16, 16, 0.92)',
           borderWidth: 1,
-          borderColor: glass ? 'rgba(229, 154, 139, 0.55)' : COLORS.accentSalmonEdge,
-          boxShadow: glass ? '0px 8px 24px rgba(0,0,0,0.4)' : '0px 4px 12px rgba(0,0,0,0.12)',
+          borderColor: 'rgba(229, 154, 139, 0.55)',
+          boxShadow: '0px 8px 24px rgba(0,0,0,0.4)',
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
@@ -93,7 +93,7 @@ export function ConnectionBanner({
               width: 8,
               height: 8,
               borderRadius: 4,
-              backgroundColor: lost ? '#e05a47' : '#d8a85a',
+              backgroundColor: lost ? '#e05a47' : G.gold,
             }}
           />
           <Text
@@ -101,17 +101,15 @@ export function ConnectionBanner({
               flexShrink: 1,
               fontSize: 12,
               fontWeight: '700',
-              color: glass ? 'rgba(255,255,255,0.92)' : COLORS.ink,
+              color: G.text,
             }}
           >
             {label}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          {retry ? <BannerButton {...retry} glass={glass} /> : null}
-          {refusal ? (
-            <BannerButton label={t.backToMainMenu} onPress={onLeave} glass={glass} quiet />
-          ) : null}
+          {retry ? <BannerButton {...retry} /> : null}
+          {refusal ? <BannerButton label={t.backToMainMenu} onPress={onLeave} quiet /> : null}
         </View>
       </View>
     </View>
@@ -121,17 +119,12 @@ export function ConnectionBanner({
 function BannerButton({
   label,
   onPress,
-  glass,
   quiet = false,
 }: {
   label: string;
   onPress: () => void;
-  glass: boolean;
   quiet?: boolean;
 }) {
-  const fill = glass ? '#d8a85a' : COLORS.red;
-  const pressedFill = glass ? '#c99a4c' : COLORS.creamPressed;
-  const quietInk = glass ? 'rgba(255,255,255,0.92)' : COLORS.ink;
   return (
     <Pressable
       onPress={onPress}
@@ -142,8 +135,8 @@ function BannerButton({
         paddingHorizontal: 10,
         borderRadius: 999,
         borderWidth: 1,
-        borderColor: quiet ? quietInk : 'transparent',
-        backgroundColor: quiet ? 'transparent' : pressed ? pressedFill : fill,
+        borderColor: quiet ? G.text : 'transparent',
+        backgroundColor: quiet ? 'transparent' : pressed ? MENU.goldPressed : G.gold,
         opacity: quiet && pressed ? 0.6 : 1,
       })}
     >
@@ -151,7 +144,7 @@ function BannerButton({
         style={{
           fontSize: 11,
           fontWeight: '800',
-          color: quiet ? quietInk : glass ? '#2a2418' : 'white',
+          color: quiet ? G.text : G.goldInk,
         }}
       >
         {label}

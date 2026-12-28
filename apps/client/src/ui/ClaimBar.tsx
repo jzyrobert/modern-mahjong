@@ -3,9 +3,10 @@ import { type ReactNode, type Ref, useEffect, useRef } from 'react';
 import { Animated, Platform, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
-import { CLAIM_BUTTON, COLORS } from './colors';
 import { claimOffer } from './match/claimOffer';
 import { CLAIM_KEYS, claimForKey } from './match/keyboardShortcuts';
+import { GLASS_SHEET } from './match/sheetTheme';
+import { MENU } from './menu/theme';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from './Tile';
 import { isDialogOpen } from './useDismissLayer';
 
@@ -17,11 +18,6 @@ interface ClaimBarProps {
    *  column. Desktop also bumps tile + button sizes for the larger
    *  viewport. Defaults to 'portrait'. */
   orientation?: 'portrait' | 'landscape' | 'desktop';
-  /** Surface palette. `paper` (default) is the classic cream card;
-   *  `glass` is the dark translucent panel the Three.js HUD uses.
-   *  Only chrome colours change — the per-kind action buttons, tile
-   *  previews and layout are identical. */
-  theme?: ClaimBarTheme;
   /** Portrait orientation only: a single ~56 px strip — no CLAIM?
    *  sublabel under the live tile, meld previews inline beside each
    *  button instead of below it, tighter padding. The 3D landscape HUD
@@ -39,82 +35,37 @@ interface ClaimBarProps {
   size?: 'default' | 'footer' | 'large';
 }
 
-export type ClaimBarTheme = 'paper' | 'glass';
+const G = GLASS_SHEET;
 
-interface ClaimPalette {
-  panelBg: string;
-  panelBorder: string;
-  label: string;
-  divider: string;
-  ghostBorder: string;
-  ghostFg: string;
-  track: string;
-  chiFg: string;
-  /** Chi-option chips (multi-chi). */
-  chipBg: string;
-  chipBgPressed: string;
-  chipBorder: string;
-  /**
-   * Glass only: every non-pass button is a glass secondary (gold-tinted
-   * hairline) except the single *primary* option, which takes the gold
-   * fill — so the claim card reads with the same hierarchy as the rest
-   * of the glass HUD instead of the per-kind hues.
-   */
-  glassButtons: boolean;
-}
+/** Glass palette tokens shared by the claim card, options and multi-chi chips. */
+const CLAIM_GLASS = {
+  panelBg: MENU.glassBg,
+  panelBorder: 'rgba(216,168,90,0.65)',
+  divider: 'rgba(255,255,255,0.14)',
+  ghostBorder: 'rgba(255,255,255,0.2)',
+  ghostFg: 'rgba(255,255,255,0.78)',
+  chipBgPressed: 'rgba(216,168,90,0.22)',
+  cardShadow:
+    '0px 0px 0px 1px rgba(216,168,90,0.18), 0px 0px 28px rgba(216,168,90,0.22), 0px 12px 40px rgba(0,0,0,0.35)',
+} as const;
 
-const PALETTES: Record<ClaimBarTheme, ClaimPalette> = {
-  paper: {
-    panelBg: COLORS.paperHi,
-    panelBorder: COLORS.hairline,
-    label: COLORS.ink3,
-    divider: COLORS.hairline,
-    ghostBorder: COLORS.hairline,
-    ghostFg: COLORS.ink3,
-    track: 'rgba(0,0,0,0.06)',
-    chiFg: '#2d7a52',
-    chipBg: 'rgba(88,194,128,0.1)',
-    chipBgPressed: 'rgba(88,194,128,0.2)',
-    chipBorder: 'rgba(88,194,128,0.35)',
-    glassButtons: false,
-  },
-  glass: {
-    panelBg: 'rgba(14,20,17,0.88)',
-    panelBorder: 'rgba(216,168,90,0.65)',
-    label: 'rgba(255,255,255,0.62)',
-    divider: 'rgba(255,255,255,0.14)',
-    ghostBorder: 'rgba(255,255,255,0.2)',
-    ghostFg: 'rgba(255,255,255,0.78)',
-    track: 'rgba(255,255,255,0.08)',
-    chiFg: '#d8a85a',
-    chipBg: 'rgba(255,255,255,0.06)',
-    chipBgPressed: 'rgba(216,168,90,0.22)',
-    chipBorder: 'rgba(216,168,90,0.45)',
-    glassButtons: true,
-  },
-};
-
-/** Glass-theme button surfaces (see `ClaimPalette.glassButtons`). */
+/** Glass button surfaces: the primary option takes gold fill; secondaries use gold hairline. */
 const GLASS_BTN = {
-  primary: { bg: '#d8a85a', pressed: '#c99a4c', fg: '#2a2418', border: 'rgba(255,235,190,0.55)' },
+  primary: {
+    bg: G.gold,
+    pressed: MENU.goldPressed,
+    fg: G.goldInk,
+    border: 'rgba(255,235,190,0.55)',
+  },
   secondary: {
-    bg: 'rgba(255,255,255,0.06)',
+    bg: G.surface,
     pressed: 'rgba(216,168,90,0.22)',
-    fg: 'rgba(255,255,255,0.92)',
+    fg: G.text,
     border: 'rgba(216,168,90,0.5)',
   },
 } as const;
 
 type CallKind = 'chi' | 'peng' | 'gang' | 'hu' | 'pass';
-
-// Per-action colours. Per-kind hues keep the visual hierarchy: Win is
-// gold (amplified — the most valuable action), Peng/Chi/Gang carry
-// their own claim-kind hues, and Pass is intentionally treated as a
-// ghost outline to de-emphasise the safe-default.
-const KIND = {
-  ...CLAIM_BUTTON,
-  pass: { bg: 'transparent', pressed: COLORS.creamLow, fg: COLORS.ink3 },
-} as const;
 
 /**
  * Claim flow buttons, V2.
@@ -142,12 +93,10 @@ export function ClaimBar({
   onAction,
   seat,
   orientation = 'portrait',
-  theme = 'paper',
   dense = false,
   size = 'default',
 }: ClaimBarProps) {
   const { m } = useI18n();
-  const pal = PALETTES[theme];
   const state = useGame((s) => s.state);
   const offer = state && claimOffer(state, seat);
   const huFaan = offer?.huFaan ?? null;
@@ -224,15 +173,6 @@ export function ClaimBar({
   const labelSize = large ? 13 : 10;
   /** Vertical padding of the dense strip: 37 px footer (incl. border), ~83 px large. */
   const stripPadV = footer ? 1 : large ? 6 : dense ? 6 : 10;
-  // Glass: the HUD's 0 12px 40px shadow so the strip floats above the
-  // felt (and, on landscape, the near wall's backs) instead of reading
-  // as painted on them.
-  const cardShadow =
-    theme === 'glass'
-      ? '0px 0px 0px 1px rgba(216,168,90,0.18), 0px 0px 28px rgba(216,168,90,0.22), 0px 12px 40px rgba(0,0,0,0.35)'
-      : isDesktop
-        ? '0px 8px 24px rgba(0,0,0,0.14)'
-        : '0px 4px 12px rgba(0,0,0,0.08)';
 
   // Header tile + CLAIM? sublabel. Same content in every orientation;
   // the surrounding layout decides whether to stack with the actions
@@ -250,19 +190,19 @@ export function ClaimBar({
           width: tileW,
           height: tileH,
           borderRadius: haloRadius,
-          boxShadow: `0 0 0 2px ${COLORS.gold}, 0 0 10px ${COLORS.gold}80`,
+          boxShadow: `0 0 0 2px ${MENU.gold}, 0 0 10px ${MENU.gold}80`,
         }}
       >
         <Tile tile={discard} width={tileW} height={tileH} />
       </View>
       {dense ? null : (
-        <Text style={{ fontSize: 9, fontWeight: '800', color: pal.label, letterSpacing: 0.4 }}>
+        <Text style={{ fontSize: 9, fontWeight: '800', color: G.text2, letterSpacing: 0.4 }}>
           {m.claimPrompt}
         </Text>
       )}
     </View>
   ) : (
-    <Text style={{ fontSize: 11, fontWeight: '800', color: pal.label, letterSpacing: 0.5 }}>
+    <Text style={{ fontSize: 11, fontWeight: '800', color: G.text2, letterSpacing: 0.5 }}>
       {m.claimPrompt}
     </Text>
   );
@@ -286,7 +226,6 @@ export function ClaimBar({
         meldTiles={[discard, discard, discard]}
         fullWidth={isVertical}
         sizing={actionSizing}
-        pal={pal}
         onPress={() => answer('peng')}
       />,
     );
@@ -303,7 +242,6 @@ export function ClaimBar({
           meldTiles={run}
           fullWidth={isVertical}
           sizing={actionSizing}
-          pal={pal}
           onPress={() => answer('chi')}
         />,
       );
@@ -316,7 +254,6 @@ export function ClaimBar({
           options={chiOpts}
           fullWidth={isVertical}
           sizing={actionSizing}
-          pal={pal}
           onPick={(opt) => onAction({ t: 'declareClaim', seat, claim: { kind: 'chi', with: opt } })}
         />,
       );
@@ -331,7 +268,6 @@ export function ClaimBar({
         meldTiles={[discard, discard, discard, discard]}
         fullWidth={isVertical}
         sizing={actionSizing}
-        pal={pal}
         onPress={() => answer('gang')}
       />,
     );
@@ -344,10 +280,8 @@ export function ClaimBar({
         primary={primaryKind === 'hu'}
         meldTiles={null}
         faan={huFaan}
-        amplified
         fullWidth={isVertical}
         sizing={actionSizing}
-        pal={pal}
         onPress={() => answer('hu')}
       />,
     );
@@ -361,7 +295,6 @@ export function ClaimBar({
         ghost
         fullWidth={isVertical}
         sizing={actionSizing}
-        pal={pal}
         onPress={() => answer('pass')}
       />,
     );
@@ -377,10 +310,10 @@ export function ClaimBar({
       testID="claim-bar"
       style={{
         borderRadius: 12,
-        backgroundColor: pal.panelBg,
+        backgroundColor: CLAIM_GLASS.panelBg,
         borderWidth: 1,
-        borderColor: pal.panelBorder,
-        boxShadow: cardShadow,
+        borderColor: CLAIM_GLASS.panelBorder,
+        boxShadow: CLAIM_GLASS.cardShadow,
         overflow: 'hidden',
         ...(landscapeFill ? { flex: 1, minHeight: 0 } : {}),
       }}
@@ -388,7 +321,6 @@ export function ClaimBar({
       <CountdownBar
         hardDeadlineMs={state?.pendingClaims?.hardDeadlineMs ?? null}
         totalWindowMs={state?.rules.claimHardWindowMs ?? null}
-        track={pal.track}
       />
       {isVertical ? (
         <View
@@ -450,17 +382,15 @@ interface ClaimActionSizing {
 
 interface ClaimActionProps {
   kind: CallKind;
-  /** Glass theme: this option takes the gold fill. */
+  /** This option takes the gold fill. */
   primary?: boolean;
   /** Inline tile previews rendered below the button. `null` skips
    *  rendering — used for Win (no meld) and Pass (no shape). */
   meldTiles: readonly MTile[] | null;
   faan?: number | null;
-  amplified?: boolean;
   ghost?: boolean;
   fullWidth?: boolean;
   sizing: ClaimActionSizing;
-  pal: ClaimPalette;
   onPress: () => void;
 }
 
@@ -469,23 +399,19 @@ function ClaimAction({
   primary = false,
   meldTiles,
   faan = null,
-  amplified = false,
   ghost = false,
   fullWidth = false,
   sizing,
-  pal,
   onPress,
 }: ClaimActionProps) {
   const { claims, m, locale } = useI18n();
-  const meta = KIND[kind];
   const term = claims[kind];
   // In Chinese the glyph is already the word.
   const label = [locale === 'en' && term.label, faan !== null && m.faanCount(faan)]
     .filter(Boolean)
     .join(' · ');
-  const glassKind = pal.glassButtons && !ghost ? (primary ? 'primary' : 'secondary') : null;
-  const surface = glassKind ? GLASS_BTN[glassKind] : null;
-  const fg = ghost ? pal.ghostFg : surface ? surface.fg : meta.fg;
+  const surface = ghost ? null : primary ? GLASS_BTN.primary : GLASS_BTN.secondary;
+  const fg = surface ? surface.fg : CLAIM_GLASS.ghostFg;
   return (
     <View
       style={{
@@ -515,19 +441,11 @@ function ClaimAction({
               ? surface.pressed
               : surface.bg
             : pressed
-              ? meta.pressed
-              : meta.bg,
-          borderWidth: ghost ? 1.5 : surface ? 1 : 0,
-          borderColor: ghost ? pal.ghostBorder : surface ? surface.border : 'transparent',
-          boxShadow: surface
-            ? glassKind === 'primary'
-              ? '0px 8px 24px rgba(216,168,90,0.28)'
-              : 'none'
-            : amplified
-              ? '0px 2px 8px rgba(220,159,79,0.55)'
-              : ghost
-                ? 'none'
-                : `0px 2px 4px ${shadowFor(kind)}`,
+              ? G.surfaceHi
+              : 'transparent',
+          borderWidth: ghost ? 1.5 : 1,
+          borderColor: surface ? surface.border : CLAIM_GLASS.ghostBorder,
+          boxShadow: !ghost && primary ? '0px 8px 24px rgba(216,168,90,0.28)' : 'none',
         })}
       >
         <Text
@@ -571,23 +489,12 @@ function ClaimAction({
   );
 }
 
-/** Colored drop-shadow tint matching the button hue — keeps the press
- *  feel even when RN can't render a true filter-blur. Ghost/amplified
- *  paths short-circuit before this is read. */
-function shadowFor(kind: CallKind): string {
-  if (kind === 'peng') return 'rgba(105,165,224,0.4)';
-  if (kind === 'chi') return 'rgba(88,194,128,0.4)';
-  if (kind === 'gang') return 'rgba(138,91,184,0.4)';
-  return 'rgba(0,0,0,0.18)';
-}
-
 interface ChiChipGroupProps {
   firstOptionRef: Ref<View>;
   discard: MTile;
   options: [MTile, MTile][];
   fullWidth: boolean;
   sizing: ClaimActionSizing;
-  pal: ClaimPalette;
   onPick: (option: [MTile, MTile]) => void;
 }
 
@@ -603,7 +510,6 @@ function ChiChipGroup({
   options,
   fullWidth,
   sizing,
-  pal,
   onPick,
 }: ChiChipGroupProps) {
   const { claims, locale } = useI18n();
@@ -629,13 +535,13 @@ function ChiChipGroup({
           width: fullWidth ? '100%' : undefined,
         }}
       >
-        <View style={{ flex: 1, height: 1, backgroundColor: pal.divider, opacity: 0.6 }} />
+        <View style={{ flex: 1, height: 1, backgroundColor: CLAIM_GLASS.divider, opacity: 0.6 }} />
         <Text
           style={{
             fontFamily: 'Noto Serif TC',
             fontSize: 11,
             fontWeight: '700',
-            color: pal.chiFg,
+            color: G.gold,
           }}
         >
           {claims.chi.glyph}
@@ -645,14 +551,14 @@ function ChiChipGroup({
             style={{
               fontSize: 9,
               fontWeight: '800',
-              color: pal.chiFg,
+              color: G.gold,
               letterSpacing: 0.5,
             }}
           >
             {claims.chi.label.toUpperCase()}
           </Text>
         ) : null}
-        <View style={{ flex: 1, height: 1, backgroundColor: pal.divider, opacity: 0.6 }} />
+        <View style={{ flex: 1, height: 1, backgroundColor: CLAIM_GLASS.divider, opacity: 0.6 }} />
       </View>
       {options.map((opt, i) => {
         const run = sortRun(discard, opt[0], opt[1]);
@@ -674,9 +580,9 @@ function ChiChipGroup({
               paddingVertical: 5,
               paddingHorizontal: 8,
               borderRadius: 8,
-              backgroundColor: pressed ? pal.chipBgPressed : pal.chipBg,
+              backgroundColor: pressed ? CLAIM_GLASS.chipBgPressed : G.surface,
               borderWidth: 1,
-              borderColor: pal.chipBorder,
+              borderColor: G.goldBorder,
               width: fullWidth ? '100%' : undefined,
             })}
           >
@@ -695,7 +601,7 @@ function ChiChipGroup({
               style={{
                 fontSize: 8,
                 fontWeight: '800',
-                color: pal.chiFg,
+                color: G.gold,
                 letterSpacing: 0.3,
               }}
             >
@@ -733,8 +639,6 @@ interface CountdownBarProps {
    *  bar starts at the correct fill if the user mounts mid-claim
    *  (e.g. tab refresh, late-attached spectator). Null in solo. */
   totalWindowMs: number | null;
-  /** Empty-track colour behind the shrinking bar. */
-  track: string;
 }
 
 /** Thin 3-px progress strip at the top of the claim card. Animated
@@ -755,7 +659,7 @@ function initialFraction(hardDeadlineMs: number | null, totalWindowMs: number | 
   return Math.min(1, Math.max(0, remaining / totalWindowMs));
 }
 
-function CountdownBar({ hardDeadlineMs, totalWindowMs, track }: CountdownBarProps) {
+function CountdownBar({ hardDeadlineMs, totalWindowMs }: CountdownBarProps) {
   // Seed the Animated.Value at the correct starting fraction so the
   // very first paint already shows the right fill — without the lazy
   // initialiser, the ref captured `0`, the useEffect ran after commit,
@@ -789,14 +693,14 @@ function CountdownBar({ hardDeadlineMs, totalWindowMs, track }: CountdownBarProp
   }, [hardDeadlineMs, totalWindowMs, fraction]);
   if (hardDeadlineMs === null || totalWindowMs === null) return null;
   return (
-    <View style={{ height: 3, backgroundColor: track, width: '100%', overflow: 'hidden' }}>
+    <View style={{ height: 3, backgroundColor: G.hairline, width: '100%', overflow: 'hidden' }}>
       <Animated.View
         style={{
           height: '100%',
           width: '100%',
           transformOrigin: 'left center',
           transform: [{ scaleX: fraction }],
-          backgroundColor: COLORS.redHot,
+          backgroundColor: MENU.redHi,
           opacity: 0.85,
         }}
       />

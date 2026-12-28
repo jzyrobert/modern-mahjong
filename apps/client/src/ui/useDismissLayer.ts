@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { BackHandler, Platform } from 'react-native';
+import { hasMountedDialog } from './modalFocus';
 
 /** Close handlers of the open dialogs, the one in front last. */
 const layers: (() => void)[] = [];
 
 /** Web: whether any dialog is open, so that keys belong to it and not to the page behind. */
 export function isDialogOpen(): boolean {
-  return layers.length > 0;
+  return layers.length > 0 || hasMountedDialog();
 }
 
 function onKeyDown(e: KeyboardEvent): void {

@@ -1,7 +1,7 @@
 import { expect, test } from './_helpers';
 
 /**
- * The phone-class `LobbyAccordion` persists which sections the user
+ * The phone waiting room persists which sections the user
  * has left open into `settings.lobbyAccordionOpen` (alongside
  * `lobbyRulePrefs`), so leaving + re-entering the lobby restores the
  * user's last layout instead of resetting to first-paint defaults.
