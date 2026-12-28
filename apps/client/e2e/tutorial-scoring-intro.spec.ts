@@ -196,7 +196,7 @@ test.describe('tutorial: scoring-intro', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
 
-    await page.getByLabel('Start Scoring 101').click();
+    await page.getByLabel('Start 13 Scoring 101').click();
 
     // Step 1 — intro caption.
     await expect(page.getByRole('heading', { name: 'Scoring 101' })).toBeVisible();
@@ -287,7 +287,7 @@ test.describe('tutorial: scoring-intro', () => {
     // (PortraitShell, LandscapeShell, DesktopShell).
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
-    await page.getByLabel('Start Scoring 101').click();
+    await page.getByLabel('Start 13 Scoring 101').click();
     await page.getByRole('button', { name: 'Got it' }).click();
     // Step 2 (pinghu) — the first example with a staged ResultPanel.
     await expect(page.getByRole('heading', { name: /平和/ })).toBeVisible();
@@ -384,8 +384,8 @@ test.describe('tutorial: scoring-intro', () => {
     });
 
     await page.goto('/');
-    await expect(page.getByLabel('Replay Scoring 101')).toBeVisible();
-    await page.getByLabel('Replay Scoring 101').click();
+    await expect(page.getByLabel('Replay 13 Scoring 101')).toBeVisible();
+    await page.getByLabel('Replay 13 Scoring 101').click();
 
     // Lesson opens on the intro step (controller's `begin()` resets
     // stepIndex to 0 cleanly).

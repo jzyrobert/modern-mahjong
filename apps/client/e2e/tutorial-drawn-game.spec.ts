@@ -83,7 +83,7 @@ test.describe('tutorial: drawn-game', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
 
-    await page.getByLabel('Start Drawn game').click();
+    await page.getByLabel('Start 11 Drawn game').click();
 
     // Step 1 — intro caption.
     await expect(page.getByText('Drawn games')).toBeVisible();
@@ -158,7 +158,7 @@ test.describe('tutorial: drawn-game', () => {
 
     async function discardAndReadWall() {
       await page.goto('/');
-      await page.getByLabel('Start Drawn game').click();
+      await page.getByLabel('Start 11 Drawn game').click();
       await expect(page.getByText('Drawn games')).toBeVisible();
       await page.getByRole('button', { name: 'Got it' }).click();
       await expect(page.getByText('Discard to start')).toBeVisible();

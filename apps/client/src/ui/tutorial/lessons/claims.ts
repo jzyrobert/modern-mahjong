@@ -26,12 +26,12 @@ import { LESSON_COMPLETE } from './_shared';
 export const claimsLesson: Lesson = {
   id: 'claims',
   title: {
-    en: 'Claiming a chi',
+    en: ({ chi }) => `Claiming a ${chi.label.toLowerCase()}`,
     'zh-HK': ({ chi }) => `怎樣${chi.label}牌`,
     'zh-Hans': ({ chi }) => `怎么${chi.label}牌`,
   },
   blurb: {
-    en: 'Grab an opponent’s discard to complete a sequence in your hand.',
+    en: 'Complete a run with the left player’s discard.',
     'zh-HK': '上家打出你要的牌，拿過來湊成順子。',
     'zh-Hans': '上家打出你要的牌，拿过来凑成顺子。',
   },
@@ -59,11 +59,12 @@ export const claimsLesson: Lesson = {
           'zh-Hans': '拿别人打出的牌',
         },
         body: {
-          en: "When the player on your left discards a tile that finishes a 3-tile run, you can call 'chi' to take it instead of drawing. First, discard any tile you don't need.",
+          en: ({ chi }) =>
+            `You can take the left player’s discard if it completes a run of three numbers in one suit. That claim is called a ${chi.label.toLowerCase()}. First, choose a tile to discard.`,
           'zh-HK': ({ chi }) =>
-            `坐在你左邊的是上家。他打出的牌剛好幫你湊成三隻連續的順子，你就可以叫「${chi.label}」拿過來，代替摸牌。先打走一隻用不着的牌吧。`,
+            `坐在你左邊的上家打出能湊成同花色三隻連續順子的牌，就可以叫「${chi.label}」拿過來。先打出一隻不需要的牌。`,
           'zh-Hans': ({ chi }) =>
-            `坐在你左边的是上家。他打出的牌刚好帮你凑成三张连续的顺子，你就可以叫“${chi.label}”拿过来，代替摸牌。先打出一张用不着的牌吧。`,
+            `坐在你左边的上家打出能凑成同花色三张连续顺子的牌，就可以叫“${chi.label}”拿过来。先打出一张不需要的牌。`,
         },
       },
     },
@@ -76,11 +77,9 @@ export const claimsLesson: Lesson = {
           'zh-Hans': '先打一张牌',
         },
         body: {
-          en: "Tap any tile to discard — single winds or dragons at the right end of your hand can't form runs, so dropping one keeps your run options open. Next, the player on your left will throw a tile you can claim.",
-          'zh-HK': ({ chi }) =>
-            `按任何一隻牌打出。手牌最右邊單獨的番子湊不成順子，打走它就不會浪費湊順子的機會。之後上家會打出一隻你可以「${chi.label}」的牌。`,
-          'zh-Hans': ({ chi }) =>
-            `点任意一张牌打出。手牌最右边单独的字牌凑不成顺子，打掉它就不会浪费凑顺子的机会。之后上家会打出一张你可以“${chi.label}”的牌。`,
+          en: 'Discard a tile you can spare. A lone wind or dragon is a good choice here because it can’t form a run.',
+          'zh-HK': '打出一隻不需要的牌。孤張風牌或三元牌湊不成順子，這裏很適合先打走。',
+          'zh-Hans': '打出一张不需要的牌。孤张风牌或三元牌凑不成顺子，这里很适合先打掉。',
         },
       },
       targetId: 'own-hand',
@@ -95,11 +94,12 @@ export const claimsLesson: Lesson = {
           'zh-Hans': '看电脑打牌',
         },
         body: {
-          en: 'The bots take their turns. You can only chi a discard from the player on your left, right before your turn. When they drop a tile that fits your run, the Claim bar will pop up.',
+          en: ({ chi }) =>
+            `Watch the player on your left. Only their discard can give you a ${chi.label.toLowerCase()}. When it fits your run, the claim buttons appear.`,
           'zh-HK': ({ chi }) =>
-            `電腦輪流打牌。只有坐在你左邊的上家打出的牌，你才可以「${chi.label}」，因為他之後就輪到你。他打出合用的牌時，按鈕就會彈出來。`,
+            `留意坐在你左邊的上家，只有他打出的牌才可以「${chi.label}」。牌合用時，按鈕就會出現。`,
           'zh-Hans': ({ chi }) =>
-            `电脑轮流打牌。只有坐在你左边的上家打出的牌，你才可以“${chi.label}”，因为他之后就轮到你。他打出合用的牌时，按钮就会弹出来。`,
+            `留意坐在你左边的上家，只有他打出的牌才可以“${chi.label}”。牌合用时，按钮就会出现。`,
         },
       },
       // Anchor on the discard pool so the caption docks at the top
@@ -121,16 +121,17 @@ export const claimsLesson: Lesson = {
       id: 'claim',
       caption: {
         title: {
-          en: 'Claim the chi!',
+          en: ({ chi }) => `Claim the ${chi.label.toLowerCase()}!`,
           'zh-HK': ({ chi }) => `${chi.label}這隻牌！`,
           'zh-Hans': ({ chi }) => `${chi.label}这张牌！`,
         },
         body: {
-          en: 'The player on your left just discarded a tile that finishes your run. Tap "Chi" to claim it instead of drawing.',
+          en: ({ chi }) =>
+            `That discard completes your run. Select “${chi.label}” to take it in place of your next draw.`,
           'zh-HK': ({ chi }) =>
-            `上家剛打出的牌，正好湊成你的順子。按「${chi.label}」拿過來，代替摸牌。`,
+            `上家這隻牌湊成你的順子了。按「${chi.label}」拿過來，代替下次摸牌。`,
           'zh-Hans': ({ chi }) =>
-            `上家刚打出的牌，正好凑成你的顺子。点“${chi.label}”拿过来，代替摸牌。`,
+            `上家这张牌凑成你的顺子了。点“${chi.label}”拿过来，代替下次摸牌。`,
         },
       },
       targetId: 'claim-bar',
@@ -146,11 +147,12 @@ export const claimsLesson: Lesson = {
       caption: {
         title: LESSON_COMPLETE,
         body: {
-          en: 'Nice! Claiming locks that 3-tile group face up and passes the turn to you to discard. Chi only works from the left player; Peng (3 of a kind) and Gang (4 of a kind) work from any player.',
-          'zh-HK': ({ chi }) =>
-            `漂亮！這三隻牌會翻開放好，不能再改，然後輪到你打牌。「${chi.label}」只可以拿上家的牌；「碰」（三隻一樣）和「槓」（四隻一樣）就哪一家打的都可以拿。`,
-          'zh-Hans': ({ chi }) =>
-            `漂亮！这三张牌会翻开放好，不能再改，然后轮到你打牌。“${chi.label}”只能拿上家的牌；“碰”（三张一样）和“杠”（四张一样）则哪一家打的都能拿。`,
+          en: ({ chi, peng, gang }) =>
+            `Your run stays face up. You discard next. A ${chi.label.toLowerCase()} comes only from the left. You can claim any player’s discard for a ${peng.label.toLowerCase()} with two matching tiles or a ${gang.label.toLowerCase()} with three.`,
+          'zh-HK': ({ chi, peng, gang }) =>
+            `這組順子會保持翻開，然後輪到你打牌。「${chi.label}」只能拿上家的牌，手上有兩隻同樣的牌可以對任何一家叫「${peng.label}」，有三隻就可以叫「${gang.label}」。`,
+          'zh-Hans': ({ chi, peng, gang }) =>
+            `这组顺子会保持翻开，然后轮到你打牌。“${chi.label}”只能拿上家的牌，手里有两张同样的牌可以对任何一家叫“${peng.label}”，有三张就可以叫“${gang.label}”。`,
         },
       },
     },

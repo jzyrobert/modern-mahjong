@@ -214,7 +214,7 @@ test.describe('tutorial: yaku-gallery', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
 
-    await page.getByLabel('Start Pattern gallery').click();
+    await page.getByLabel('Start 14 Pattern gallery').click();
 
     // Step 1 — intro caption.
     await expect(page.getByRole('heading', { name: 'Pattern gallery' })).toBeVisible();
@@ -314,7 +314,7 @@ test.describe('tutorial: yaku-gallery', () => {
     // inside the viewport so the user can always advance.
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
-    await page.getByLabel('Start Pattern gallery').click();
+    await page.getByLabel('Start 14 Pattern gallery').click();
     await page.getByRole('button', { name: 'Got it' }).click();
     // Step 2 — first example, seven-pairs.
     await expect(page.getByRole('heading', { name: /七對子/ })).toBeVisible();
@@ -377,8 +377,8 @@ test.describe('tutorial: yaku-gallery', () => {
     });
 
     await page.goto('/');
-    await expect(page.getByLabel('Replay Pattern gallery')).toBeVisible();
-    await page.getByLabel('Replay Pattern gallery').click();
+    await expect(page.getByLabel('Replay 14 Pattern gallery')).toBeVisible();
+    await page.getByLabel('Replay 14 Pattern gallery').click();
 
     // Lesson opens on the intro step (controller's `begin()` resets
     // stepIndex to 0 cleanly).

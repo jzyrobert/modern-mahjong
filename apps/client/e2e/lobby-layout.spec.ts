@@ -39,12 +39,14 @@ test.describe('Lobby mode cards', () => {
     // Every visible row in the mobile lobby (two primary cards +
     // three secondary rows). `Practice vs bots` is a primary card
     // even though the subtitle is shorter than its desktop sibling.
+    // Exact strings normalize the space between the visible row title
+    // and its subtitle, which the spoken label also includes.
     const rowNames = [
-      /^Practice vs bots$/,
-      /^Online match$/,
-      /^Tutorial$/,
-      /^LAN \/ offline$/,
-      /^Replays$/,
+      'Practice vs bots',
+      'Online match',
+      'Tutorial',
+      'LAN / offline',
+      'Replays',
     ] as const;
     const rows = await Promise.all(
       rowNames.map(async (name) => {
@@ -61,7 +63,7 @@ test.describe('Lobby mode cards', () => {
           .first()
           .boundingBox();
         if (!handle) throw new Error(`No bounding box for row "${name}"`);
-        return { name: name.source, ...handle };
+        return { name, ...handle };
       }),
     );
 

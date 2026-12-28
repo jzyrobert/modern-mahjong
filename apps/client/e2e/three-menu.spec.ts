@@ -390,7 +390,7 @@ test.describe('three: menu backdrop', () => {
     // verifier's `startTutorial` step uses.
     await page.getByRole('button', { name: 'Tutorial' }).click();
     await expect(page.getByTestId('lesson-basics')).toBeVisible();
-    await expect(page.getByLabel('Start Basics: a guided hand')).toBeVisible();
+    await expect(page.getByLabel('Start 01 Basics: a guided hand')).toBeVisible();
 
     expect(errors()).toEqual([]);
   });
@@ -515,7 +515,7 @@ test.describe('three: menu backdrop', () => {
     await expect(page.getByRole('button', { name: 'Browse open lobbies' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Join LAN match' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open library' })).toBeVisible();
-    await expect(page.getByLabel('Start Basics: a guided hand')).toBeVisible();
+    await expect(page.getByLabel('Start 01 Basics: a guided hand')).toBeVisible();
 
     expect(errors()).toEqual([]);
   });
@@ -956,7 +956,7 @@ test.describe('three: menu backdrop', () => {
         { timeout: 8000 },
       );
       const bar = await page.getByTestId('lobby-app-bar').boundingBox();
-      const chip = await page.getByText('麻', { exact: true }).boundingBox();
+      const chip = await page.getByTestId('tile-reference-link').locator('svg').boundingBox();
       if (!bar || !chip) throw new Error('missing app bar boxes');
 
       // The hero canvas is ScrollView content inside the hero band.

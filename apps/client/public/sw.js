@@ -42,11 +42,16 @@ async function keepFile(cache, pathname) {
   const held = hashed ? await caches.match(pathname) : undefined;
   const res =
     held && isFile(held) ? held : await fetch(pathname, hashed ? undefined : { cache: 'no-cache' });
-  if (!isFile(res)) throw new Error(`${pathname} is not on the server`);
+  // A missing guide can return the SPA with a 200. Do not cache that shell
+  // as an article or it will open the unknown-route screen offline.
+  const valid = pathname.endsWith('/')
+    ? res.ok && (await res.clone().text()).includes('<main id="guide"')
+    : isFile(res);
+  if (!valid) throw new Error(`${pathname} is not on the server`);
   await cache.put(pathname, res);
 }
 
-/** One page serves every route: the export writes the same HTML for all of them. */
+/** The app shell handles dynamic routes. Each guide edition stands alone. */
 async function keepPage(cache) {
   const page = await fetch('/', { cache: 'no-cache' });
   if (!page.ok) throw new Error('page fetch failed');
@@ -102,14 +107,17 @@ async function activate() {
   await self.clients.claim();
 }
 
-async function openPage(request) {
+async function openPage(request, path = '/') {
   try {
     return await fetch(request);
   } catch (offline) {
     const keys = (await caches.keys()).filter((key) => key.startsWith(BUILD_PREFIX));
     for (const cacheName of keys.reverse()) {
-      const page = await caches.match('/', { cacheName });
-      if (page) return page;
+      const shell = await caches.match('/', { cacheName });
+      if (!shell) continue;
+      if (path === '/') return shell;
+      const guide = await caches.match(path, { cacheName });
+      if (guide) return guide;
     }
     throw offline;
   }
@@ -151,6 +159,13 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (request.mode === 'navigate') event.respondWith(openPage(request));
+  const guide = BUILD.guides?.find(
+    (path) =>
+      path === url.pathname ||
+      (path.endsWith('/') &&
+        (path.slice(0, -1) === url.pathname || `${path}index.html` === url.pathname)),
+  );
+  if (guide) event.respondWith(openPage(request, guide));
+  else if (request.mode === 'navigate') event.respondWith(openPage(request));
   else if (isPrecachedAsset(url.pathname)) event.respondWith(openFile(request));
 });

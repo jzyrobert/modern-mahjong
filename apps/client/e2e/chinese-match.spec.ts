@@ -162,7 +162,7 @@ test('classic: the lesson lists and a lesson in Chinese show no English', async 
   await expect(lessons).toContainText('互動課程');
   expect(await lessons.innerText()).not.toMatch(/[A-Za-z]/);
 
-  await page.getByRole('button', { name: '開始「計番入門」' }).click();
+  await page.getByRole('button', { name: '開始「13 計番入門」' }).click();
   const next = page.getByTestId('tutorial-next');
   await expect(next).toHaveText('知道了');
   await next.click();

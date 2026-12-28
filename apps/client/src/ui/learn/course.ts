@@ -290,13 +290,13 @@ export const STEPS: readonly CourseStep[] = [
     chapter: TABLE_AND_TILES,
     title: {
       en: 'Winds, Dragons, and four copies',
-      'zh-HK': '番子，每款四隻',
+      'zh-HK': '字牌，每款四隻',
       'zh-Hans': '字牌，每种四张',
     },
     body: {
       en: 'Seven honor tiles have no numbers. There are four Winds (East, South, West, North) and three Dragons (Red, Green, and White, a blank or framed tile). Direction names on Winds do not depend on how you turn a tile. Every face has four copies.',
       'zh-HK':
-        '另外七款牌沒有數字，叫「番子」（又叫字牌）。東、南、西、北是四款「風牌」；紅中、發財、白板是三款「三元牌」，白板是空白的，或者只有一個方框。不論數字牌還是番子，每款都有四隻。',
+        '另外七款牌沒有數字，叫「字牌」（亦俗稱番子）。東、南、西、北是四款「風牌」；紅中、發財、白板是三款「三元牌」，白板是空白的，或者只有一個方框。不論數字牌還是字牌，每款都有四隻。',
       'zh-Hans':
         '另外七种牌没有数字，叫“字牌”。东、南、西、北是四种“风牌”；红中、发财、白板是三种“三元牌”（又叫箭牌），白板是空白的，或者只有一个方框。不管数字牌还是字牌，每种都有四张。',
     },
@@ -412,7 +412,7 @@ export const STEPS: readonly CourseStep[] = [
     body: {
       en: 'A pair is two identical tiles of the same suit and number, or two identical honors. Standard winning hands need one pair. Two different suits with the same number do not make a pair.',
       'zh-HK':
-        '兩隻一模一樣的牌叫「對子」：數字牌要花色和數字都相同，番子要同一款。一般食糊要有一個對子做眼。只是數字一樣、花色不同，不算對子。',
+        '兩隻一模一樣的牌叫「對子」：數字牌要花色和數字都相同，字牌要同一款。一般食糊要有一個對子做眼。只是數字一樣、花色不同，不算對子。',
       'zh-Hans':
         '两张一模一样的牌叫“对子”：数字牌要花色和数字都相同，字牌要同一种。一般和牌要有一个对子做将。只是数字一样、花色不同，不算对子。',
     },
@@ -532,7 +532,7 @@ export const STEPS: readonly CourseStep[] = [
     body: {
       en: 'A triplet is three identical tiles, either the same suit and number or three matching honors. Winds and Dragons cannot form sequences because they have no numbers, so you usually use them in triplets or pairs.',
       'zh-HK':
-        '三隻一模一樣的牌叫「刻子」，數字牌和番子都可以。風牌和三元牌沒有數字，湊不成順子，所以多數用來湊刻子，或者做眼。',
+        '三隻一模一樣的牌叫「刻子」，數字牌和字牌都可以。風牌和三元牌沒有數字，湊不成順子，所以多數用來湊刻子，或者做眼。',
       'zh-Hans':
         '三张一模一样的牌叫“刻子”，数字牌和字牌都可以。风牌和三元牌没有数字，凑不成顺子，所以多半用来凑刻子，或者做将。',
     },
@@ -542,12 +542,12 @@ export const STEPS: readonly CourseStep[] = [
     ],
     caption: {
       en: 'A numbered triplet and an honor triplet',
-      'zh-HK': '一組萬子刻子，一組番子刻子',
+      'zh-HK': '一組萬子刻子，一組字牌刻子',
       'zh-Hans': '一组万子刻子，一组字牌刻子',
     },
     question: {
       en: 'Which honor group is legal in a standard winning hand?',
-      'zh-HK': '哪三隻番子可以算一組牌？',
+      'zh-HK': '哪三隻字牌可以算一組牌？',
       'zh-Hans': '哪三张字牌可以算一组牌？',
     },
     choices: [
@@ -560,7 +560,7 @@ export const STEPS: readonly CourseStep[] = [
         tiles: ['E', 'S', 'W'],
         feedback: {
           en: 'Three different Winds do not form a sequence. A standard honor group needs three matching tiles.',
-          'zh-HK': '三款不同的風牌不是順子。番子要三隻一樣，才算一組。',
+          'zh-HK': '三款不同的風牌不是順子。字牌要三隻一樣，才算一組。',
           'zh-Hans': '三种不同的风牌不是顺子。字牌要三张一样，才算一组。',
         },
       },
@@ -1199,13 +1199,13 @@ export const STEPS: readonly CourseStep[] = [
     chapter: SMART_TILE_CHOICES,
     title: {
       en: 'Isolated honor vs. valuable pair',
-      'zh-HK': '孤單的番子和有用的對子',
+      'zh-HK': '孤單的字牌和有用的對子',
       'zh-Hans': '孤零零的字牌和有用的对子',
     },
     body: {
       en: 'A lone Wind or Dragon cannot form a sequence, so it is harder to use than suited tiles. Discard isolated honors early, but keep a pair of Dragons or your own Wind, since completing that triplet scores bonus faan.',
       'zh-HK':
-        '孤單一隻番子湊不成順子，比數字牌難用，早點打走就好。但一對三元牌，或者一對自己的「門風」就要留，湊成刻子可以加番。你坐哪個方位，那款風牌就是你的門風，例如南家的門風是南風。',
+        '孤單一隻字牌湊不成順子，比數字牌難用，早點打走就好。但一對三元牌，或者一對自己的「門風」就要留，湊成刻子可以加番。你坐哪個方位，那款風牌就是你的門風，例如南家的門風是南風。',
       'zh-Hans':
         '孤零零一张字牌凑不成顺子，比数字牌难用，早点打掉就好。但一对三元牌，或者一对自己的“门风”就要留，凑成刻子可以加番。你坐哪个方位，那种风牌就是你的门风，例如南家的门风是南风。',
     },

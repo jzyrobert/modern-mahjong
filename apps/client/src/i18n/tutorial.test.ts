@@ -67,6 +67,21 @@ const failing = (locale: Chinese, isWrong: (text: string, english: string) => bo
       .map((copy) => `${where}: ${copy}`),
   );
 
+it.each(TERMINOLOGIES)('names the English claim and declaration buttons in %s', (terminology) => {
+  const terms = claimTermsFor('en', terminology);
+  const m = MATCH_MESSAGES.en;
+  const label = (body: LessonText) => (typeof body.en === 'string' ? body.en : body.en(terms));
+  for (const lesson of Object.values(LESSONS)) {
+    for (const { claim, caption, targetId } of lesson.steps) {
+      if (claim) expect(label(caption.body), lesson.id).toContain(terms[claim].label);
+      if (targetId === 'promote-gang')
+        expect(label(caption.body)).toContain(m.promoteGang(terms.gang));
+    }
+  }
+  const declare = LESSONS['hidden-gang']!.steps.find(({ id }) => id === 'declare')!;
+  expect(label(declare.caption.body)).toContain(m.declareGang(terms.gang));
+});
+
 describe.each(CHINESE)('the lessons and the beginner course in %s', (locale) => {
   it('are complete, with no English left', () => {
     expect(LESSON_TEXTS.length).toBeGreaterThan(150);

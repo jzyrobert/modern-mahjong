@@ -1,0 +1,10 @@
+{
+  "rewrites": [
+    { "source": "/:guide(how-to-play|scoring)", "destination": "/:guide/index.html" },
+    {
+      "source": "/:lang(zh-HK|zh-Hans)/:guide(how-to-play|scoring)",
+      "destination": "/:lang/:guide/index.html"
+    },
+    { "source": "/:route([^.]+)", "destination": "/index.html" }
+  ]
+}

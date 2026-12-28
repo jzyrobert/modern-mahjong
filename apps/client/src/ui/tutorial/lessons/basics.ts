@@ -23,7 +23,7 @@ export const basicsLesson: Lesson = {
     'zh-Hans': '跟着打第一局',
   },
   blurb: {
-    en: 'The core loop: see your hand, discard, watch the round play out.',
+    en: 'Choose your first discard.',
     'zh-HK': '看手牌、打牌，再看一局怎樣進行。',
     'zh-Hans': '看手牌、打牌，再看一局怎么进行。',
   },

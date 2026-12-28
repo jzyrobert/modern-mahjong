@@ -115,6 +115,7 @@ export function CourseChapters({
                       <CheckIcon size={12} color={MENU.success} />
                     ) : (
                       <Text
+                        numberOfLines={1}
                         style={[
                           TYPE.small,
                           {
@@ -124,7 +125,7 @@ export function CourseChapters({
                           },
                         ]}
                       >
-                        {item.index + 1}
+                        {item.index + 1}{' '}
                       </Text>
                     )}
                   </View>

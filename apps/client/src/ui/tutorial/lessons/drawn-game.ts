@@ -64,7 +64,7 @@ export const drawnGameLesson: Lesson = {
     'zh-Hans': '流局',
   },
   blurb: {
-    en: "What happens when the wall runs out and nobody's won yet.",
+    en: 'See how an empty wall ends play.',
     'zh-HK': '牌牆摸完了，還沒有人食糊，會怎樣？',
     'zh-Hans': '牌墙摸完了，还没有人和牌，会怎么样？',
   },

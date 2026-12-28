@@ -29,6 +29,8 @@ const DIST = path.join(CLIENT, 'dist');
 const JS_DIR = '_expo/static/js/web';
 
 const CONTENT_TYPES: Record<string, string> = {
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript',
   '.mp3': 'audio/mpeg',
@@ -124,6 +126,43 @@ test('opens and deals a solo match offline after one visit', async ({ page }) =>
   // Any other address opens too, not just the one that was visited.
   await page.goto(new URL('/tiles', site.url).href);
   await expect(page.getByText('Characters').first()).toBeVisible({ timeout: 20_000 });
+});
+
+test('the offline rules guides open the illustrated hand in the calculator', async ({ page }) => {
+  const site = await serve(DIST);
+  try {
+    await page.goto(site.url);
+    await installed(page);
+  } finally {
+    await site.stop();
+  }
+  const learn = page.getByRole('link', { name: 'How to play', exact: true });
+  await expect(learn).toHaveAttribute('href', '/how-to-play/');
+  await expect(page.getByRole('link', { name: 'Scoring guide', exact: true })).toHaveAttribute(
+    'href',
+    '/scoring/',
+  );
+  await learn.click();
+  await expect(page.getByRole('heading', { name: /How to play/ })).toBeVisible();
+  await expect(page.locator('.bar')).toHaveCSS('display', 'flex');
+  await expect
+    .poll(() => page.locator('figure img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  await page.getByRole('link', { name: 'Scoring', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /Scoring in faan/ })).toBeVisible();
+  for (const locale of ['zh-HK', 'zh-Hans']) {
+    await page.locator(`footer [hreflang="${locale}"]`).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await expect(page.locator('tbody tr')).toHaveCount(33);
+    await page.locator(`header nav a[href="/${locale}/how-to-play/"]`).click();
+    await expect(page.locator('h1')).toContainText('玩法');
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await page.locator(`header nav a[href="/${locale}/scoring/"]`).click();
+  }
+  await page.locator('footer [hreflang="en"]').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.locator('figure a').click();
+  await expect(page.getByTestId('calculator-mode-win')).toContainText('3 faan');
 });
 
 test('plays its sounds offline, whole or by byte range', async ({ page }) => {

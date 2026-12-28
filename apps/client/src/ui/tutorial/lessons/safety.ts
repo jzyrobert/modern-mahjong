@@ -23,7 +23,7 @@ export const safetyLesson: Lesson = {
     'zh-Hans': '学会看牌桌',
   },
   blurb: {
-    en: 'Defensive play: what the discard pile tells you about your opponents.',
+    en: 'Spot clues in other players’ discards.',
     'zh-HK': '防守入門：從捨牌猜對手想要甚麼。',
     'zh-Hans': '防守入门：从舍牌猜对手想要什么。',
   },

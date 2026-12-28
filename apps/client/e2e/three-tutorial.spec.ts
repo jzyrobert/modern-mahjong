@@ -37,6 +37,7 @@ declare global {
   // Published by `TutorialOverlay` (see `publishLayout`).
   var __MAHJONG_TEST_TUTORIAL_LAYOUT__:
     | {
+        viewport: { width: number; height: number };
         placement: {
           kind: string;
           notch: number | null;
@@ -380,7 +381,7 @@ test.describe('classic coach-marks: chrome avoidance (phone)', () => {
     expect(pageErrors, pageErrors.join('\n')).toEqual([]);
   });
 
-  test('portrait result-panel: score header + hand spotlit, solid card docked below', async ({
+  test('portrait score caption clears the hand and docks below it on a smaller phone', async ({
     page,
   }) => {
     await page.goto('/');
@@ -394,9 +395,22 @@ test.describe('classic coach-marks: chrome avoidance (phone)', () => {
     await page.getByTestId('tutorial-next').click();
     await expect(page.getByRole('heading', { name: /平和/ })).toBeVisible();
     await expect(page.getByTestId('tutorial-halo')).toBeVisible();
-    // The spotlight is the focus band (header, faan line, winning hand,
-    // View breakdown) — not the whole panel — so the card docks *below*
-    // it with a notch, over the dimmed rules block, and paints solid.
+    await waitForTutorialRevealed(page);
+    const card = page.getByTestId('tutorial-card');
+    const ring = page.getByTestId('tutorial-halo');
+    // A short explanation can fit above the hand on the tall screen.
+    // Either side must leave the full focus band readable.
+    await expect(card).toBeInViewport({ ratio: 0.99 });
+    expect(intersects((await card.boundingBox()) as Box, (await ring.boundingBox()) as Box)).toBe(
+      false,
+    );
+    // Resizing the same step used to drop its body measurements. On a
+    // small phone the card must dock below the hand and View breakdown,
+    // over the dimmed rules, with both its notch and solid background.
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect
+      .poll(async () => (await card.boundingBox())?.width ?? Infinity)
+      .toBeLessThanOrEqual(320);
     await expect
       .poll(async () => {
         const l = await page.evaluate(() => globalThis.__MAHJONG_TEST_TUTORIAL_LAYOUT__);
@@ -418,7 +432,6 @@ test.describe('classic coach-marks: chrome avoidance (phone)', () => {
     expect(contains(halo, breakdown)).toBe(true);
     expect(rules.y).toBeGreaterThan(halo.y + halo.height);
     const cta = page.getByTestId('tutorial-next');
-    const card = cta.locator(CARD_XPATH);
     expect(((await card.boundingBox()) as Box).y).toBeGreaterThan(halo.y + halo.height);
     // Solid card: no backdrop-filter, fully opaque background.
     const style = await card.evaluate((el) => {
@@ -428,7 +441,7 @@ test.describe('classic coach-marks: chrome avoidance (phone)', () => {
     expect(style.filter).toBe('none');
     expect(style.bg).toMatch(/^rgb\(/);
     const ctaBox = (await cta.boundingBox()) as Box;
-    expect(ctaBox.y + ctaBox.height).toBeLessThanOrEqual(915);
+    expect(ctaBox.y + ctaBox.height).toBeLessThanOrEqual(568);
   });
 });
 
@@ -1341,11 +1354,20 @@ for (const [label, viewport] of [
       await assertBody(page);
     });
 
-    test('Winning off a discard: the longest intro shows ≥ 4 lines', async ({ page }) => {
+    test('the discard win intro shows the whole minimum faan explanation', async ({ page }) => {
       await start(page, 'ron', 'Winning off a discard');
       await assertBody(page);
-      const l = await bodyLines(page);
-      expect(l!.visible).toBeGreaterThanOrEqual(4);
+      await expect(page.getByTestId('tutorial-body')).toContainText('minimum faan');
+      const lines = await bodyLines(page);
+      expect(lines?.overflow).toBe(false);
+      expect(lines?.visible).toBe(lines?.total);
+    });
+
+    test('the longer wait shapes intro shows at least four lines', async ({ page }) => {
+      await start(page, 'wait-shapes', 'Reading your waits');
+      await assertBody(page);
+      const lines = await bodyLines(page);
+      expect(lines?.visible).toBeGreaterThanOrEqual(4);
     });
   });
 }

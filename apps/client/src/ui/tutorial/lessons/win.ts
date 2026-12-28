@@ -28,7 +28,7 @@ export const winLesson: Lesson = {
     'zh-Hans': '怎么和牌',
   },
   blurb: {
-    en: 'Declare tsumo on a pre-built winning deal.',
+    en: 'Win on your opening hand.',
     'zh-HK': '起手就湊齊的牌，直接自摸食糊。',
     'zh-Hans': '起手就凑齐的牌，直接自摸和牌。',
   },
@@ -47,11 +47,11 @@ export const winLesson: Lesson = {
           'zh-Hans': '怎么和牌',
         },
         body: {
-          en: "You win mahjong by completing 4 sets and a pair, totalling 14 tiles. A 'set' is either three of a kind (peng) or three consecutive numbers in the same suit (chi).",
+          en: 'Most winning hands have four sets and a pair. A set can be a run, three identical tiles or four of a kind. Seven pairs and thirteen orphans have their own shapes.',
           'zh-HK':
-            '湊齊四組牌加一對眼，一共 14 隻，就可以食糊。一組牌可以是三隻一樣的刻子，或者同一花色三隻連續的順子。',
+            '大多數食糊牌都是四組牌加一對眼。一組牌可以是順子、三隻一樣的刻子，或者四隻一樣的槓。七對子和十三幺則有自己的牌型。',
           'zh-Hans':
-            '凑齐四组牌加一对将，一共 14 张，就可以和牌。一组牌可以是三张一样的刻子，或者同一花色三张连续的顺子。',
+            '大多数和牌都是四组牌加一对将。一组牌可以是顺子、三张一样的刻子，或者四张一样的杠。七对子和十三幺则有自己的牌型。',
         },
       },
     },
@@ -64,9 +64,9 @@ export const winLesson: Lesson = {
           'zh-Hans': '你已经可以和牌了！',
         },
         body: {
-          en: 'This deal is rigged — your hand is one of the rare 14-tile starts that\'s complete out of the box. Tap the "Declare win (tsumo)" button to call your win.',
-          'zh-HK': '這副牌是特別安排的，起手 14 隻就已經湊齊，平時非常罕有。按「自摸食糊」就贏了。',
-          'zh-Hans': '这副牌是特别安排的，起手 14 张就已经凑齐，平时非常少见。点“自摸和牌”就赢了。',
+          en: 'All 14 tiles already fit together. Select “Declare win” to finish the hand and see how many faan it scores.',
+          'zh-HK': '這 14 隻牌已經全部湊齊。按「自摸食糊」完成這一局，看看計了幾多番。',
+          'zh-Hans': '这 14 张牌已经全部凑齐。点“自摸和牌”完成这一局，看看计了多少番。',
         },
       },
       targetId: 'tsumo-button',
@@ -80,11 +80,9 @@ export const winLesson: Lesson = {
       caption: {
         title: LESSON_COMPLETE,
         body: {
-          en: "That's a win, and the score panel lists its faan. Winning on your very first 14 tiles is 天糊, one of the rarest hands there is, so this one scores far more than most wins will.",
-          'zh-HK':
-            '食糊了！計分板會列出每一項番數。起手 14 隻就食糊叫「天糊」，是最罕有的牌型之一，所以這一局的番數比平時高得多。',
-          'zh-Hans':
-            '和牌了！计分板会列出每一项番数。起手 14 张就和牌叫“天和”，是最罕见的牌型之一，所以这一局的番数比平时高得多。',
+          en: 'You won as dealer with your opening 14 tiles. That rare start earns 天糊. Look for it in the scoring breakdown.',
+          'zh-HK': '你做莊，起手 14 隻牌就食糊了。這種罕見的開局會計「天糊」，可以在計分板中看到。',
+          'zh-Hans': '你坐庄，起手 14 张牌就和牌了。这种罕见的开局会计“天和”，可以在计分板中看到。',
         },
       },
     },

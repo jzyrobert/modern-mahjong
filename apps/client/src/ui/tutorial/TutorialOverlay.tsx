@@ -504,9 +504,13 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     returns: number;
   }>({ key: '', frame: 'regular', returns: 0 });
   const chosenBefore = frameState.key === frameKey ? frameState.frame : null;
-  // Web reveal gate: the step whose card has passed it (see `layoutSettled`).
+  // The score caption can switch sides of the hand on a resize.
+  // Wait for its new measurements before painting it across the tiles. Keep
+  // the mounted buttons and their focus, including during browser bar resizes.
+  const scoreStep = targetId === 'result-panel';
+  const revealKey = scoreStep ? frameKey : stepKey;
   const [revealedFor, setRevealedFor] = useState('');
-  const revealed = revealedFor === stepKey;
+  const revealed = revealedFor === revealKey;
   // The frame the lesson's first card settled on at this viewport: later
   // steps start from it and keep it unless their room forces a tighter
   // one, so a lesson never mixes a dense intro with a regular step.
@@ -773,14 +777,20 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   const safe = safeInset(window.width);
   const dockLine = Math.min(CARD_MAX_WIDTH, window.width - safe * 2) < 260 ? 17 : 21;
   let slotBodyCap = Number.POSITIVE_INFINITY;
-  /** Room the docked card has in its vertical slot (see `slotRoom`). */
-  let dockRoom = Number.POSITIVE_INFINITY;
-  if (cardHalo && chromeKnown && noSideSlot(cardHalo, window)) {
-    const room = slotRoom(cardHalo, window);
-    const lines = Math.floor((room - chromeRef.current.chrome - BODY_CUE_H) / dockLine);
-    if (lines >= MIN_SCROLL_LINES) {
-      dockRoom = room;
-      slotBodyCap = room - chromeRef.current.chrome;
+  const verticalSlot =
+    cardHalo && noSideSlot(cardHalo, window)
+      ? slotRoom(cardHalo, window)
+      : Number.POSITIVE_INFINITY;
+  // Measure score captions against the space beside the highlighted hand
+  // even before the first body measurement. After rotating a phone the
+  // regular frame can leave fewer than three lines. Waiting for them to
+  // fit before reporting the slot would prevent the switch to a dense frame.
+  let dockRoom = scoreStep ? verticalSlot : Number.POSITIVE_INFINITY;
+  if (chromeKnown && Number.isFinite(verticalSlot)) {
+    const available = verticalSlot - chromeRef.current.chrome;
+    if (available >= MIN_SCROLL_LINES * dockLine + BODY_CUE_H) {
+      dockRoom = verticalSlot;
+      slotBodyCap = available;
     }
   }
   const capped = (height?: number) =>
@@ -896,7 +906,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
       current: frame,
       width: placement.width,
       contentHeight,
-      lessonFrame,
+      lessonFrame: scoreStep && lessonFrame === 'regular' ? null : lessonFrame,
     });
     if (chosenFrame === 'regular' && frame === 'dense' && returns >= 1) chosenFrame = 'dense';
   }
@@ -990,7 +1000,9 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     targetId !== 'dice-ceremony' ||
     (settledPlacement?.stepKey === stepKey && settledPlacement.sig === placementSig);
   const targetAtRest =
-    Platform.OS !== 'web' || targetId !== 'dice-ceremony' || sameTargetRect(cardRect, liveRect);
+    Platform.OS !== 'web' ||
+    (targetId !== 'dice-ceremony' && !scoreStep) ||
+    sameTargetRect(cardRect, liveRect);
   const layoutSettled =
     measurementsSettled &&
     pageSettled &&
@@ -1000,11 +1012,11 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     (handRect === null || handAtRest);
   useLayoutEffect(() => {
     if (layoutSettled && !revealed) {
-      setRevealedFor(stepKey);
+      setRevealedFor(revealKey);
       if (!compact && !strip && !shortViewport)
         lessonFrameRef.current = { key: lessonKey, frame: chosenFrame };
     }
-  }, [layoutSettled, revealed, stepKey, compact, strip, shortViewport, lessonKey, chosenFrame]);
+  }, [layoutSettled, revealed, revealKey, compact, strip, shortViewport, lessonKey, chosenFrame]);
   // Fallbacks: past `REVEAL_MAX_MS` the hand and frame gates are waived
   // once the measurements agree (a deal that never settles must not hide
   // a lesson); after `REVEAL_HARD_MAX_MS` *and* `REVEAL_HARD_MAX_FRAMES`
@@ -1018,13 +1030,13 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   const [waived, setWaived] = useState('');
   useEffect(() => {
     if (revealed) return;
-    const soft = setTimeout(() => setWaived(stepKey), REVEAL_MAX_MS);
+    const soft = setTimeout(() => setWaived(revealKey), REVEAL_MAX_MS);
     const startedAt = performance.now();
     let frames = 0;
     let raf = requestAnimationFrame(function tick() {
       frames += 1;
       if (frames >= REVEAL_HARD_MAX_FRAMES && performance.now() - startedAt >= REVEAL_HARD_MAX_MS) {
-        setRevealedFor(stepKey);
+        setRevealedFor(revealKey);
         return;
       }
       raf = requestAnimationFrame(tick);
@@ -1033,18 +1045,26 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
       clearTimeout(soft);
       cancelAnimationFrame(raf);
     };
-  }, [revealed, stepKey]);
+  }, [revealed, revealKey]);
   useLayoutEffect(() => {
     if (
       !revealed &&
-      waived === stepKey &&
+      waived === revealKey &&
       measurementsSettled &&
       pageSettled &&
       targetAtRest &&
       placementAtRest
     )
-      setRevealedFor(stepKey);
-  }, [revealed, waived, stepKey, measurementsSettled, pageSettled, targetAtRest, placementAtRest]);
+      setRevealedFor(revealKey);
+  }, [
+    revealed,
+    waived,
+    revealKey,
+    measurementsSettled,
+    pageSettled,
+    targetAtRest,
+    placementAtRest,
+  ]);
   publishLayout({
     stepKey,
     placement,
@@ -1185,7 +1205,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
           // measure the card via `xpath=ancestor::*[2]` of "Got it".
           ref={cardRef}
           testID="tutorial-card"
-          pointerEvents="auto"
+          pointerEvents={scoreStep && !ready ? 'none' : 'auto'}
           onLayout={(e) => {
             const { height, width } = e.nativeEvent.layout;
             if (!strip) recordMeasure('card', height, width);
@@ -1310,6 +1330,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                 {title}
               </Text>
               <ScrollBody
+                key={scoreStep ? measureKey : undefined}
                 text={body}
                 maxHeight={bodyMaxHeight}
                 fontSize={compact ? 12.5 : 14}

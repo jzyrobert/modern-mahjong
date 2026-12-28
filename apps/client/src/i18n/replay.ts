@@ -377,7 +377,7 @@ const ZH_HK: ReplayMessages = {
 
   selectPlayer: '選擇要覆盤的玩家',
   grade: { optimal: '最佳', good: '良好', inaccuracy: '欠佳', mistake: '失誤' },
-  analyzed: (discards, claims) => `已分析 ${discards} 次捨牌 · ${claims} 次吃碰槓決定`,
+  analyzed: (discards, claims) => `已分析 ${discards} 次捨牌 · ${claims} 次上碰槓決定`,
   shanten: (shanten) => `${shanten} 向聽`,
   mistakes: (mistakes) => `失誤 ${mistakes} 次`,
   seatTally: (optimal, mistakes, decisions) =>

@@ -23,12 +23,12 @@ import { LESSON_COMPLETE } from './_shared';
 export const hiddenGangLesson: Lesson = {
   id: 'hidden-gang',
   title: {
-    en: 'Concealed gang',
+    en: ({ gang }) => `Concealed ${gang.label.toLowerCase()}`,
     'zh-HK': '怎樣暗槓',
     'zh-Hans': '怎么暗杠',
   },
   blurb: {
-    en: 'Lock four-of-a-kind from your hand into a meld and draw a replacement.',
+    en: 'Declare four matching tiles and draw again.',
     'zh-HK': '四隻一樣的牌都在手上，槓出來再補一隻。',
     'zh-Hans': '四张一样的牌都在手里，杠出来再补一张。',
   },
@@ -40,16 +40,17 @@ export const hiddenGangLesson: Lesson = {
       id: 'intro',
       caption: {
         title: {
-          en: 'Concealed gang',
+          en: ({ gang }) => `Concealed ${gang.label.toLowerCase()}`,
           'zh-HK': '怎樣暗槓',
           'zh-Hans': '怎么暗杠',
         },
         body: {
-          en: "When you have all four copies of a tile in your concealed hand, you can call a 'gang' — locking those four tiles into a meld and drawing a replacement tile from the back of the wall. It counts as one group, like a triplet (peng), and if the replacement tile wins you the hand it adds 槓上開花 (+2 faan). You can only do it on your turn, after you've drawn.",
+          en: ({ gang }) =>
+            `After you draw, you can declare four matching tiles from your hand as a concealed ${gang.label.toLowerCase()}. It counts as one set and keeps your hand concealed. You draw a replacement from the back of the wall.`,
           'zh-HK':
-            '四隻一樣的牌都在你手上，就可以「暗槓」：把四隻放出來成為一組，再從牌牆尾補一隻牌。它跟刻子一樣只算一組；如果補到的牌剛好食糊，就多計「槓上開花」2 番。要輪到你，而且摸了牌之後，才可以暗槓。',
+            '摸牌後，如果你手上有四隻同樣的牌，就可以「暗槓」。它算作一組牌，而且不會破壞門前清，之後從牌牆尾補一隻牌。',
           'zh-Hans':
-            '四张一样的牌都在你手里，就可以“暗杠”：把四张放出来成为一组，再从牌墙尾补一张牌。它跟刻子一样只算一组；如果补到的牌刚好和牌，就多计“杠上开花”2 番。要轮到你，而且摸了牌之后，才可以暗杠。',
+            '摸牌后，如果你手里有四张同样的牌，就可以“暗杠”。它算作一组牌，而且不会破坏门前清，之后从牌墙尾补一张牌。',
         },
       },
     },
@@ -62,9 +63,10 @@ export const hiddenGangLesson: Lesson = {
           'zh-Hans': '你有四张五索！',
         },
         body: {
-          en: 'Your hand was rigged with all four 5-bamboo tiles. Tap the highlighted button to lock them as a concealed meld.',
-          'zh-HK': '這副牌是特別安排的，四隻五索都在你手上。按「暗槓」，四隻就會成為一組。',
-          'zh-Hans': '这副牌是特别安排的，四张五索都在你手里。点“暗杠”，四张就会成为一组。',
+          en: ({ gang }) =>
+            `You have all four copies of 5 bamboo. Select “Declare ${gang.label.toLowerCase()}” to form a concealed set.`,
+          'zh-HK': '你手上集齊四隻五索。按「暗槓」組成一組暗槓。',
+          'zh-Hans': '你手里集齐四张五索。点“暗杠”组成一组暗杠。',
         },
       },
       targetId: 'tsumo-button',
@@ -79,11 +81,12 @@ export const hiddenGangLesson: Lesson = {
       caption: {
         title: LESSON_COMPLETE,
         body: {
-          en: "Done — your four 5-bamboos are now a meld, and the engine drew you a fresh replacement tile from the back of the wall. In a real match you'd keep playing toward a winning hand from here. Promoted gangs (adding a fourth tile to an existing peng) work similarly, with one extra wrinkle: opponents get a chance to 'rob' the gang if they were waiting on that tile.",
-          'zh-HK':
-            '完成了！四隻五索已經成為一組，你也從牌牆尾補了一隻牌。平時對局，就由這裏繼續打下去，直到食糊。加槓（碰過再加第四隻）也差不多，只有一點不同：對手如果正在聽那隻牌，可以「搶槓」。',
-          'zh-Hans':
-            '完成了！四张五索已经成为一组，你也从牌墙尾补了一张牌。平时对局，就从这里继续打下去，直到和牌。加杠（碰过再加第四张）也差不多，只有一点不同：对手如果正在听那张牌，可以“抢杠”。',
+          en: ({ gang }) =>
+            `The four tiles now count as one set. You drew a replacement tile, so your next step in a match would be to win, declare another ${gang.label.toLowerCase()} if you can, or discard.`,
+          'zh-HK': ({ gang }) =>
+            `這四隻牌現在算作一組，你也補了一隻牌。對局中，下一步可以食糊、再開另一個「${gang.label}」，或者打出一隻牌。`,
+          'zh-Hans': ({ gang }) =>
+            `这四张牌现在算作一组，你也补了一张牌。对局中，下一步可以和牌、再开另一个“${gang.label}”，或者打出一张牌。`,
         },
       },
     },

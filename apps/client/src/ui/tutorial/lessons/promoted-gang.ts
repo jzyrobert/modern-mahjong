@@ -71,12 +71,12 @@ export const promotedGangLesson: Lesson = {
   seed: 6755,
   dealer: 0,
   title: {
-    en: 'Promoting a gang',
+    en: ({ gang }) => `Promoting a ${gang.label.toLowerCase()}`,
     'zh-HK': '怎樣加槓',
     'zh-Hans': '怎么加杠',
   },
   blurb: {
-    en: 'Upgrade an existing peng to a gang when you draw the fourth copy on a later turn.',
+    en: 'Add a fourth tile to an open triplet.',
     'zh-HK': '碰過的牌，之後自己摸到第四隻，就加成槓。',
     'zh-Hans': '碰过的牌，之后自己摸到第四张，就加成杠。',
   },
@@ -96,16 +96,17 @@ export const promotedGangLesson: Lesson = {
       id: 'intro',
       caption: {
         title: {
-          en: 'Promoting a gang',
+          en: ({ gang }) => `Promoting a ${gang.label.toLowerCase()}`,
           'zh-HK': '怎樣加槓',
           'zh-Hans': '怎么加杠',
         },
         body: {
-          en: "When you already have a peng (open triple) and then later draw the fourth copy of that same face, you can promote the peng into a gang. It's the slow-cooker version of the open gang — instead of claiming all four in one move from a discard, you stake out the triple first and upgrade it once the fourth copy walks into your hand. The promotion earns you a replacement draw from the back of the wall, same as any gang.",
-          'zh-HK':
-            '你碰了一組牌，之後自己再摸到第四隻，就可以把它加成槓。這是慢一點的槓法：不是一次過拿齊，而是先碰好三隻，等第四隻自己來。加槓跟其他槓一樣，可以從牌牆尾補一隻牌。',
-          'zh-Hans':
-            '你碰了一组牌，之后自己再摸到第四张，就可以把它加成杠。这是慢一点的杠法：不是一次拿齐，而是先碰好三张，等第四张自己来。加杠跟其他杠一样，可以从牌墙尾补一张牌。',
+          en: ({ peng, gang }) =>
+            `Start with a ${peng.label.toLowerCase()}, an open triplet. If you draw the fourth matching tile later, you can add it to the triplet to make a ${gang.label.toLowerCase()}.`,
+          'zh-HK': ({ peng, gang }) =>
+            `先從「${peng.label}」出一組翻開的刻子開始。之後如果摸到第四隻同樣的牌，可以加到刻子上變成「${gang.label}」。`,
+          'zh-Hans': ({ peng, gang }) =>
+            `先从“${peng.label}”出一组翻开的刻子开始。之后如果摸到第四张同样的牌，可以加到刻子上变成“${gang.label}”。`,
         },
       },
     },
@@ -118,20 +119,18 @@ export const promotedGangLesson: Lesson = {
           'zh-Hans': '先打一张牌',
         },
         body: {
-          en: 'Tap any tile *except* a pair you might want to peng. Your honour tiles at the end of your hand are usually safe — they’re rare singles. Once you discard, the bots will play and one of them will throw a tile that matches a pair in your hand.',
-          'zh-HK':
-            '按任何一隻牌打出，但不要拆開對子，留着等碰。手牌最尾的番子多數是孤張，打走也不可惜。之後會有電腦打出一隻跟你對子一樣的牌。',
-          'zh-Hans':
-            '点任意一张牌打出，但不要拆开对子，留着等碰。手牌最后的字牌多半是孤张，打掉也不可惜。之后会有电脑打出一张跟你对子一样的牌。',
+          en: 'Keep your pairs for the next claim. Choose a single tile to discard, such as a lone wind or dragon.',
+          'zh-HK': '留住對子等碰。打出一隻孤張，例如單獨的風牌或三元牌。',
+          'zh-Hans': '留住对子等碰。打出一张孤张，例如单独的风牌或三元牌。',
         },
       },
       targetId: 'own-hand',
       onlyDiscard: {
         allows: (tile) => !(tile.kind === 'suit' && tile.suit === 'pin' && tile.rank === 7),
         otherwise: {
-          en: 'Keep that tile: you need the pair for the peng. Tap another one, such as an honour tile at the end of your hand.',
-          'zh-HK': '這隻先留着，這個對子要留來碰。請按另一隻，例如手牌最尾的番子。',
-          'zh-Hans': '这张先留着，这个对子要留来碰。请点另一张，比如手牌最后的字牌。',
+          en: 'Keep the pair together. Choose another tile to discard.',
+          'zh-HK': '這個對子先留着，改打另一隻牌。',
+          'zh-Hans': '这个对子先留着，改打另一张牌。',
         },
       },
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
@@ -145,11 +144,9 @@ export const promotedGangLesson: Lesson = {
           'zh-Hans': '看电脑打牌',
         },
         body: {
-          en: 'The other seats take their turns. When a bot throws a tile matching one of your pairs, the claim bar will light up so you can grab it as a peng — the same flow as the earlier peng lesson.',
-          'zh-HK':
-            '電腦輪流打牌。一有電腦打出跟你對子一樣的牌，按鈕就會彈出來讓你碰，跟學碰牌那一課一樣。',
-          'zh-Hans':
-            '电脑轮流打牌。一有电脑打出跟你对子一样的牌，按钮就会弹出来让你碰，跟学碰牌那一课一样。',
+          en: 'The claim buttons appear when a bot discards the third copy of a tile you have a pair of.',
+          'zh-HK': '有電腦打出跟你對子相同的第三隻牌時，按鈕就會出現。',
+          'zh-Hans': '有电脑打出跟你对子相同的第三张牌时，按钮就会出现。',
         },
       },
       // Anchor on the shared discard pool — `claim-bar` doesn't
@@ -176,16 +173,15 @@ export const promotedGangLesson: Lesson = {
       id: 'claim',
       caption: {
         title: {
-          en: 'Claim the peng',
+          en: ({ peng }) => `Claim the ${peng.label.toLowerCase()}`,
           'zh-HK': '先碰這隻牌',
           'zh-Hans': '先碰这张牌',
         },
         body: {
-          en: 'A bot just discarded the third copy of one of your pairs. Tap "Peng" to grab it — your pair becomes an exposed triple, and now we wait for the fourth copy to walk into your hand on a later turn.',
-          'zh-HK':
-            '電腦剛打出第三隻，跟你的對子一樣。按「碰」拿過來，對子就變成翻開的刻子，然後等自己摸到第四隻。',
-          'zh-Hans':
-            '电脑刚打出第三张，跟你的对子一样。点“碰”拿过来，对子就变成翻开的刻子，然后等自己摸到第四张。',
+          en: ({ peng }) =>
+            `That discard matches your pair. Select “${peng.label}” to make the open triplet.`,
+          'zh-HK': ({ peng }) => `這隻捨牌配成你的對子了。按「${peng.label}」組成翻開的刻子。`,
+          'zh-Hans': ({ peng }) => `这张舍牌配成你的对子了。点“${peng.label}”组成翻开的刻子。`,
         },
       },
       targetId: 'claim-bar',
@@ -204,16 +200,14 @@ export const promotedGangLesson: Lesson = {
       id: 'discard-again',
       caption: {
         title: {
-          en: 'Take your post-peng turn',
+          en: ({ peng }) => `Take your post-${peng.label.toLowerCase()} turn`,
           'zh-HK': '碰完再打一隻',
           'zh-Hans': '碰完再打一张',
         },
         body: {
-          en: "Pengs claim out of order — the engine drops you straight into your turn without drawing. Tap any safe tile (your honour singletons at the end of the hand are easy picks) to keep play moving. The bots will then loop back to you, and the next tile you draw is the one we've been waiting on.",
-          'zh-HK':
-            '碰完馬上輪到你，不用摸牌。按一隻安全的牌打出，手牌最尾的孤張番子就很合適。三個電腦打完又輪到你，下一隻摸到的，就是我們等的牌。',
-          'zh-Hans':
-            '碰完马上轮到你，不用摸牌。点一张安全的牌打出，手牌最后的孤张字牌就很合适。三个电脑打完又轮到你，下一张摸到的，就是我们等的牌。',
+          en: 'The claim brings the turn to you without a draw. Discard a single tile to continue. Watch for the fourth copy on your next draw.',
+          'zh-HK': '碰牌後輪到你，不用摸牌。打出一隻孤張繼續對局，下次摸牌留意有沒有第四隻。',
+          'zh-Hans': '碰牌后轮到你，不用摸牌。打出一张孤张继续对局，下次摸牌留意有没有第四张。',
         },
       },
       targetId: 'own-hand',
@@ -231,9 +225,9 @@ export const promotedGangLesson: Lesson = {
           'zh-Hans': '看电脑打牌',
         },
         body: {
-          en: "The other seats take their turns. Once play loops back to you, you'll draw the fourth copy of the face you peng'd.",
-          'zh-HK': '電腦輪流打牌。等他們打完一圈輪回你，你就會摸到剛才碰的第四隻牌。',
-          'zh-Hans': '电脑轮流打牌。等他们打完一圈轮回你，你就会摸到刚才碰的第四张牌。',
+          en: 'Wait for the bots to finish. On your turn, look for a tile that matches your open triplet.',
+          'zh-HK': '等電腦打完。輪到你時，留意有沒有跟這組翻開刻子相同的牌。',
+          'zh-Hans': '等电脑打完。轮到你时，留意有没有跟这组翻开刻子相同的牌。',
         },
       },
       targetId: 'shared-discards',
@@ -251,11 +245,9 @@ export const promotedGangLesson: Lesson = {
           'zh-Hans': '摸下一张牌',
         },
         body: {
-          en: "The bots have played their turns; it's back to you. Tap the wall to draw your next tile — at this seed it's the fourth copy of the face you just peng'd, so the promote-gang button will surface as soon as the tile lands in your hand.",
-          'zh-HK':
-            '電腦都打完了，又輪到你。按牌牆摸牌，我們安排好這隻就是你剛才碰的第四隻。牌一到手，「加槓」按鈕就會出現。',
-          'zh-Hans':
-            '电脑都打完了，又轮到你。点牌墙摸牌，我们安排好这张就是你刚才碰的第四张。牌一到手，“加杠”按钮就会出现。',
+          en: 'It’s your turn. Draw from the wall and compare the new tile with your open triplet.',
+          'zh-HK': '輪到你了。從牌牆摸一隻牌，看看是不是你那組翻開刻子的第四隻。',
+          'zh-Hans': '轮到你了。从牌墙摸一张牌，看看是不是你那组翻开刻子的第四张。',
         },
       },
       // Anchor on the wall-draw cue so the highlight halo points
@@ -273,16 +265,16 @@ export const promotedGangLesson: Lesson = {
       id: 'promote',
       caption: {
         title: {
-          en: 'Promote your peng to a gang!',
+          en: ({ peng, gang }) =>
+            `Promote your ${peng.label.toLowerCase()} to a ${gang.label.toLowerCase()}!`,
           'zh-HK': '把碰加成槓！',
           'zh-Hans': '把碰加成杠！',
         },
         body: {
-          en: "You drew the fourth copy of the face you peng'd earlier. Tap the highlighted button to upgrade your open triple into an open gang — the fourth tile slots into the meld, and the engine deals you a replacement tile from the back of the wall.",
-          'zh-HK':
-            '你摸到剛才碰的第四隻牌了。按「加槓」，第四隻就會放到那組牌上，碰變成槓，然後從牌牆尾補一隻牌給你。',
-          'zh-Hans':
-            '你摸到刚才碰的第四张牌了。点“加杠”，第四张就会放到那组牌上，碰变成杠，然后从牌墙尾补一张牌给你。',
+          en: ({ gang }) =>
+            `The new tile matches your triplet. Select “Promote ${gang.label.toLowerCase()}” to add it to the set and draw a replacement from the back of the wall.`,
+          'zh-HK': '新摸到的牌配成第四隻了。按「加槓」把它加到刻子上，再從牌牆尾補一隻牌。',
+          'zh-Hans': '新摸到的牌配成第四张了。点“加杠”把它加到刻子上，再从牌墙尾补一张牌。',
         },
       },
       // Anchor on the new `promote-gang` tutorial target. The
@@ -307,11 +299,12 @@ export const promotedGangLesson: Lesson = {
       caption: {
         title: LESSON_COMPLETE,
         body: {
-          en: "That's the promoted gang. It feels slower than an open-gang claim because you have to commit to the peng first and then wait for the fourth copy to find you — but the payoff is the same (a four-tile meld plus a replacement draw). One catch: opponents who were one tile from winning on the promotion face get a chance to 'rob the kong' before the gang locks in. The robbing-kong lesson covered that side of the table.",
-          'zh-HK':
-            '這就是加槓。它比明槓慢，要先碰，再等第四隻自己來，但結果一樣：四隻一組，再補一隻牌。要小心的是，如果有對手叫糊，聽的正是這隻牌，他可以趕在槓成之前「搶槓」。搶槓那一課，你就坐在搶的那一邊。',
-          'zh-Hans':
-            '这就是加杠。它比明杠慢，要先碰，再等第四张自己来，但结果一样：四张一组，再补一张牌。要小心的是，如果有对手听牌，听的正是这张牌，他可以赶在杠成之前“抢杠”。抢杠那一课，你就坐在抢的那一边。',
+          en: ({ gang }) =>
+            `Your triplet is now a ${gang.label.toLowerCase()}. An opponent can win with the fourth tile before the upgrade if it completes their hand and meets the minimum faan. That’s called robbing the kong.`,
+          'zh-HK': ({ gang }) =>
+            `你的刻子已經變成「${gang.label}」。如果這第四隻牌能讓對手湊齊牌型並達到起糊番數，對手可以在加槓完成前搶過來食糊，這叫「搶槓」。`,
+          'zh-Hans': ({ gang }) =>
+            `你的刻子已经变成“${gang.label}”。如果这第四张牌能让对手凑齐牌型并达到起和番数，对手可以在加杠完成前抢过来和牌，这叫“抢杠”。`,
         },
       },
     },

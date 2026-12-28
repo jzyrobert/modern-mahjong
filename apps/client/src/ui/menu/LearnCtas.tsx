@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { useI18n } from '../../i18n';
 import { STEPS } from '../learn/course';
 import { formatLearnCtaContext } from '../learn/courseFinishHelpers';
@@ -10,7 +11,7 @@ import { GlassButton } from './MenuButtons';
 import { CONTROL_WEIGHT, HOVER_TRANSITION, MENU, TYPE } from './theme';
 import { useMenuOccluder } from './useMenuOccluder';
 
-/** Small ivory 麻 tile glyph used inside the tile-reference CTAs. */
+/** Treat the decorative 麻 mark as artwork, separate from the spoken label. */
 function MiniTileMark({ size = 16 }: { size?: number }) {
   return (
     <View
@@ -24,18 +25,15 @@ function MiniTileMark({ size = 16 }: { size?: number }) {
         justifyContent: 'center',
       }}
     >
-      <Text
-        style={[
-          TYPE.serif,
-          {
-            fontSize: Math.round(size * 0.68),
-            lineHeight: Math.round(size * 0.8),
-            color: MENU.red,
-          },
-        ]}
-      >
-        麻
-      </Text>
+      <Svg width={size - 3} height={size - 3} viewBox="0 0 24 24" fill="none">
+        <Path
+          d="M11 2l2 2M22 5H4v6c0 5-1 8-2 10M6 11h6M9.5 7v15M9.5 11Q8 16 5 19M10 13l2.5 3M14 11h8M17.5 7v15M17.5 11Q16 17 13 20M18 11Q19 16 22 19"
+          stroke={MENU.red}
+          strokeWidth={1.85}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </Svg>
     </View>
   );
 }
@@ -119,8 +117,7 @@ export function TileReferenceButton() {
 
 /**
  * Sticky portrait app-bar CTA replacing the decorative brand tile
- * (`testID="tile-reference-link"`, fixed 76×44 target). Keeps the `麻`
- * glyph so existing app-bar tests can still locate it.
+ * (`testID="tile-reference-link"`, 76×44 or 44×44 on narrow screens).
  */
 export function AppBarTilesButton() {
   const router = useRouter();

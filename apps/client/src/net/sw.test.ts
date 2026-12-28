@@ -97,9 +97,10 @@ function startWorker(source: string, statusFor?: (pathname: string) => number) {
       if (!site) throw new TypeError('Failed to fetch');
       const pathname = pathOf(typeof target === 'string' ? target : target.url);
       requests.push(pathname);
-      const isPage = !(pathname in site);
+      const page = pathname.endsWith('/') ? `${pathname}index.html` : pathname;
+      const isPage = page.endsWith('.html') || !(page in site);
       const type = isPage ? 'text/html; charset=utf-8' : 'application/octet-stream';
-      return new Response(site[isPage ? '/index.html' : pathname], {
+      return new Response(site[page] ?? site['/index.html'], {
         status: statusFor?.(pathname) ?? 200,
         headers: { 'Content-Type': type },
       });
@@ -161,6 +162,59 @@ describe('offline service worker (public/sw.js)', () => {
   it('installs the page with every script and asset of its build', async () => {
     await deploy('a');
     expect(held()).toEqual([filesOf('a')]);
+  });
+
+  it('serves complete articles and their assets offline, including edited pages on a new build', async () => {
+    const articles: Files = {
+      ...exported('a'),
+      '/how-to-play/index.html': '<main id="guide">Learn</main>',
+      '/scoring/index.html': '<main id="guide">Score</main>',
+      '/zh-HK/scoring/index.html': '<main id="guide">計番表</main>',
+      '/zh-Hans/how-to-play/index.html': '<main id="guide">玩法规则</main>',
+      '/rules.css': 'body{color:ivory}',
+      '/winning-hand.svg': '<svg/>',
+    };
+    site = articles;
+    const original = buildWorker(articles);
+    const worker = startWorker(original);
+    await worker.install();
+    site = null;
+    for (const path of ['/scoring', '/scoring/?lang=en', '/scoring/index.html']) {
+      const article = await worker.request(path, { mode: 'navigate' });
+      expect(await article?.text()).toContain('Score');
+    }
+    expect(await (await worker.request('/how-to-play/', { mode: 'navigate' }))?.text()).toContain(
+      'Learn',
+    );
+    expect(await (await worker.request('/rules.css'))?.text()).toContain('ivory');
+    expect(await (await worker.request('/winning-hand.svg'))?.text()).toContain('<svg');
+    expect(
+      await (await worker.request('/zh-HK/scoring?from=lobby', { mode: 'navigate' }))?.text(),
+    ).toContain('計番表');
+    expect(
+      await (await worker.request('/zh-Hans/how-to-play/index.html', { mode: 'navigate' }))?.text(),
+    ).toContain('玩法规则');
+    expect(await (await worker.request('/scoring-extra', { mode: 'navigate' }))?.text()).toContain(
+      'entry-a',
+    );
+
+    site = { ...articles, '/scoring/index.html': '<main id="guide">Revised</main>' };
+    const revised = buildWorker(site);
+    expect(revised).not.toBe(original);
+    await startWorker(revised).install();
+    site = null;
+    expect(await (await worker.request('/scoring/', { mode: 'navigate' }))?.text()).toContain(
+      'Revised',
+    );
+  });
+
+  it('does not install a fallback app shell as an offline guide', async () => {
+    const worker = startWorker(
+      buildWorker({ ...exported('a'), '/scoring/index.html': '<main id="guide">Score</main>' }),
+    );
+    site = exported('a');
+    await expect(worker.install()).rejects.toThrow('/scoring/ is not on the server');
+    expect(await caches.keys()).toEqual([]);
   });
 
   it('refuses to install a build that is only partly on the server', async () => {

@@ -31,18 +31,13 @@ const AXE = createRequire(__filename).resolve('axe-core/axe.min.js');
 const OPTIONS: RunOptions = {
   resultTypes: ['violations'],
   runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
-  rules: {
-    // Promoted from experimental into wcag21a in axe-core 4.14. Disabled here
-    // because Mahjong tile buttons intentionally pair visual Hanzi glyphs (e.g.
-    // 一萬) with spoken English aria-labels ("1 Character", "6 man, tap to
-    // discard"), and RNW <Pressable accessibilityLabel={title}> rows/cards keep
-    // concise accessible names rather than concatenating subtitle/hint text.
-    'label-content-name-mismatch': { enabled: false },
-  },
+  // Tile art pairs printed Hanzi with translated spoken names. Test
+  // label matching separately on text-based navigation and lesson lists.
+  rules: { 'label-content-name-mismatch': { enabled: false } },
 };
 
 /** Check what is on screen now. Problems are collected, so one run shows them all. */
-async function check(page: Page, what: string): Promise<void> {
+async function check(page: Page, what: string, matchNames = false): Promise<void> {
   if (!(await page.evaluate(() => 'axe' in globalThis))) await page.addScriptTag({ path: AXE });
   // Half-faded text has half its contrast. Dialogs fade in by script, everything else by CSS.
   await page.waitForFunction(() =>
@@ -50,21 +45,31 @@ async function check(page: Page, what: string): Promise<void> {
       (card) => getComputedStyle(card).opacity === '1',
     ),
   );
-  const problems = await page.evaluate(async (options) => {
-    const { axe } = globalThis as unknown as {
-      axe: { run(root: Document, options: unknown): Promise<AxeResults> };
-    };
-    await Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY)
-        .map((a) => a.finished.catch(() => {})),
-    );
-    const { violations } = await axe.run(document, options);
-    return violations
-      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-      .flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.html.slice(0, 160)}`));
-  }, OPTIONS);
+  const problems = await page.evaluate(
+    async (options) => {
+      const { axe } = globalThis as unknown as {
+        axe: { run(root: Document, options: unknown): Promise<AxeResults> };
+      };
+      await Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY)
+          .map((a) => a.finished.catch(() => {})),
+      );
+      const { violations } = await axe.run(document, options);
+      return violations
+        .filter(
+          (v) =>
+            v.impact === 'serious' ||
+            v.impact === 'critical' ||
+            v.id === 'label-content-name-mismatch',
+        )
+        .flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.html.slice(0, 160)}`));
+    },
+    matchNames
+      ? { ...OPTIONS, rules: { 'label-content-name-mismatch': { enabled: true } } }
+      : OPTIONS,
+  );
   expect.soft(problems, what).toEqual([]);
 }
 
@@ -77,6 +82,102 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+for (const locale of ['en', 'zh-HK', 'zh-Hans']) {
+  test(`rules guides in ${locale} keep their headings and table semantics on phones`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    for (const article of ['how-to-play', 'scoring']) {
+      const route = locale === 'en' ? `/${article}/` : `/${locale}/${article}/`;
+      await page.goto(route);
+      await expect(page.locator('html')).toHaveAttribute('lang', locale);
+      await expect(page.getByRole('main')).toHaveCount(1);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+      if (article === 'scoring') {
+        await expect(page.getByRole('table')).toHaveCount(5);
+        await expect(page.getByRole('rowheader')).toHaveCount(33);
+        await expect(page.getByRole('columnheader')).toHaveCount(15);
+      }
+      await check(page, route);
+    }
+  });
+}
+
+for (const [name, viewport, locale] of [
+  ['desktop', VIEWPORTS.desktop, 'en'],
+  ['phone', VIEWPORTS.phone, 'zh-HK'],
+  ['small phone', { width: 320, height: 568 }, 'en'],
+  ['sideways phone', VIEWPORTS['sideways phone'], 'zh-Hans'],
+] as const) {
+  test(`${name}: spoken lesson names include visible numbers, titles and descriptions`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.addInitScript((locale) => {
+      localStorage.setItem(
+        'mj.settings.v1',
+        JSON.stringify({ locale, tutorialsCompleted: ['basics'] }),
+      );
+    }, locale);
+    await page.goto('/');
+    if (name !== 'desktop') await page.getByTestId('mode-tutorial').click();
+    if (name === 'sideways phone') await expect(page.getByRole('dialog')).toHaveCount(1);
+    await expect(page.getByTestId('lesson-basics')).toHaveAccessibleName(/01 /);
+    await expect(page.getByTestId('lesson-ron')).toHaveAccessibleName(/02 /);
+    if (name !== 'desktop') {
+      // Inspect the whole rail, including the lessons outside the viewport.
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      const clipped = () =>
+        page
+          .locator('button[data-testid^="lesson-"]')
+          .evaluateAll((buttons) =>
+            buttons
+              .filter((button) =>
+                Array.from(button.querySelectorAll<HTMLElement>('*')).some(
+                  (text) =>
+                    text.childElementCount === 0 &&
+                    text.textContent?.trim() &&
+                    (text.scrollHeight > text.clientHeight + 1 ||
+                      text.scrollWidth > text.clientWidth + 1),
+                ),
+              )
+              .map((button) => button.getAttribute('data-testid')),
+          );
+      expect(await clipped()).toEqual([]);
+      if (name === 'small phone') {
+        // Wider text must increase the row height even with a compact system font.
+        const spacing = await page.addStyleTag({
+          content:
+            '[data-testid="lesson-rail"] button * { letter-spacing: 0.12em !important; word-spacing: 0.16em !important; }',
+        });
+        expect(await clipped()).toEqual([]);
+        // The scroller must also leave the 4px keyboard outline visible.
+        const clearance = await page.getByTestId('lesson-rail').evaluate((rail) => {
+          const bounds = rail.getBoundingClientRect();
+          const card = rail.querySelector('button')!.getBoundingClientRect();
+          return Math.min(card.top - bounds.top, bounds.bottom - card.bottom);
+        });
+        expect(clearance).toBeGreaterThanOrEqual(4);
+        await spacing.evaluate((style) => {
+          style.parentNode?.removeChild(style);
+        });
+      }
+    }
+    await check(page, 'tutorial lessons', true);
+
+    await page.goto('/learn');
+    if (name !== 'desktop') {
+      await page.getByTestId('course-chapters').click();
+      // RN Web mounts the list before it activates the dialog portal.
+      await expect(page.getByRole('dialog')).toHaveCount(1);
+    }
+    await expect(page.getByTestId('course-step-0')).toBeVisible();
+    await check(page, 'course chapters', true);
+  });
+}
+
 for (const [name, viewport] of Object.entries(VIEWPORTS)) {
   test(`${name}: every page is accessible and has one main part`, async ({ page }) => {
     await page.setViewportSize(viewport);
@@ -84,7 +185,7 @@ for (const [name, viewport] of Object.entries(VIEWPORTS)) {
       await page.goto(path);
       await expect(page.getByRole('main'), path).toHaveCount(1);
       await expect(page.getByRole('main').getByRole('button').first()).toBeVisible();
-      await check(page, path);
+      await check(page, path, path === '/' || path === '/learn');
     }
   });
 

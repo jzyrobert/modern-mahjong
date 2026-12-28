@@ -141,7 +141,7 @@ test.describe('tutorial: wait-shapes', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
 
-    await page.getByLabel('Start Wait shapes').click();
+    await page.getByLabel('Start 12 Wait shapes').click();
 
     // Step 1 — intro caption.
     await expect(page.getByText('Reading your waits')).toBeVisible();
@@ -309,8 +309,8 @@ test.describe('tutorial: wait-shapes', () => {
     });
 
     await page.goto('/');
-    await expect(page.getByLabel('Replay Wait shapes')).toBeVisible();
-    await page.getByLabel('Replay Wait shapes').click();
+    await expect(page.getByLabel('Replay 12 Wait shapes')).toBeVisible();
+    await page.getByLabel('Replay 12 Wait shapes').click();
 
     // The lesson opens on its first step — the intro caption.
     // Anything else (e.g. landing on a later step because state from

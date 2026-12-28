@@ -55,7 +55,7 @@ test.describe('tutorial: peng', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
 
-    await page.getByLabel('Start Claiming a peng').click();
+    await page.getByLabel('Start 06 Claiming a peng').click();
 
     // Step 1 — intro caption.
     await expect(page.getByText('Claiming a peng')).toBeVisible();

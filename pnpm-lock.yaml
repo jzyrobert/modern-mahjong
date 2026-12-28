@@ -132,6 +132,9 @@ importers:
       '@types/react':
         specifier: ~19.1.0
         version: 19.1.17
+      '@types/react-dom':
+        specifier: 19.0.1
+        version: 19.0.1
       '@types/three':
         specifier: ^0.188.0
         version: 0.188.0
@@ -153,6 +156,9 @@ importers:
       serve:
         specifier: 14.2.8
         version: 14.2.8
+      tsx:
+        specifier: ^4.23.16
+        version: 4.23.16
       typescript:
         specifier: 'catalog:'
         version: 5.9.3

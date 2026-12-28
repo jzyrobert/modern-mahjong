@@ -2,6 +2,8 @@
 
 Play Hong Kong mahjong in a desktop or mobile browser. Practice against bots, play online with friends, or install the web app for offline solo play.
 
+Read the [web playtest and polish review](./docs/WEB-POLISH.md) for the score, test hands and design decisions.
+
 The game runs at <https://mahjong.robertj.in> (hosted on Cloudflare Pages with a Cloudflare Workers backend). See the design plan in [`docs/PLAN.md`](./docs/PLAN.md) (historical reference, before Expo Router + Metro replaced Vite + Capacitor), the deployment guide in [`docs/DEPLOY.md`](./docs/DEPLOY.md), and the live roadmap in [`TODO.md`](./TODO.md).
 
 Under **Settings → Table view**, choose **2D** for a lighter table or **3D** for a perspective view. **Auto** uses 3D when WebGL2 is available. Both views share the same waiting room, menus, results and replay controls. Previous Classic preferences still open in 2D.

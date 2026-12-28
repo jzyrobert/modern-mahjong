@@ -8,10 +8,9 @@ import { HOVER_TRANSITION, MENU, TYPE, webStyle } from './theme';
 
 /**
  * Tutorial lesson picker shared by both lobby layouts. Every lesson in
- * `LESSON_ORDER` is tappable (completed ones replay); the accessible
- * name is `Start <title>` / `Replay <title>` and the testID is
- * `lesson-<id>` — both are load-bearing for the tutorial e2e specs and
- * the screenshot verifier's `startTutorial` step.
+ * `LESSON_ORDER` is tappable. Keep the printed index, title and any
+ * visible description together in the name, including on replay.
+ * The screenshot verifier selects the stable lesson ID.
  */
 export interface LessonItem {
   id: string;
@@ -71,16 +70,25 @@ interface LessonPressableProps {
   onPress: () => void;
 }
 
-function useLessonA11y(item: LessonItem) {
+// Separate adjacent text nodes for voice control. A visual flex gap alone
+// leaves the number joined to the first word in the DOM text.
+function lessonNumber(item: LessonItem) {
+  return String(item.index).padStart(2, '0');
+}
+
+function useLessonA11y(item: LessonItem, showBlurb = false) {
   const tm = useTutorialMessages();
+  const title = `${lessonNumber(item)} ${item.title}`;
+  const action = item.done ? tm.replayLesson(title) : tm.startLesson(title);
   return {
     accessibilityRole: 'button' as const,
-    accessibilityLabel: item.done ? tm.replayLesson(item.title) : tm.startLesson(item.title),
+    accessibilityLabel: showBlurb ? `${action} · ${item.blurb}` : action,
     testID: `lesson-${item.id}`,
   };
 }
 
-/** Rail card (phone): index + tick, title, two-line blurb. */
+/** The tallest lesson sizes the phone rail. Font metrics and text spacing
+ * vary by browser, so both the title and description need to wrap freely. */
 export function LessonCard({
   item,
   onPress,
@@ -89,7 +97,7 @@ export function LessonCard({
   const [hovered, setHovered] = useState(false);
   return (
     <Pressable
-      {...useLessonA11y(item)}
+      {...useLessonA11y(item, true)}
       onPress={onPress}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
@@ -107,20 +115,20 @@ export function LessonCard({
       })}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Text style={[TYPE.sans, { fontSize: 11, fontWeight: '600', color: MENU.goldMuted }]}>
-          {String(item.index).padStart(2, '0')}
+        <Text
+          numberOfLines={1}
+          style={[TYPE.sans, { fontSize: 11, fontWeight: '600', color: MENU.goldMuted }]}
+        >
+          {lessonNumber(item)}{' '}
         </Text>
         <TickBadge done={item.done} size={18} />
       </View>
       <Text
         style={[TYPE.sans, { fontSize: 13, lineHeight: 17, fontWeight: '700', color: MENU.text }]}
-        numberOfLines={2}
       >
-        {item.title}
+        {item.title}{' '}
       </Text>
-      <Text style={[TYPE.small, { lineHeight: 15 }]} numberOfLines={2}>
-        {item.blurb}
-      </Text>
+      <Text style={[TYPE.small, { lineHeight: 15 }]}>{item.blurb}</Text>
     </Pressable>
   );
 }
@@ -152,6 +160,7 @@ export function LessonChip({ item, onPress }: LessonPressableProps) {
         <TickBadge done size={20} />
       ) : (
         <Text
+          numberOfLines={1}
           style={[
             TYPE.sans,
             {
@@ -163,7 +172,7 @@ export function LessonChip({ item, onPress }: LessonPressableProps) {
             },
           ]}
         >
-          {String(item.index).padStart(2, '0')}
+          {lessonNumber(item)}{' '}
         </Text>
       )}
       <Text
@@ -193,6 +202,10 @@ interface PickerProps {
 /** Trailing fade of the lesson rail, CSS px past the gutter. */
 export const LESSON_RAIL_FADE_PX = 36;
 
+// The horizontal scroller clips at both vertical edges. Allow the 5px
+// focus ring and 2px hover lift inside it, preserving the surrounding gap.
+const RAIL_CLEARANCE = 7;
+
 /**
  * Horizontal card row — phone. Bleeds to the card edge with `gutter`
  * px of side padding on both ends (symmetric inset), and on web the
@@ -209,13 +222,18 @@ export function LessonRail({ items, onStart, gutter = 12 }: PickerProps & { gutt
       testID="lesson-rail"
       style={{
         marginHorizontal: -gutter,
+        marginVertical: -RAIL_CLEARANCE,
         ...webStyle({ maskImage: fade, WebkitMaskImage: fade }),
       }}
     >
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: gutter, gap: 8 }}
+        contentContainerStyle={{
+          paddingHorizontal: gutter,
+          paddingVertical: RAIL_CLEARANCE,
+          gap: 8,
+        }}
       >
         {items.map((item) => (
           <LessonCard key={item.id} item={item} onPress={() => onStart(item.id)} />

@@ -161,7 +161,7 @@ export const waitShapesLesson: Lesson = {
     'zh-Hans': '听牌形态',
   },
   blurb: {
-    en: 'Recognise the four classic tenpai shapes — kanchan, ryanmen, shanpon, tanki.',
+    en: 'Recognise four kinds of waits.',
     'zh-HK': '認識四種基本的叫糊：嵌張、兩面、雙碰、單釣。',
     'zh-Hans': '四种基本听牌：嵌张、两面听、双碰、单钓。',
   },

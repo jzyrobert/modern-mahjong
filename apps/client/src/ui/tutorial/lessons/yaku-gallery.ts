@@ -430,9 +430,9 @@ export const yakuGalleryLesson: Lesson = {
     'zh-Hans': '大牌图鉴',
   },
   blurb: {
-    en: 'Seven big-name yaku — the rarer, higher-faan patterns. See each one resolved in a real hand with the engine breakdown.',
-    'zh-HK': '七款罕見的高番大牌，逐一示範怎樣計番。',
-    'zh-Hans': '七种罕见的高番大牌，逐一示范怎么计番。',
+    en: 'Explore seven rare hands.',
+    'zh-HK': '認識七款罕見的高番大牌。',
+    'zh-Hans': '认识七种罕见的高番大牌。',
   },
   // Same posture as scoring-intro — the seed/dealer drive the basics
   // seed, but every step replaces seat 0's hand via `setupBeforeStep`,
@@ -452,11 +452,11 @@ export const yakuGalleryLesson: Lesson = {
           'zh-Hans': '大牌图鉴',
         },
         body: {
-          en: "Scoring 101 covered the everyday patterns — 平和, 對對和, 混一色 and friends. This lesson walks the rarer big-money yaku. Each step rigs a winning hand for one named pattern; the score panel shows what the engine credits. These hands don't come up every match, but recognising them — yours or an opponent's — is a real skill.",
+          en: 'In Scoring 101 you saw how small bonuses add up. Now look for one distinctive feature in each of seven bigger hands. Start by counting pairs.',
           'zh-HK':
-            '「計番入門」說過平糊、對對糊、混一色這些常見番種。這一課看比較罕見的大牌，每一步示範一款，計分板會列出番數。這些牌不是每次都遇到，但認得出是自己還是對手在做，很有用。',
+            '在「計番入門」中，你已經看過小番種怎樣相加。現在看七副較大的牌，每副都有一個明顯特徵。先從數對子開始。',
           'zh-Hans':
-            '“计番入门”说过平和、对对和、混一色这些常见番种。这一课看比较罕见的大牌，每一步示范一种，计分板会列出番数。这些牌不是每次都遇到，但认得出是自己还是对手在做，很有用。',
+            '在“计番入门”中，你已经看过小番种怎么相加。现在看七副较大的牌，每副都有一个明显特征。先从数对子开始。',
         },
       },
     },
@@ -469,11 +469,11 @@ export const yakuGalleryLesson: Lesson = {
           'zh-Hans': '1 / 7 — 七对子（七个对子）',
         },
         body: {
-          en: 'Seven distinct pairs — no sets, no chows, just pairs all the way. The engine scores it as 七對子 (4 faan) plus 門前清 (1 faan) for being concealed. A non-standard winning shape: most hands need 4 sets + a pair, but 七對子 is the carve-out. Easier to build than it looks once you stop fighting for runs.',
+          en: 'Count seven separate pairs. This special shape needs no sets. 七對子 earns 4 faan, and the concealed hand adds 1 faan for 門前清.',
           'zh-HK':
-            '七個不同的對子，沒有刻子，也沒有順子。「七對子」計 4 番，沒有吃過、碰過，再加「門前清」1 番。一般要四組牌加一對眼才食糊，七對子是例外。只要不再執着湊順子，其實沒有想像中那麼難。',
+            '數數看，這副牌有七個不同的對子，不需要刻子或順子。「七對子」計 4 番，沒有上、碰、明槓或加槓再加「門前清」1 番，合共 5 番。',
           'zh-Hans':
-            '七个不同的对子，没有刻子，也没有顺子。“七对子”计 4 番，没有吃过、碰过，再加“门前清”1 番。一般要四组牌加一对将才和牌，七对子是例外。只要不再执着凑顺子，其实没有想象中那么难。',
+            '数数看，这副牌有七个不同的对子，不需要刻子或顺子。“七对子”计 4 番，没有吃、碰、明杠或加杠再加“门前清”1 番，合计 5 番。',
         },
       },
       // Anchor caption to the staged ResultPanel — see the
@@ -486,15 +486,15 @@ export const yakuGalleryLesson: Lesson = {
       caption: {
         title: {
           en: '2 / 7 — 混么九 (mixed terminals)',
-          'zh-HK': '2 / 7 — 混么九（一、九和番子）',
+          'zh-HK': '2 / 7 — 混么九（一、九和字牌）',
           'zh-Hans': '2 / 7 — 混幺九（一、九和字牌）',
         },
         body: {
-          en: 'Every tile here is a terminal (1 or 9) or an honor — no middle ranks anywhere. 混么九 (4 faan) covers the mixed case (terminals AND honors); pure 1s-and-9s would step up to 清么九 (13 faan). The exposed N peng claimed off another seat costs you 門前清, but the structural rarity still earns the 4 faan.',
+          en: 'Look for 1s and 9s mixed with honors. This hand earns 4 faan for 混么九. The exposed North triplet means there is no concealed bonus.',
           'zh-HK':
-            '每隻牌都是一、九或番子，沒有二至八。一九和番子都有，就是「混么九」4 番；全部只有一和九，就升級做「清么九」13 番。這副牌碰了別人的北風，所以沒有「門前清」，但牌型夠罕見，一樣有 4 番。',
+            '每隻牌都是一、九或字牌，這副牌計「混么九」4 番。北風刻子是碰回來的，所以沒有「門前清」。',
           'zh-Hans':
-            '每张牌都是一、九或字牌，没有二至八。一九和字牌都有，就是“混幺九”4 番；全部只有一和九，就升级成“清幺九”13 番。这副牌碰了别人的北风，所以没有“门前清”，但牌型够罕见，一样有 4 番。',
+            '每张牌都是一、九或字牌，这副牌计“混幺九”4 番。北风刻子是碰来的，所以没有“门前清”。',
         },
       },
       targetId: 'result-panel',
@@ -509,11 +509,11 @@ export const yakuGalleryLesson: Lesson = {
           'zh-Hans': '3 / 7 — 大三元（中、发、白）',
         },
         body: {
-          en: "All three dragons — 中, 發, 白 — as triplets in the same hand. 大三元 (8 faan) is one of the headline yaku; HK scoring also stacks +1 for each dragon triplet (三元牌 中/發/白), 對對和 (3) for the all-triplets shape, and 門前清 (1) for staying concealed. The breakdown stacks fast — that's why a single dragon-heavy hand can swing a session.",
+          en: 'Each dragon appears three times. 大三元 earns 8 faan, plus 1 faan per dragon triplet. Add 3 faan for 對對和 and 1 faan for 門前清 to reach 15 faan.',
           'zh-HK':
-            '中、發、白三組刻子齊全。「大三元」計 8 番，是最有名的大牌之一。三組刻子各自再加 1 番（三元牌中、發、白），全部刻子加「對對糊」3 番，沒有吃過、碰過再加「門前清」1 番。番數疊得很快，所以一副大三元就可以扭轉整晚的輸贏。',
+            '中、發、白各有一組刻子。「大三元」計 8 番，三組三元牌刻子各再加 1 番。再加上「對對糊」3 番和「門前清」1 番（沒有上、碰、明槓或加槓），合共 15 番。',
           'zh-Hans':
-            '中、发、白三组刻子齐全。“大三元”计 8 番，是最有名的大牌之一。三组刻子各自再加 1 番（三元牌中、发、白），全部刻子加“对对和”3 番，没有吃过、碰过再加“门前清”1 番。番数叠得很快，所以一副大三元就可以扭转整晚的输赢。',
+            '中、发、白各有一组刻子。“大三元”计 8 番，三组三元牌刻子各再加 1 番。再加上“对对和”3 番和“门前清”1 番（没有吃、碰、明杠或加杠），合计 15 番。',
         },
       },
       targetId: 'result-panel',
@@ -524,15 +524,15 @@ export const yakuGalleryLesson: Lesson = {
       caption: {
         title: {
           en: '4 / 7 — 字一色 (all honors)',
-          'zh-HK': '4 / 7 — 字一色（全部番子）',
+          'zh-HK': '4 / 7 — 字一色（全部字牌）',
           'zh-Hans': '4 / 7 — 字一色（全部字牌）',
         },
         body: {
-          en: 'Every tile in the hand is an honor — winds and dragons, no suits at all. 字一色 (10 faan) is one of the hardest yaku to land because honors are scarce: only 4 copies of each face exist. When honors-only does land, it always stacks with the wind / dragon triplet yaku that fall out of the shape — here 小四喜 (6) for the three wind triplets plus the fourth wind pair, and 三元牌 Z (1) for the dragon peng. Total 17 faan.',
+          en: 'Only winds and dragons appear here. 字一色 earns 10 faan. Three wind triplets and the East pair add 6 faan for 小四喜. The red dragon triplet adds 1 faan, for 17 faan in total.',
           'zh-HK':
-            '每隻牌都是番子，不是風牌就是三元牌，沒有萬、筒、索。「字一色」計 10 番，是最難做的牌之一，因為每款番子只有四隻。做成的話，通常還會連帶計到其他番：這裏三組風牌刻子加第四種風牌做眼，是「小四喜」6 番；碰了紅中，再加三元牌 1 番，合共 17 番。',
+            '整副牌只有風牌和三元牌。「字一色」計 10 番，三組風牌刻子加東風對子再加「小四喜」6 番，紅中刻子再加「三元牌」1 番，合共 17 番。',
           'zh-Hans':
-            '每张牌都是字牌，不是风牌就是三元牌，没有万、筒、索。“字一色”计 10 番，是最难做的牌之一，因为每种字牌只有四张。做成的话，通常还会连带计到其他番：这里三组风牌刻子加第四种风牌做将，是“小四喜”6 番；碰了红中，再加三元牌 1 番，合计 17 番。',
+            '整副牌只有风牌和三元牌。“字一色”计 10 番，三组风牌刻子加东风对子再加“小四喜”6 番，红中刻子再加“三元牌”1 番，合计 17 番。',
         },
       },
       targetId: 'result-panel',
@@ -547,11 +547,11 @@ export const yakuGalleryLesson: Lesson = {
           'zh-Hans': '5 / 7 — 四暗刻（四组暗刻）',
         },
         body: {
-          en: "Four triplets, none claimed from anyone — every set built off your own draws. 四暗刻 (8 faan) replaces 對對和 in the breakdown because it's strictly stronger: the concealment promise is what costs you. The ron here had to complete the pair, not a triplet — winning a triplet by ron exposes that triplet and breaks 四暗刻 (you'd score 對對和 instead).",
+          en: 'Four concealed triplets or concealed quads score 8 faan for 四暗刻. The discarded 5 pin completes the pair. If it completed a triplet, that set would lose its concealed status.',
           'zh-HK':
-            '四組刻子都是自己摸回來，沒有碰過別人的牌。「四暗刻」計 8 番，代替「對對糊」，因為全部靠自己摸，難得多。留意這副牌最後食的那隻是用來做眼：如果用別人打出的牌湊成刻子，那一組就不算暗刻，只能計「對對糊」。',
+            '四組暗刻或暗槓計「四暗刻」8 番，加上「門前清」1 番合共 9 番。對手打出的五筒用來做眼，如果它用來湊成刻子，那一組就不算暗刻。',
           'zh-Hans':
-            '四组刻子都是自己摸来的，没有碰过别人的牌。“四暗刻”计 8 番，代替“对对和”，因为全部靠自己摸，难得多。留意这副牌最后和的那张是用来做将：如果用别人打出的牌凑成刻子，那一组就不算暗刻，只能计“对对和”。',
+            '四组暗刻或暗杠计“四暗刻”8 番，加上“门前清”1 番合计 9 番。对手打出的五筒用来做将，如果它用来凑成刻子，那一组就不算暗刻。',
         },
       },
       targetId: 'result-panel',
@@ -566,11 +566,11 @@ export const yakuGalleryLesson: Lesson = {
           'zh-Hans': '6 / 7 — 九莲宝灯（同时听九种）',
         },
         body: {
-          en: 'A specific single-suit shape: 1-1-1-2-3-4-5-6-7-8-9-9-9 of one suit, plus any extra tile of the same suit completes it. 九蓮寶燈 (13 faan) replaces 清一色 in the breakdown when this exact pattern fires — strictly concealed, suit-locked, almost a unicorn in casual play. Worth recognising so you know what you just witnessed.',
+          en: 'In one concealed suit, find 1112345678999 and one extra tile. Here it’s 5 pin. 九蓮寶燈 earns 13 faan and replaces the full flush bonus.',
           'zh-HK':
-            '一個指定的牌型：同一花色的 1112345678999，再加任何一隻同花色的牌就食糊。「九蓮寶燈」計 13 番，代替「清一色」；一定要門前清，也不能有其他花色，平時幾乎見不到。先認得它，真的遇到時才知道有多難得。',
+            '同一花色完全沒有副露，牌型是 1112345678999 再加一隻同花色牌，這裏多出的是五筒。「九蓮寶燈」計 13 番，代替「清一色」，加上「門前清」1 番合共 14 番。',
           'zh-Hans':
-            '一个指定的牌型：同一花色的 1112345678999，再加任意一张同花色的牌就和牌。“九莲宝灯”计 13 番，代替“清一色”；一定要门前清，也不能有其他花色，平时几乎见不到。先认得它，真的遇到时才知道有多难得。',
+            '同一花色完全没有副露，牌型是 1112345678999 再加一张同花色牌，这里多出的是五筒。“九莲宝灯”计 13 番，代替“清一色”，加上“门前清”1 番合计 14 番。',
         },
       },
       targetId: 'result-panel',
@@ -585,11 +585,11 @@ export const yakuGalleryLesson: Lesson = {
           'zh-Hans': '7 / 7 — 十三幺（十三种齐全）',
         },
         body: {
-          en: 'One of each terminal (1 and 9 of every suit) plus one of every honor — thirteen distinct faces — and a pair of any one of them. 十三幺 (13 faan) is the other big non-standard shape alongside 七對子. The engine also credits 混么九 (4) on top because every tile happens to be a terminal-or-honor by definition. Concealed only, of course.',
+          en: 'Find the six suited 1s and 9s, then all seven honors. One more 1 man makes the pair. 十三幺 earns 13 faan here, 混么九 adds 4 faan and 門前清 adds 1 faan.',
           'zh-HK':
-            '三種花色的一和九，加上七款番子，一共十三款各一隻，其中一款再多一隻做對子。「十三幺」計 13 番，跟七對子一樣是特別的牌型。因為每隻都是一、九或番子，還會加上「混么九」4 番。當然，全程都要門前清。',
+            '集齊三種花色的一和九共六隻，以及全部七款字牌，再多一隻一萬做對子。這副牌有「十三幺」13 番、「混么九」4 番和「門前清」1 番，合共 18 番。',
           'zh-Hans':
-            '三种花色的一和九，加上七种字牌，一共十三种各一张，其中一种再多一张做对子。“十三幺”计 13 番，跟七对子一样是特别的牌型。因为每张都是一、九或字牌，还会加上“混幺九”4 番。当然，全程都要门前清。',
+            '集齐三种花色的一和九共六张，以及全部七种字牌，再多一张一万做对子。这副牌有“十三幺”13 番、“混幺九”4 番和“门前清”1 番，合计 18 番。',
         },
       },
       targetId: 'result-panel',
@@ -600,11 +600,11 @@ export const yakuGalleryLesson: Lesson = {
       caption: {
         title: LESSON_COMPLETE,
         body: {
-          en: "That's seven big yaku — 七對子, 混么九, 大三元, 字一色, 四暗刻, 九蓮寶燈, 十三幺. HK's full scoring catalogue is larger (大四喜, 清么九, 槓上開花, the three blessings, …) but these seven cover the patterns you're most likely to actually see resolve at a real table. Recognising them as they form — yours or an opponent's — is the real win.",
+          en: 'You’ve seen seven rare patterns. In your next hand, count your pairs, check which suits you have and look for triplets of winds or dragons. Those clues can help you choose a direction.',
           'zh-HK':
-            '七款大牌都看過了：七對子、混么九、大三元、字一色、四暗刻、九蓮寶燈和十三幺。香港麻雀還有大四喜、清么九、槓上開花、天糊、地糊、人糊等等，不過這七款是在牌枱上比較有機會見到的。不論是自己還是對手，做到一半就認得出，才是真本事。',
+            '七款罕見牌型都看過了。下一局開始時，不妨數數對子，留意自己有哪種花色，以及有沒有風牌或三元牌刻子。這些線索能幫你決定做牌方向。',
           'zh-Hans':
-            '七种大牌都看过了：七对子、混幺九、大三元、字一色、四暗刻、九莲宝灯和十三幺。港式麻将还有大四喜、清幺九、杠上开花、天和、地和、人和等等，不过这七种是在牌桌上比较有机会见到的。不论是自己还是对手，做到一半就认得出，才是真本事。',
+            '七种罕见牌型都看过了。下一局开始时，不妨数数对子，留意自己有哪些花色，以及有没有风牌或三元牌刻子。这些线索能帮你决定做牌方向。',
         },
       },
     },

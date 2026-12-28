@@ -34,8 +34,49 @@ for (const renderer of ['classic', '3d'] as const) {
       }
       // Rotate a live lesson. The new caption must keep the complete
       // score (including the breakdown button) or all four pairs in view.
-      for (const size of [portrait, landscape]) {
+      const sizes = dice
+        ? [portrait, landscape]
+        : [{ width: 412, height: 915 }, portrait, landscape];
+      for (const size of sizes) {
+        // Observe the first revealed frame as well as the settled layout.
+        // A caption measured for the previous viewport briefly covered
+        // the winning hand even though the eventual placement was correct.
+        if (!dice) await next.focus();
+        const firstFrame = dice
+          ? null
+          : page.waitForFunction(
+              ({ width, height }) => {
+                const layout = globalThis.__MAHJONG_TEST_TUTORIAL_LAYOUT__;
+                if (
+                  !layout?.revealed ||
+                  layout.viewport.width !== width ||
+                  layout.viewport.height !== height
+                )
+                  return null;
+                const card = document
+                  .querySelector('[data-testid="tutorial-card"]')
+                  ?.getBoundingClientRect();
+                const hand = document
+                  .querySelector('[data-testid="winning-hand"]')
+                  ?.getBoundingClientRect();
+                if (!card || !hand) return null;
+                return {
+                  clear:
+                    card.right <= hand.left ||
+                    card.left >= hand.right ||
+                    card.bottom <= hand.top ||
+                    card.top >= hand.bottom,
+                };
+              },
+              size,
+              { timeout: 15_000 },
+            );
         await page.setViewportSize(size);
+        if (firstFrame) {
+          const frame = await firstFrame;
+          expect(await frame.jsonValue()).toEqual({ clear: true });
+          await expect(next).toBeFocused();
+        }
         await expect(next).toBeInViewport({ ratio: 1 });
         await expect(target).toBeInViewport({ ratio: 1 });
         await expect

@@ -1,4 +1,5 @@
 import { clearReplayStorage, expect, test } from './_helpers';
+import { openReplayLibrary } from './_helpers-replay';
 
 /**
  * End-to-end coverage for the replay system: solo match → save replay
@@ -48,13 +49,8 @@ test('replay: save from menu → library lists row → player opens with hands v
     timeout: 10_000,
   });
 
-  // Mobile lobby (`MobileLobby`) demotes Replays from a primary
-  // ModeCard with an "Open library" CTA to a tappable
-  // `SecondaryRow` whose accessible name is just "Replays". Match
-  // either so this spec works at both phone-width (412×906 here)
-  // and desktop widths without forking.
-  await page.getByRole('button', { name: /^(Open library|Replays)$/ }).click();
-  await expect(page.getByRole('heading', { name: 'Replays' })).toBeVisible();
+  await expect(page.getByTestId('mode-replays')).toHaveAccessibleName(/^Replays · 1 saved · /);
+  await openReplayLibrary(page);
 
   // The freshly-saved row carries a SOLO join-kind badge — unambiguous
   // to the library layout.
