@@ -12,6 +12,7 @@ vi.mock('react-native', () => ({
     onPress,
     disabled,
     testID,
+    tabIndex,
     accessibilityRole,
     accessibilityLabel,
     'aria-checked': ariaChecked,
@@ -21,6 +22,7 @@ vi.mock('react-native', () => ({
     onPress?: () => void;
     disabled?: boolean;
     testID?: string;
+    tabIndex?: number;
     accessibilityRole?: string;
     accessibilityLabel?: string;
     'aria-checked'?: boolean;
@@ -30,6 +32,7 @@ vi.mock('react-native', () => ({
       type="button"
       disabled={disabled}
       data-testid={testID}
+      tabIndex={tabIndex}
       role={accessibilityRole}
       aria-label={accessibilityLabel}
       aria-checked={ariaChecked}
@@ -102,7 +105,7 @@ function setInputValueAndBlur(input: HTMLInputElement, value: string): void {
   input.blur();
 }
 
-describe('RulePanel SecondsInput integer turnTimeoutMs', () => {
+describe('RulePanel', () => {
   let host: HTMLDivElement;
   let root: DomRoot;
 
@@ -122,6 +125,21 @@ describe('RulePanel SecondsInput integer turnTimeoutMs', () => {
     host.remove();
     useGame.getState().setSettings({ lobbyRulePrefs: { faanMin: 0, turnTimeoutMs: 20_000 } });
     vi.unstubAllGlobals();
+  });
+
+  it('keeps custom presets reachable for hosts and skips every guest rule', async () => {
+    const rules = { ...DEFAULT_RULES, faanMin: 1 as const };
+    await act(async () => root.render(<RulePanel rules={rules} isHost onAction={vi.fn()} />));
+    const presets = () =>
+      Array.from(host.querySelectorAll<HTMLElement>('[data-testid^="rule-preset-"]'));
+    expect(presets().length).toBeGreaterThan(1);
+    expect(presets().every((option) => option.getAttribute('aria-checked') === 'false')).toBe(true);
+    expect(presets().filter((option) => option.tabIndex === 0)).toEqual([presets()[0]]);
+    await act(async () =>
+      root.render(<RulePanel rules={rules} isHost={false} onAction={vi.fn()} />),
+    );
+    expect(host.querySelectorAll('[role="radio"][tabindex="0"]')).toHaveLength(0);
+    expect(presets().every((option) => option.tabIndex === -1)).toBe(true);
   });
 
   it.each([

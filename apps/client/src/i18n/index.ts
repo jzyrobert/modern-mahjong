@@ -186,6 +186,7 @@ export interface MessageCatalog {
   puzzleSolved: string;
   puzzleChallenges: string;
   puzzlePractice: string;
+  puzzleUnranked: string;
   puzzleMode: string;
   puzzleDaily: string;
   puzzleTraining: string;
@@ -206,7 +207,8 @@ export interface MessageCatalog {
   puzzleSelected: string;
   puzzleNotSelected: string;
   puzzleTenpai: string;
-  puzzleNext: string;
+  puzzleRetry: string;
+  puzzleNextDaily: string;
   puzzleDiscardNote: string;
   puzzleClaimWin: string;
   puzzleClaimPass: string;
@@ -378,7 +380,7 @@ export interface MessageCatalog {
   calcExampleDiscard: string;
   calcScoringOptions: string;
   calcJumpHand: string;
-  calcJumpResult: string;
+  resultLabel: string;
   calcJumpTiles: string;
   calcJumpRules: string;
   calcNotationLabel: string;
@@ -741,8 +743,9 @@ const EN: MessageCatalog = {
   puzzleShareManual: 'Copy the results below manually.',
   puzzleSweep: 'Daily Sweep',
   puzzleSolved: 'Solved',
-  puzzleChallenges: 'Today’s daily challenges',
-  puzzlePractice: 'Practice & skill drills',
+  puzzleChallenges: 'Today’s challenges',
+  puzzlePractice: 'Practice challenges',
+  puzzleUnranked: 'Your streak stays the same',
   puzzleMode: 'Puzzle mode',
   puzzleDaily: 'Daily',
   puzzleTraining: 'Practice',
@@ -763,7 +766,8 @@ const EN: MessageCatalog = {
   puzzleSelected: 'selected',
   puzzleNotSelected: 'Not selected',
   puzzleTenpai: 'Tenpai',
-  puzzleNext: 'Next puzzle',
+  puzzleRetry: 'Try again',
+  puzzleNextDaily: 'Next daily challenge',
   puzzleDiscardNote: 'Keep shanten low and leave as many improving tiles as possible.',
   puzzleClaimWin: 'Win immediately with the discarded tile.',
   puzzleClaimPass: 'Keep the hand closed to preserve its scoring potential.',
@@ -949,7 +953,7 @@ const EN: MessageCatalog = {
   calcExampleDiscard: 'Best discard',
   calcScoringOptions: 'Scoring options',
   calcJumpHand: 'Hand',
-  calcJumpResult: 'Result',
+  resultLabel: 'Result',
   calcJumpTiles: 'Add tiles',
   calcJumpRules: 'Scoring',
   calcNotationLabel: 'Hand notation',
@@ -1300,7 +1304,8 @@ const ZH_HK: MessageCatalog = {
   puzzleSweep: '今日全勝',
   puzzleSolved: '已解答',
   puzzleChallenges: '今日四題',
-  puzzlePractice: '練習與專項訓練',
+  puzzlePractice: '練習題',
+  puzzleUnranked: '不影響連續日數',
   puzzleMode: '題目模式',
   puzzleDaily: '每日',
   puzzleTraining: '練習',
@@ -1321,7 +1326,8 @@ const ZH_HK: MessageCatalog = {
   puzzleSelected: '已選',
   puzzleNotSelected: '未選',
   puzzleTenpai: '叫糊',
-  puzzleNext: '下一題',
+  puzzleRetry: '再試一次',
+  puzzleNextDaily: '下一題每日挑戰',
   puzzleDiscardNote: '先減少向聽數，再保留最多有效進張。',
   puzzleClaimWin: '這隻捨牌可即時食糊。',
   puzzleClaimPass: '保持門清，保留足夠番數的機會。',
@@ -1489,7 +1495,7 @@ const ZH_HK: MessageCatalog = {
   calcExampleDiscard: '最佳出牌',
   calcScoringOptions: '計番設定',
   calcJumpHand: '手牌',
-  calcJumpResult: '結果',
+  resultLabel: '結果',
   calcJumpTiles: '選牌',
   calcJumpRules: '計番',
   calcNotationLabel: '牌型簡寫',
@@ -1832,7 +1838,8 @@ const ZH_HANS: MessageCatalog = {
   puzzleSweep: '今日全胜',
   puzzleSolved: '已解答',
   puzzleChallenges: '今日四题',
-  puzzlePractice: '练习与专项训练',
+  puzzlePractice: '练习题',
+  puzzleUnranked: '不影响连续天数',
   puzzleMode: '题目模式',
   puzzleDaily: '每日',
   puzzleTraining: '练习',
@@ -1853,7 +1860,8 @@ const ZH_HANS: MessageCatalog = {
   puzzleSelected: '已选',
   puzzleNotSelected: '未选',
   puzzleTenpai: '听牌',
-  puzzleNext: '下一题',
+  puzzleRetry: '再试一次',
+  puzzleNextDaily: '下一道每日挑战',
   puzzleDiscardNote: '先减少向听数，再保留最多有效进张。',
   puzzleClaimWin: '这张舍牌可以直接和牌。',
   puzzleClaimPass: '保持门清，保留足够番数的机会。',
@@ -2022,7 +2030,7 @@ const ZH_HANS: MessageCatalog = {
   calcExampleDiscard: '最佳出牌',
   calcScoringOptions: '计番设置',
   calcJumpHand: '手牌',
-  calcJumpResult: '结果',
+  resultLabel: '结果',
   calcJumpTiles: '选牌',
   calcJumpRules: '计番',
   calcNotationLabel: '牌型简写',

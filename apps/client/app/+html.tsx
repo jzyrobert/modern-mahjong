@@ -91,6 +91,16 @@ const JSON_LD = JSON.stringify({
 const backgroundCss = `
 ${HUD_CSS}
 html, body { background-color: ${MENU.void0}; }
+/* Match the focus ring to the oval track. Highlight the full tap target
+   on devices that have a pointer without leaving a hover state on touch. */
+input[role="switch"] { border-radius: 999px; }
+@media (hover: hover) and (pointer: fine) {
+  label:hover:has(input[role="switch"]:enabled) {
+    border-radius: 6px;
+    background: ${MENU.fill};
+    outline: 4px solid ${MENU.fill};
+  }
+}
 /* A light ring with an ink edge stays visible over felt, ivory tiles and gold actions. */
 :is(button, a, input, textarea, [role="button"], [role="radio"], [role="checkbox"], [role="switch"], [role="tab"]):focus-visible {
   outline: 2px solid ${MENU.goldHi};

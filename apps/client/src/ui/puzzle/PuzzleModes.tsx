@@ -1,6 +1,6 @@
 import type { Tile as MTile } from '@mahjong/game-logic';
 import { useState } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import {
   DAILY_MODES,
@@ -9,12 +9,15 @@ import {
   usePuzzleStreak,
 } from '../../state/puzzle-streak';
 import { BackButton } from '../menu/BackButton';
-import { CheckIcon, DiceIcon, TrophyIcon } from '../menu/icons';
+import { CheckIcon, TrophyIcon } from '../menu/icons';
+import { SegmentedControl } from '../menu/SegmentedControl';
 import { HOVER_TRANSITION, heading, MENU, TYPE, webStyle } from '../menu/theme';
 import { Tile } from '../Tile';
 import { useBackButton } from '../useGoBack';
-import { DailyResults } from './DailyResults';
-import { type Mode, practiceFor } from './puzzleNavigation';
+import { challengeFor, type Mode, practiceFor } from './puzzleNavigation';
+import { usePuzzleLayout } from './usePuzzleLayout';
+
+type Section = 'daily' | 'practice' | 'skill-drills';
 
 const symbols: Record<DailyMode, MTile> = {
   'daily-discard': { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
@@ -32,17 +35,24 @@ export function PuzzleModes({
   dateKey: string;
   onChange: (mode: Mode) => void;
 }) {
-  const { t, m, locale } = useI18n();
+  const { t, locale } = useI18n();
   const back = useBackButton();
-  const { width, height } = useWindowDimensions();
-  const compact = width < 840;
-  const narrow = width < 640;
-  const landscape = compact && !narrow && height <= 480;
+  const { width, side, compact } = usePuzzleLayout();
+  const narrow = side || width < 640;
+  const tight = side || width < 360;
+  const stackStats = side || width < 420;
   const streak = usePuzzleStreak((s) => s.streak);
   const today = streak.lastSolvedDate === dateKey;
   const current =
     today || streak.lastSolvedDate === previousDateKey(dateKey) ? streak.currentStreak : 0;
   const completed = today ? (streak.solvedModes ?? []) : [];
+  // Drills have categories of their own. Return to the previous kind of
+  // challenge when leaving them, including after opening a deep link.
+  const [beforeDrills, setBeforeDrills] = useState<DailyMode>('daily-discard');
+  const challenge = challengeFor(mode) ?? beforeDrills;
+  const section: Section =
+    mode === 'skill-drills' ? mode : mode === challenge ? 'daily' : 'practice';
+  const daily = section === 'daily';
   const labels = {
     'daily-discard': t.bestDiscardChallenge,
     'daily-waits': t.findWaitsChallenge,
@@ -53,163 +63,151 @@ export function PuzzleModes({
     locale === 'en' ? 'en-GB' : locale,
     { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' },
   );
+  function selectSection(next: Section) {
+    if (next === 'skill-drills') {
+      setBeforeDrills(challenge);
+      onChange(next);
+      return;
+    }
+    onChange(next === 'daily' ? challenge : practiceFor[challenge]);
+  }
+
+  const title = (
+    <View role="banner" style={{ alignItems: 'center', gap: compact ? 4 : 7, maxWidth: '100%' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ height: 1, width: tight ? 14 : 28, backgroundColor: MENU.goldEdge }} />
+        <Text
+          style={[
+            TYPE.label,
+            {
+              color: MENU.goldHi,
+              textAlign: 'center',
+              flexShrink: 1,
+              letterSpacing: compact ? 1 : 1.6,
+            },
+          ]}
+        >
+          {daily ? date : t.puzzleUnranked}
+        </Text>
+        <View style={{ height: 1, width: tight ? 14 : 28, backgroundColor: MENU.goldEdge }} />
+      </View>
+      <Text
+        testID="puzzle-title"
+        accessibilityRole="header"
+        style={[heading(tight ? 23 : compact ? 28 : 40), { textAlign: 'center' }]}
+      >
+        {daily ? t.dailyPuzzle : section === 'practice' ? t.randomPractice : t.skillDrillsMode}
+      </Text>
+    </View>
+  );
   return (
     <>
       <View
         style={{
           flexDirection: 'row',
+          alignItems: 'center',
           justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 6,
           flexWrap: 'wrap',
+          gap: 6,
         }}
       >
-        <BackButton testID="puzzle-back-button" {...back} />
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 7,
-            paddingHorizontal: 12,
-            paddingVertical: 7,
-            backgroundColor: MENU.goldTint,
-            borderRadius: 99,
-            borderWidth: 1,
-            borderColor: MENU.goldEdge,
-          }}
-        >
-          <TrophyIcon size={15} color={MENU.goldHi} />
-          <Text style={[TYPE.small, { color: MENU.goldHi, fontWeight: '700' }]}>
-            {t.puzzleStreak} {current}
-          </Text>
-          <Text style={[TYPE.small, { color: MENU.text2 }]}>
-            · {t.puzzleBest} {streak.bestStreak}
-          </Text>
+        <View style={{ ...(narrow ? {} : { flex: 1 }), minWidth: 74, alignItems: 'flex-start' }}>
+          <BackButton testID="puzzle-back-button" {...back} />
         </View>
-      </View>
-      <View
-        pointerEvents="box-none"
-        style={{
-          alignItems: 'center',
-          gap: landscape ? 4 : 7,
-          marginTop: landscape ? -58 : compact ? -4 : -32,
-        }}
-      >
-        <View pointerEvents="none" style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ height: 1, width: 38, backgroundColor: MENU.goldEdge }} />
-          <Text style={[TYPE.label, { color: MENU.goldHi }]}>{date}</Text>
-          <View style={{ height: 1, width: 38, backgroundColor: MENU.goldEdge }} />
-        </View>
-        <Text accessibilityRole="header" style={heading(landscape ? 28 : compact ? 34 : 44)}>
-          {t.dailyPuzzle}
-        </Text>
-      </View>
-      {completed.length > 0 ? (
-        <DailyResults
-          key={dateKey + completed.length}
-          completed={completed}
-          dateKey={dateKey}
-          streak={current}
-        />
-      ) : null}
-      <View accessibilityRole="radiogroup" accessibilityLabel={t.puzzleMode} style={{ gap: 12 }}>
-        <View
-          style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 6,
-            flexWrap: 'wrap',
-          }}
-        >
-          <Text style={[TYPE.label, { letterSpacing: compact ? 1 : 1.6, color: MENU.text }]}>
-            {t.puzzleChallenges}
-          </Text>
-          <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
-            {DAILY_MODES.map((id) => (
-              <View
-                key={id}
-                style={{
-                  width: compact ? 12 : 22,
-                  height: 5,
-                  borderRadius: 5,
-                  backgroundColor: completed.includes(id) ? MENU.goldHi : MENU.hairline,
-                }}
-              />
-            ))}
-            <Text
-              accessibilityLiveRegion="polite"
-              style={[TYPE.small, { marginLeft: 4, color: MENU.goldHi, fontWeight: '700' }]}
-            >
-              {completed.length} / 4
-            </Text>
-          </View>
-        </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: compact ? 8 : 12 }}>
-          {DAILY_MODES.map((id) => (
-            <Challenge
-              key={id}
-              id={id}
-              compact={compact}
-              narrow={narrow}
-              label={labels[id]}
-              active={mode === id}
-              solved={completed.includes(id)}
-              onPress={() => onChange(id)}
-            />
-          ))}
-        </View>
-        <View
-          style={{
-            flexDirection: compact ? 'column' : 'row',
-            gap: compact ? 6 : 12,
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingVertical: compact ? 6 : 10,
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-            <DiceIcon size={16} color={MENU.goldHi} />
-            <Text style={[TYPE.label, { letterSpacing: 1 }]}>{t.puzzlePractice}</Text>
-          </View>
+        {!narrow && title}
+        <View style={{ flex: 1, minWidth: stackStats ? 132 : 156, alignItems: 'flex-end' }}>
           <View
             style={{
               flexDirection: 'row',
-              flexWrap: 'wrap',
-              flexShrink: 1,
-              width: compact ? '100%' : undefined,
-              justifyContent: 'center',
-              gap: 4,
+              alignItems: 'center',
+              gap: stackStats ? 6 : 7,
+              paddingHorizontal: stackStats ? 10 : 12,
+              paddingVertical: stackStats ? 5 : 7,
+              backgroundColor: MENU.goldTint,
+              borderRadius: 99,
+              borderWidth: 1,
+              borderColor: MENU.goldEdge,
             }}
           >
-            {DAILY_MODES.map((id) => {
-              const next = practiceFor[id];
-              return (
-                <ModeChip
-                  key={next}
-                  active={mode === next}
-                  label={labels[id]}
-                  name={m.labelled(t.puzzleTraining, labels[id])}
-                  onPress={() => onChange(next)}
-                  testID={`puzzle-mode-${next}`}
-                />
-              );
-            })}
-            <ModeChip
-              active={mode === 'skill-drills'}
-              label={t.skillDrillsMode}
-              onPress={() => onChange('skill-drills')}
-              testID="puzzle-mode-skill-drills"
+            <TrophyIcon size={15} color={MENU.goldHi} />
+            <Text
+              testID="puzzle-streak"
+              style={[TYPE.small, { color: MENU.goldHi, fontWeight: '700', textAlign: 'center' }]}
+            >
+              {t.puzzleStreak}
+              {stackStats ? '\n' : ' '}
+              {current}
+            </Text>
+            <View
+              aria-hidden
+              style={{ width: 1, height: stackStats ? 22 : 12, backgroundColor: MENU.goldEdge }}
             />
+            <Text
+              testID="puzzle-best"
+              style={[TYPE.small, { color: MENU.text2, textAlign: 'center' }]}
+            >
+              {t.puzzleBest}
+              {stackStats ? '\n' : ' '}
+              {streak.bestStreak}
+            </Text>
           </View>
         </View>
       </View>
+      {narrow && title}
+      <View style={{ width: '100%', alignSelf: 'center', maxWidth: 530 }}>
+        <SegmentedControl<Section>
+          name={t.puzzleMode}
+          selected={section}
+          stretch
+          compact={narrow}
+          onSelect={selectSection}
+          options={[
+            {
+              value: 'daily',
+              label: t.puzzleDaily,
+              testID: 'puzzle-section-daily',
+              count: `${completed.length} / ${DAILY_MODES.length}`,
+            },
+            { value: 'practice', label: t.puzzleTraining, testID: 'puzzle-section-practice' },
+            { value: 'skill-drills', label: t.skillDrillsMode, testID: 'puzzle-mode-skill-drills' },
+          ]}
+        />
+      </View>
+      {section !== 'skill-drills' && (
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel={daily ? t.puzzleChallenges : t.puzzlePractice}
+          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tight ? 6 : compact ? 8 : 12 }}
+        >
+          {DAILY_MODES.map((id) => {
+            const next = daily ? id : practiceFor[id];
+            return (
+              <Challenge
+                key={id}
+                id={id}
+                mode={next}
+                compact={compact}
+                narrow={narrow}
+                tight={tight}
+                label={labels[id]}
+                active={mode === next}
+                solved={daily && completed.includes(id)}
+                onPress={() => {
+                  if (daily || mode !== next) onChange(next);
+                }}
+              />
+            );
+          })}
+        </View>
+      )}
     </>
   );
 }
 
 function Challenge({
   id,
+  mode,
+  tight,
   compact,
   narrow,
   active,
@@ -218,6 +216,8 @@ function Challenge({
   onPress,
 }: {
   id: DailyMode;
+  mode: Mode;
+  tight: boolean;
   compact: boolean;
   narrow: boolean;
   active: boolean;
@@ -229,23 +229,26 @@ function Challenge({
   const [hover, setHover] = useState(false);
   return (
     <Pressable
-      testID={`puzzle-mode-${id}`}
+      testID={`puzzle-mode-${mode}`}
       onPress={onPress}
       accessibilityRole="radio"
-      accessibilityLabel={`${m.labelled(t.puzzleDaily, label)}${solved ? ` · ${t.puzzleTodaySolved}` : ''}`}
+      accessibilityLabel={`${m.labelled(mode === id ? t.puzzleDaily : t.puzzleTraining, label)}${solved ? ` · ${t.puzzleTodaySolved}` : ''}`}
       accessibilityState={{ selected: active, checked: active }}
       aria-checked={active}
+      tabIndex={active ? 0 : -1}
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
       style={({ pressed }) => ({
         flexGrow: 1,
         flexBasis: narrow ? '46%' : '22%',
+        minHeight: 48,
+        minWidth: 0,
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: compact ? 7 : 16,
-        paddingVertical: compact ? 9 : 20,
+        paddingHorizontal: tight ? 5 : compact ? 7 : 16,
+        paddingVertical: tight ? 6 : compact ? 9 : 16,
         gap: compact ? 5 : 13,
-        backgroundColor: active ? '#275945' : hover ? MENU.fillHi : '#182d26',
+        backgroundColor: active ? MENU.jade : hover ? MENU.fillHi : MENU.void1,
         borderRadius: 14,
         borderWidth: 1,
         borderColor: active ? MENU.goldHi : hover ? MENU.goldEdge : MENU.hairline,
@@ -260,8 +263,8 @@ function Challenge({
       <View aria-hidden style={{ transform: [{ rotate: '-9deg' }] }}>
         <Tile
           tile={symbols[id]}
-          width={compact ? 22 : 28}
-          height={compact ? 31 : 39}
+          width={tight ? 17 : compact ? 22 : 28}
+          height={tight ? 24 : compact ? 31 : 39}
           elevation="hand"
         />
       </View>
@@ -272,70 +275,67 @@ function Challenge({
             flex: 1,
             fontSize: compact ? 12 : 15,
             fontWeight: '700',
-            color: active ? '#ffe1a6' : MENU.text,
+            color: active ? MENU.text : MENU.text2,
           },
         ]}
       >
         {label}
       </Text>
-      <View
-        style={{
-          width: 16,
-          height: 16,
-          borderRadius: 8,
-          alignItems: 'center',
-          justifyContent: 'center',
-          borderWidth: 1,
-          borderColor: solved ? MENU.gold : MENU.text4,
-          backgroundColor: solved ? MENU.goldHi : 'rgba(0,0,0,0.15)',
-        }}
-      >
-        {solved ? <CheckIcon size={11} color={MENU.goldInk} /> : null}
-      </View>
+      {solved && (
+        <View
+          style={{
+            flexShrink: 0,
+            width: 18,
+            height: 18,
+            borderRadius: 9,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: MENU.goldHi,
+          }}
+        >
+          <CheckIcon size={12} color={MENU.goldInk} />
+        </View>
+      )}
     </Pressable>
   );
 }
 
-export function ModeChip({
+export function DrillChip({
   active,
   label,
-  name,
   count,
   onPress,
   testID,
 }: {
   active: boolean;
   label: string;
-  name?: string;
-  count?: number;
+  count: number;
   onPress: () => void;
   testID: string;
 }) {
   const [hover, setHover] = useState(false);
   const { t, m } = useI18n();
-  const { width } = useWindowDimensions();
-  const compact = width < 840;
-  const drill = count !== undefined;
-  // Three practice buttons, then two equal buttons, even with short Chinese labels.
-  const splitPractice = !drill && width < 560;
+  const compact = usePuzzleLayout().tableWidth < 780;
   return (
     <Pressable
       testID={testID}
       onPress={onPress}
       accessibilityRole="radio"
-      accessibilityLabel={drill ? `${label} · ${t.puzzleSolved}${m.note(count)}` : (name ?? label)}
+      accessibilityLabel={`${label} · ${t.puzzleSolved}${m.note(count)}`}
       accessibilityState={{ selected: active, checked: active }}
       aria-checked={active}
+      tabIndex={active ? 0 : -1}
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
       style={({ pressed }) => ({
-        paddingHorizontal: splitPractice ? 5 : 9,
-        ...(splitPractice ? { flexBasis: '30%', flexGrow: 1 } : {}),
+        paddingHorizontal: 8,
         minHeight: 44,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
-        ...(drill ? { flexBasis: compact ? '46%' : '17%', flexGrow: 1, paddingVertical: 6 } : {}),
+        flexBasis: compact ? '46%' : '17%',
+        flexGrow: 1,
+        paddingVertical: 6,
         justifyContent: 'center',
         borderRadius: 8,
         borderWidth: 1,
@@ -357,23 +357,21 @@ export function ModeChip({
       >
         {label}
       </Text>
-      {drill ? (
-        <Text
-          style={[
-            TYPE.small,
-            {
-              color: count ? MENU.goldHi : MENU.text2,
-              fontWeight: '700',
-              backgroundColor: MENU.fillHi,
-              paddingHorizontal: 6,
-              paddingVertical: 3,
-              borderRadius: 8,
-            },
-          ]}
-        >
-          ({count})
-        </Text>
-      ) : null}
+      <Text
+        style={[
+          TYPE.small,
+          {
+            color: count ? MENU.goldHi : MENU.text2,
+            fontWeight: '700',
+            backgroundColor: MENU.fillHi,
+            paddingHorizontal: 6,
+            paddingVertical: 3,
+            borderRadius: 8,
+          },
+        ]}
+      >
+        ({count})
+      </Text>
     </Pressable>
   );
 }

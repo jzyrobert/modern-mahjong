@@ -1,6 +1,6 @@
 import { faceKey, type Tile as MTile, tileId } from '@mahjong/game-logic';
 import { type ReactNode, useState } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { tileName } from '../../i18n/tiles';
 import { Pill } from '../menu/MenuButtons';
@@ -8,6 +8,7 @@ import { HOVER_TRANSITION, heading, MENU, TYPE, webStyle } from '../menu/theme';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from '../Tile';
 import { PuzzleBadges, type PuzzleMeta } from './PuzzleBadges';
 import { rackLayout } from './puzzleLayout';
+import { usePuzzleLayout } from './usePuzzleLayout';
 
 export function PuzzleTable({
   meta,
@@ -24,7 +25,7 @@ export function PuzzleTable({
   children: ReactNode;
   score?: boolean;
 }) {
-  const { width } = useWindowDimensions();
+  const { tableWidth: width, side } = usePuzzleLayout();
   const compact = width < 600;
   return (
     <View
@@ -33,9 +34,9 @@ export function PuzzleTable({
         borderRadius: 18,
         borderWidth: 1,
         borderColor: MENU.goldEdge,
-        paddingVertical: compact ? 18 : 24,
+        paddingVertical: side ? 12 : compact ? 18 : 24,
         paddingHorizontal: compact ? 12 : 24,
-        gap: compact ? 16 : 20,
+        gap: side ? 10 : compact ? 16 : 20,
         boxShadow: MENU.shadow,
         ...webStyle({
           backgroundImage:
@@ -57,8 +58,10 @@ export function PuzzleTable({
           borderColor: 'rgba(232,202,139,0.21)',
         }}
       />
-      <View style={{ gap: 8, alignItems: 'center' }}>
+      <View style={{ gap: side ? 4 : 8, alignItems: 'center' }}>
         <Text
+          nativeID="puzzle-question"
+          accessibilityRole="header"
           style={[
             heading(width < 390 ? 18 : compact ? 20 : 27),
             { textAlign: 'center', lineHeight: compact ? 27 : 34 },
@@ -117,11 +120,11 @@ type RackProps = { tiles: readonly MTile[] } & (
 );
 export function TileRack(props: RackProps) {
   const { t, locale } = useI18n();
-  const { width } = useWindowDimensions();
+  const { tableWidth: width } = usePuzzleLayout();
   const [measured, setMeasured] = useState(0);
   const picker = props.kind === 'wait';
   const { tileWidth, tileHeight, gap, columns } = rackLayout(
-    measured || Math.min(width - 56, 890),
+    measured || width - (width < 600 ? 26 : 50),
     picker,
   );
   const [hover, setHover] = useState<number | null>(null);
@@ -228,7 +231,7 @@ export function AnswerButton({
   onPress: () => void;
 }) {
   const { t } = useI18n();
-  const compact = useWindowDimensions().width < 520;
+  const compact = usePuzzleLayout().tableWidth < 520;
   const [hover, setHover] = useState(false);
   const accent = best
     ? MENU.successHi

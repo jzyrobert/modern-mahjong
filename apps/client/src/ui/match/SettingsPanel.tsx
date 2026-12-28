@@ -445,6 +445,7 @@ function Segment<T extends string>({
       accessibilityLabel={m.labelled(groupLabel, o.label)}
       accessibilityState={{ selected, checked: selected }}
       aria-checked={selected}
+      tabIndex={selected ? 0 : -1}
       testID={testID}
       {...hoverProps}
       style={({ pressed }) => ({
@@ -500,6 +501,7 @@ function SkinChip({
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected, checked: selected }}
       aria-checked={selected}
+      tabIndex={selected ? 0 : -1}
       testID={testID}
       {...hoverProps}
       style={({ pressed }) => ({
@@ -668,16 +670,15 @@ interface ToggleRowProps {
   testID: string;
 }
 
-/**
- * Label column + switch. Keep the shape (row → [column → label, hint],
- * switch): `discard-hint.spec.ts` walks `../..` from the label text to
- * find the row's checkbox.
- */
 function ToggleRow({ label, hint, value, onChange, testID }: ToggleRowProps) {
   return (
-    <View
+    <TouchSwitch
       testID={testID}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 11 }}
+      value={value}
+      onChange={onChange}
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value }}
+      {...glassSwitchProps()}
     >
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={{ fontSize: 14, fontWeight: '700', color: G.text }}>{label}</Text>
@@ -685,15 +686,7 @@ function ToggleRow({ label, hint, value, onChange, testID }: ToggleRowProps) {
           {hint}
         </Text>
       </View>
-      <TouchSwitch
-        value={value}
-        onChange={onChange}
-        accessibilityLabel={label}
-        accessibilityState={{ checked: value }}
-        // Glass language: gold track when on, ivory knob (`sheetTheme`).
-        {...glassSwitchProps()}
-      />
-    </View>
+    </TouchSwitch>
   );
 }
 

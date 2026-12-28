@@ -11,13 +11,13 @@ import { shouldHideFullscreenPrompt } from '@/src/net/match-route';
 import { TransportProvider } from '@/src/net/transport-context';
 import { registerServiceWorker } from '@/src/pwa/registerSw';
 import { useGame } from '@/src/state/game';
+import { useControlKeys } from '@/src/ui/controlKeys';
 import { DiceCeremony } from '@/src/ui/DiceCeremony';
 import { ErrorRecoveryView } from '@/src/ui/ErrorBoundary';
 import { FlipBagProvider } from '@/src/ui/FlipBag';
 import { FullscreenPrompt } from '@/src/ui/FullscreenPrompt';
 import { MENU } from '@/src/ui/menu/theme';
 import { pageTitle } from '@/src/ui/pageTitle';
-import { useSpaceActivation } from '@/src/ui/spaceActivation';
 import { TargetRegistryProvider } from '@/src/ui/tutorial/TargetRegistry';
 import { TutorialOverlay } from '@/src/ui/tutorial/TutorialOverlay';
 import { useIsHydrated } from '@/src/ui/useIsHydrated';
@@ -48,7 +48,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 }
 
 export default function RootLayout() {
-  useSpaceActivation();
+  useControlKeys();
   useEffect(() => {
     registerServiceWorker();
   }, []);

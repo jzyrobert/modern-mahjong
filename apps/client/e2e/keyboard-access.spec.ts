@@ -40,7 +40,16 @@ test('Space presses switches, radios and tabs, and their state reaches the page'
   await page.goto('/replays');
   await expect(page.getByRole('tab', { selected: true })).toHaveText('Local');
   await pressSpaceOn(page, 'replays-tab-community');
-  await expect(page.getByRole('tab', { selected: true })).toHaveText('Community');
+  const community = page.getByTestId('replays-tab-community');
+  await expect(community).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowLeft');
+  const local = page.getByRole('tab', { name: 'Local' });
+  await expect(local).toBeFocused();
+  await expect(local).toHaveAttribute('aria-selected', 'true');
+  await expect(community).toHaveAttribute('tabindex', '-1');
+  await page.keyboard.press('ArrowLeft');
+  await expect(community).toBeFocused();
+  await expect(community).toHaveAttribute('aria-selected', 'true');
 });
 
 for (const [shell, viewport] of [
@@ -269,7 +278,21 @@ test('the classic replay player answers the keys the shortcuts dialog lists', as
   await page.keyboard.press('Space');
   await expect(speeds.getByRole('radio', { checked: true })).toHaveAccessibleName('Speed 2x');
   await expect(play).toBeVisible();
-  await expect(
-    page.getByRole('radiogroup', { name: 'Point of view' }).getByRole('radio', { checked: true }),
-  ).toHaveCount(1);
+  const position = await timeline.getAttribute('aria-valuenow');
+  await expect(speeds.locator('[tabindex="0"]')).toHaveCount(1);
+  await page.keyboard.press('ArrowLeft');
+  const normal = speeds.getByRole('radio', { name: 'Speed 1x' });
+  await expect(normal).toBeFocused();
+  await expect(normal).toBeChecked();
+  await expect(timeline).toHaveAttribute('aria-valuenow', position!);
+  const views = page.getByRole('radiogroup', { name: 'Point of view' });
+  const all = views.getByRole('radio', { name: 'POV All' });
+  await all.focus();
+  await page.keyboard.press('End');
+  await expect(views.getByRole('radio').last()).toBeChecked();
+  await expect(timeline).toHaveAttribute('aria-valuenow', position!);
+  await page.keyboard.press('Home');
+  await expect(all).toBeFocused();
+  await expect(all).toBeChecked();
+  await expect(timeline).toHaveAttribute('aria-valuenow', position!);
 });

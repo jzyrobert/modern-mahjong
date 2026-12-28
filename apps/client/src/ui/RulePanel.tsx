@@ -232,7 +232,7 @@ export function RulePanel({
                 accessibilityLabel={t.rulePresetsLabel}
                 style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
               >
-                {presetOptions.map((opt) => {
+                {presetOptions.map((opt, index) => {
                   const active = activePreset === opt.value;
                   return (
                     <Pressable
@@ -244,6 +244,9 @@ export function RulePanel({
                       accessibilityLabel={m.labelled(t.rulePresetsLabel, opt.label)}
                       accessibilityState={{ selected: active, checked: active, disabled }}
                       aria-checked={active}
+                      tabIndex={
+                        !disabled && (active || (activePreset === null && index === 0)) ? 0 : -1
+                      }
                       style={({ pressed }) => ruleChipStyle(active, pressed, disabled)}
                     >
                       <Text
@@ -278,6 +281,7 @@ export function RulePanel({
                     accessibilityLabel={m.labelled(m.minFaan, n)}
                     accessibilityState={{ selected: active, checked: active, disabled }}
                     aria-checked={active}
+                    tabIndex={!disabled && active ? 0 : -1}
                     style={({ pressed }) => ruleChipStyle(active, pressed, disabled, 12)}
                   >
                     <Text
@@ -429,6 +433,7 @@ function ChipRadioGroup<T extends string | number>({
             accessibilityLabel={m.labelled(groupLabel, opt.label)}
             accessibilityState={{ selected: active, checked: active, disabled }}
             aria-checked={active}
+            tabIndex={!disabled && active ? 0 : -1}
             style={({ pressed }) => ruleChipStyle(active, pressed, disabled)}
           >
             <Text
@@ -468,17 +473,17 @@ function ToggleRow({
   disabled: boolean;
 }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <TouchSwitch
+      compact
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value, disabled }}
+      {...glassSwitchProps()}
+    >
       <Text style={{ flex: 1, fontSize: 13, color: GLASS_SHEET.text }}>{label}</Text>
-      <TouchSwitch
-        value={value}
-        onChange={onChange}
-        disabled={disabled}
-        accessibilityLabel={label}
-        accessibilityState={{ checked: value, disabled }}
-        {...glassSwitchProps()}
-      />
-    </View>
+    </TouchSwitch>
   );
 }
 

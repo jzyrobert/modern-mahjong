@@ -39,6 +39,7 @@ export function WaitChallenge({
   daily,
   date,
   onNext,
+  dailyStep,
 }: ChallengeActions & { puzzle: FindWaitsPuzzle | WaitReadingDrill }) {
   const { t, m, locale } = useI18n();
   const wide = useWindowDimensions().width >= 900;
@@ -116,6 +117,7 @@ export function WaitChallenge({
           date={date}
           drill={drill}
           onNext={onNext}
+          dailyStep={dailyStep}
           calculatorPath={buildCalculatorPathFromHand({ concealed: puzzle.hand })}
         >
           <View testID="puzzle-winning-waits" style={{ gap: 8 }}>

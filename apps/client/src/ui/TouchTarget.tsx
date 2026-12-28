@@ -46,37 +46,53 @@ export function TouchTarget({
   );
 }
 
-const SWITCH_SLOP = 8;
-
-/** A `Switch` that also takes taps just beside it. */
+/** RN Web renders Switch with a checkbox. A native label makes the text,
+ * hint and space around it a single target with one keyboard stop. */
 export function TouchSwitch({
   value,
   disabled,
   onChange,
+  children,
+  compact = false,
+  testID,
   ...props
-}: Omit<SwitchProps, 'value' | 'onChange' | 'onValueChange'> & {
+}: Omit<SwitchProps, 'value' | 'onChange' | 'onValueChange' | 'children'> & {
   value: boolean;
   onChange: (value: boolean) => void;
+  children: ReactNode;
+  compact?: boolean;
 }) {
-  return (
-    <View>
-      {/* Behind the switch, which keeps the taps, focus and name of its own. */}
-      <Pressable
-        aria-hidden
-        tabIndex={-1}
-        disabled={disabled}
-        onPress={() => onChange(!value)}
+  const control = <Switch {...props} value={value} disabled={disabled} onValueChange={onChange} />;
+  const gap = compact ? 12 : 14;
+  if (Platform.OS === 'web') {
+    return (
+      // biome-ignore lint/a11y/noLabelWithoutControl: RN Web's Switch contains the label's checkbox. TouchTarget.test checks label.control.
+      <label
+        data-testid={testID}
         style={{
-          position: 'absolute',
-          top: -SWITCH_SLOP,
-          bottom: -SWITCH_SLOP,
-          left: -SWITCH_SLOP,
-          // Settings and rules both place the switch at the right edge.
-          // Keep the extra hit area in its column, away from adjacent controls.
-          right: 0,
+          display: 'flex',
+          alignItems: 'center',
+          gap,
+          // Dense rule rows have at least 8px above and below. Include that
+          // space in the target without pushing other controls below the fold.
+          paddingBlock: compact ? 8 : 11,
+          marginBlock: compact ? -8 : 0,
+          cursor: disabled ? 'default' : 'pointer',
+          userSelect: 'none',
         }}
-      />
-      <Switch {...props} value={value} disabled={disabled} onValueChange={onChange} />
+      >
+        {children}
+        {control}
+      </label>
+    );
+  }
+  return (
+    <View
+      testID={testID}
+      style={{ flexDirection: 'row', alignItems: 'center', gap, paddingVertical: compact ? 0 : 11 }}
+    >
+      {children}
+      {control}
     </View>
   );
 }

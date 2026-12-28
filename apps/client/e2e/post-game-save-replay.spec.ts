@@ -114,6 +114,15 @@ test('post-hand SAVE button: hidden when auto-record is on', async ({ page }) =>
   await reachPostHandPopup(page);
   await expect(page.getByRole('button', { name: 'Save replay' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Stop saving' })).toBeHidden();
+
+  // The last hand may be the last chance to flag an automatic write failure.
+  // Keep the warning visible even while manual controls are hidden.
+  const feedback = page.getByTestId('result-save-feedback');
+  await page.evaluate(() => globalThis.__MAHJONG_TEST_RECORDER__!.setState({ saveFailed: true }));
+  await expect(feedback).toContainText('Latest changes not saved');
+  await expect(feedback).toContainText('or you leave');
+  await page.evaluate(() => globalThis.__MAHJONG_TEST_RECORDER__!.setState({ saveFailed: false }));
+  await expect(feedback).toBeHidden();
 });
 
 test('a win, next hand and shuffle fit a small phone in both orientations', async ({ page }) => {

@@ -1,16 +1,18 @@
-import { type Href, useRouter } from 'expo-router';
-import { createContext, type ReactNode, useContext, useEffect, useRef } from 'react';
-import { Text, useWindowDimensions, View } from 'react-native';
+import { type Href, useFocusEffect, useRouter } from 'expo-router';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef } from 'react';
+import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { DAILY_MODES, todayDateKey, usePuzzleStreak } from '../../state/puzzle-streak';
 import { GlassCard } from '../menu/GlassCard';
 import { TrophyIcon } from '../menu/icons';
 import { GlassButton, GoldButton } from '../menu/MenuButtons';
-import { heading, MENU, TYPE } from '../menu/theme';
+import { heading, MENU, TYPE, webStyle } from '../menu/theme';
+import { usePuzzleLayout } from './usePuzzleLayout';
 
 export interface ChallengeActions {
   onNext: () => void;
   onSolve: () => void;
+  dailyStep?: { label: string; onPress: () => void } | undefined;
   daily: boolean;
   date?: string | undefined;
 }
@@ -41,6 +43,7 @@ export function PuzzleResult({
   date,
   drill = false,
   onNext,
+  dailyStep,
 }: {
   correct: boolean;
   close?: boolean;
@@ -52,6 +55,7 @@ export function PuzzleResult({
   date?: string | undefined;
   drill?: boolean;
   onNext: () => void;
+  dailyStep?: ChallengeActions['dailyStep'];
 }) {
   const { t } = useI18n();
   const router = useRouter();
@@ -72,21 +76,31 @@ export function PuzzleResult({
     announcer?.announceVerdict(announcedText);
   }, [announcer, announcedText]);
   const banner = useRef<View>(null);
-  useEffect(() => {
-    // Keep the selected tiles in view above the verdict on short screens.
-    const node = banner.current;
-    if (typeof HTMLElement !== 'undefined' && node instanceof HTMLElement) {
-      node.scrollIntoView({ block: 'center' });
-    }
-  }, []);
-  const compact = useWindowDimensions().width < 520;
+  // Grading disables or removes the answer control. Return to the same
+  // result after exploring the hand in the calculator, too.
+  useFocusEffect(
+    useCallback(() => {
+      const node = banner.current;
+      if (typeof HTMLElement !== 'undefined' && node instanceof HTMLElement) {
+        node.focus({ preventScroll: true });
+        node.scrollIntoView({ block: 'start' });
+      }
+    }, []),
+  );
+  const compact = usePuzzleLayout().tableWidth < (dailyStep ? 650 : 520);
+  const NextButton = dailyStep ? GlassButton : GoldButton;
   const accent = correct ? MENU.successHi : close ? MENU.goldHi : MENU.redHi;
   return (
     <GlassCard hover={false} testID="puzzle-result" style={{ padding: compact ? 12 : 20, gap: 16 }}>
       <View
         ref={banner}
+        testID="puzzle-verdict"
+        tabIndex={-1}
+        role="group"
+        accessibilityLabel={t.resultLabel}
         accessibilityLiveRegion={announcer ? undefined : 'polite'}
         style={{
+          ...webStyle({ scrollMarginTop: compact ? 20 : 28 }),
           padding: 14,
           borderRadius: 10,
           gap: 6,
@@ -121,13 +135,14 @@ export function PuzzleResult({
         >
           {t.puzzleExploreInCalculator}
         </GlassButton>
-        <GoldButton
-          testID={drill ? 'drill-next-button' : undefined}
-          accessibilityLabel={drill ? t.skillDrillsNext : t.puzzleNextRandom}
-          onPress={onNext}
-        >
-          {drill ? t.skillDrillsNext : t.puzzleNext}
-        </GoldButton>
+        <NextButton testID={drill ? 'drill-next-button' : undefined} onPress={onNext}>
+          {drill ? t.skillDrillsNext : t.puzzleNextRandom}
+        </NextButton>
+        {dailyStep && (
+          <GoldButton testID="puzzle-daily-next" onPress={dailyStep.onPress}>
+            {dailyStep.label}
+          </GoldButton>
+        )}
       </View>
     </GlassCard>
   );

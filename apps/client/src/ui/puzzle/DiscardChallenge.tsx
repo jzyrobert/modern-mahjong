@@ -6,7 +6,7 @@ import {
   tileId,
 } from '@mahjong/game-logic';
 import { useState } from 'react';
-import { Text, useWindowDimensions, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { tileCode } from '../../i18n/tiles';
 import { buildCalculatorPathFromHand, formatCalculatorWind } from '../calculator/calculatorHelpers';
@@ -17,16 +17,18 @@ import { Tile } from '../Tile';
 import { formatDrillCategory } from './drillHelpers';
 import { type ChallengeActions, PuzzleResult } from './PuzzleResult';
 import { PuzzleTable, TileRack } from './PuzzleTable';
+import { usePuzzleLayout } from './usePuzzleLayout';
 
 export function DiscardChallenge({
   puzzle,
   onNext,
+  dailyStep,
   onSolve,
   daily,
   date,
 }: ChallengeActions & { puzzle: BestDiscardPuzzle | DiscardDrill }) {
   const { t, locale } = useI18n();
-  const width = useWindowDimensions().width;
+  const width = usePuzzleLayout().tableWidth;
   const meldWidth = width < 390 ? 25 : 28;
   const [picked, setPicked] = useState<number | null>(null);
   const drill = puzzle.kind === 'discard' ? puzzle : null;
@@ -154,6 +156,7 @@ export function DiscardChallenge({
           date={date}
           drill={!!drill}
           onNext={onNext}
+          dailyStep={dailyStep}
         >
           {comparison ? (
             <DiscardComparisonCard

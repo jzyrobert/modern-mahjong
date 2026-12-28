@@ -23,7 +23,10 @@ for (const renderer of ['3d', 'classic'] as const) {
     if (await expand.isVisible()) await expand.tap();
     const disabled = page.getByRole('switch', { name: /No turn timer/ });
     await expect(disabled).toBeVisible();
-    if (await disabled.isChecked()) await disabled.tap();
+    const wasOff = await disabled.isChecked();
+    await page.getByText(/^No turn timer/).tap();
+    await expect(disabled).toBeChecked({ checked: !wasOff });
+    if (!wasOff) await disabled.tap();
     const input = page.getByTestId('turn-timeout-seconds');
     await input.tap();
     await input.fill('16.25');

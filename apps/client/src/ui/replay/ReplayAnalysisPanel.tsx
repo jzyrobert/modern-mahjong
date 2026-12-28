@@ -300,6 +300,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                   accessibilityRole="radio"
                   accessibilityState={{ selected: active, checked: active }}
                   aria-checked={active}
+                  tabIndex={active ? 0 : -1}
                   style={{
                     minHeight: 36,
                     justifyContent: 'center',

@@ -38,13 +38,15 @@ test.describe('Discard hint', () => {
     await page.getByLabel('Open menu').click();
     await page.getByRole('button', { name: 'Settings' }).click();
 
-    // RN-Web maps `<Switch>` to a checkbox-roled input; in
-    // `ToggleRow` the label text and the switch are siblings under
-    // the same outer View. Walk up two levels from the label, then
-    // click the input within.
-    await expect(page.getByText('Discard hint', { exact: true })).toBeVisible({ timeout: 5_000 });
-    const hintRow = page.getByText('Discard hint', { exact: true }).locator('../..');
-    await hintRow.locator('input[type="checkbox"]').click();
+    const hint = page.getByRole('switch', { name: 'Discard hint', exact: true });
+    await expect(hint).not.toBeChecked();
+    await page.getByText('Discard hint', { exact: true }).click();
+    await expect(hint).toBeChecked();
+    await hint.focus();
+    await page.keyboard.press('Space');
+    await expect(hint).not.toBeChecked();
+    await hint.click();
+    await expect(hint).toBeChecked();
 
     // Close the modal.
     await page.keyboard.press('Escape');

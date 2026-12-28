@@ -27,11 +27,17 @@ export function useReplayKeys({ previousMistake, nextMistake }: Decisions): void
       '.': nextMistake,
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || isEditableEventTarget(e.target)) return;
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        isEditableEventTarget(e.target)
+      )
+        return;
       if (isDialogOpen() || (e.key === ' ' && closest(e.target, 'button, [role="button"]'))) return;
-      // react-native-web presses only buttons on Space.
-      const choice = e.key === ' ' && closest(e.target, '[role="radio"], [role="switch"]');
-      const action = choice ? () => choice.click() : actions[e.key];
+      const action = actions[e.key];
       if (!action) return;
       e.preventDefault();
       action();

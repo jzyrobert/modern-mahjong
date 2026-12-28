@@ -39,8 +39,16 @@ test.describe('Wave 7–8 features: claim puzzles, presets, coaching & replay co
     await expect(result).toBeVisible();
     await expect(result.getByText(/Optimal call:|Best call was/)).toBeVisible();
 
-    // Switch to Practice: Claim or Pass — resets verdict and grades a fresh call.
-    await page.getByTestId('puzzle-mode-random-claim').click();
+    // Switch to Practice — auto-selects Claim or Pass, resets verdict, and grades a fresh call.
+    await page.getByTestId('puzzle-section-practice').click();
+    await expect(page.getByTestId('puzzle-section-practice')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(page.getByTestId('puzzle-mode-random-claim')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     await expect(result).not.toBeVisible();
     await expect(page.getByTestId('puzzle-discard-tile')).toBeVisible();
     await page.getByTestId('puzzle-claim-choices').getByRole('button').first().click();

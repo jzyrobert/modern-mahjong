@@ -1018,6 +1018,7 @@ export function CalculatorScreen() {
                       .join(' · ')}
                     accessibilityState={{ checked: isSelected, selected: isSelected }}
                     aria-checked={isSelected}
+                    tabIndex={isSelected ? 0 : -1}
                     onPress={() => setSelectedDiscardFace(fk)}
                     style={({ pressed }) => ({
                       flexDirection: 'row',
@@ -1314,7 +1315,7 @@ function CalculatorLayout({ editor, result, palette, rules }: CalculatorLayoutPr
   const options = useRef<View>(null);
   const links = [
     { id: 'hand', label: t.calcJumpHand, ref: hand },
-    { id: 'result', label: t.calcJumpResult, ref: score },
+    { id: 'result', label: t.resultLabel, ref: score },
     { id: 'tiles', label: t.calcJumpTiles, ref: tiles },
     { id: 'rules', label: t.calcJumpRules, ref: options },
   ];
@@ -1377,7 +1378,7 @@ function CalculatorLayout({ editor, result, palette, rules }: CalculatorLayoutPr
                   ref={score}
                   collapsable={false}
                   role="region"
-                  accessibilityLabel={t.calcJumpResult}
+                  accessibilityLabel={t.resultLabel}
                   tabIndex={-1}
                 >
                   {result}
@@ -1495,6 +1496,7 @@ function ChipRadios<T extends string | number | boolean | null>({
               accessibilityRole="radio"
               accessibilityState={{ checked: active, selected: active, disabled }}
               aria-checked={active}
+              tabIndex={active && !disabled ? 0 : -1}
               aria-disabled={disabled || undefined}
               disabled={disabled}
               onPress={() => onSelect(opt.value)}
