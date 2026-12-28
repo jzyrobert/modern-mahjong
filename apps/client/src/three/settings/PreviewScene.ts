@@ -153,8 +153,7 @@ export class PreviewScene implements SceneHandle {
 
     // Tiles.
     this.pool = new TilePool(skins.tileBack, { tileAssist: skins.tileAssist });
-    // Matte back so the skin colour reads true instead of washing out
-    // under the clearcoat's env reflection.
+    // Rougher back so the skin colour reads true instead of washing out.
     setTileBackFinish(this.pool.material, PREVIEW_BACK_FINISH);
     this.setBackTargets(skins.tileBack);
     this.snapTints();
