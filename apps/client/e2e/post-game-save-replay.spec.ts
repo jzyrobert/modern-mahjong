@@ -54,6 +54,23 @@ test('post-hand SAVE button: saving and stopping preserve the same local replay'
 
   const saveButton = page.getByRole('button', { name: 'Save replay' });
   await expect(saveButton).toBeVisible();
+  // A denied write must leave the draft available for retry. Restore the
+  // original storage implementation in this one browser context.
+  const restore = await page.evaluateHandle(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('mj.replay.v1.')) throw new DOMException('Denied', 'SecurityError');
+      return write.call(this, key, value);
+    };
+    return () => {
+      Storage.prototype.setItem = write;
+    };
+  });
+  await saveButton.click();
+  await expect(page.getByTestId('result-save-feedback')).toContainText('Could not save');
+  await expect(saveButton).toBeEnabled();
+  await restore.evaluate((reset) => reset());
+  await restore.dispose();
   await saveButton.click();
 
   await expect(page.getByRole('button', { name: 'Stop saving' })).toBeVisible();
@@ -78,9 +95,6 @@ test('post-hand SAVE button: saving and stopping preserve the same local replay'
 });
 
 test('post-hand SAVE button: hidden when auto-record is on', async ({ page }) => {
-  // The button's gate fires before any `draft` / `lastResult` check
-  // — auto-record alone is enough to hide it, so this test skips
-  // the full match setup the persist test needs.
   await page.addInitScript(() => {
     const existing = (() => {
       try {
@@ -97,33 +111,7 @@ test('post-hand SAVE button: hidden when auto-record is on', async ({ page }) =>
       JSON.stringify({ ...existing, autoRecordReplays: true }),
     );
   });
-  await page.setViewportSize({ width: 412, height: 906 });
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Play vs bots' }).click();
-  await page.getByRole('button', { name: 'Start match' }).click();
-  await page.getByTestId('own-hand-tile').first().click();
-  await waitForUserDrawCue(page, 30_000);
-  await page.evaluate(() => {
-    const store = (
-      globalThis as {
-        __MAHJONG_TEST_GET_STATE__?: () => {
-          state: unknown;
-          setState: (s: unknown) => void;
-        };
-      }
-    ).__MAHJONG_TEST_GET_STATE__?.();
-    if (!store?.state) return;
-    const cur = store.state as Record<string, unknown>;
-    store.setState({
-      ...cur,
-      phase: 'resolved',
-      lastResult: { kind: 'draw', reason: 'wall-empty' },
-    });
-  });
-  const result = page.getByRole('region', { name: 'Drawn game (wall empty)' });
-  await expect(result.getByText('Wall empty', { exact: true })).toBeVisible();
-  await expect(result.getByText('Drawn game', { exact: true })).toBeVisible();
-
+  await reachPostHandPopup(page);
   await expect(page.getByRole('button', { name: 'Save replay' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Stop saving' })).toBeHidden();
 });
