@@ -725,9 +725,18 @@ for (const vp of [
 
     // Both inputs should draw from the same wall. The cue returns to a
     // status label as soon as a tile is in hand, with no second draw.
-    const wall = await page.getByTestId('wall-draw-next').boundingBox();
-    expect(wall!.width).toBeGreaterThanOrEqual(44);
-    expect(wall!.height).toBeGreaterThanOrEqual(44);
+    const wall = await page.getByTestId('wall-draw-next').evaluate((el) => {
+      const style = getComputedStyle(el);
+      const box = el.getBoundingClientRect();
+      return {
+        layout: Math.min(Number.parseFloat(style.width), Number.parseFloat(style.height)),
+        projected: Math.min(box.width, box.height),
+      };
+    });
+    expect(wall.layout).toBeGreaterThanOrEqual(44);
+    // A fractional translation can report a 44px box as 43.999992px.
+    // Keep the exact CSS minimum and allow only float noise on screen.
+    expect(wall.projected).toBeGreaterThanOrEqual(44 - 0.001);
     const chip = page.getByTestId('turn-chip');
     await expect(chip).toHaveRole('button');
     await expect(chip).toHaveAccessibleName(/your turn · draw/i);
