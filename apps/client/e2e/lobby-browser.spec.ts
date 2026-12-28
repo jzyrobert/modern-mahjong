@@ -97,12 +97,24 @@ test('lobby browser: lists active rooms and supports Watch into a spectator view
     const watch = aliceRow.getByRole('button', { name: 'Watch' });
     await pageV.setViewportSize({ width: 844, height: 390 });
     const openSeats = browserDialog.getByTestId('lobby-filter-open-seats');
-    await openSeats.click();
+    // Changing the filter clears the old rows. Wait for the filtered
+    // response before interacting with the replacement buttons.
+    await Promise.all([
+      pageV.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          response.ok() &&
+          url.pathname === '/lobbies' &&
+          url.searchParams.get('hasOpenSeat') === 'true'
+        );
+      }),
+      openSeats.click(),
+    ]);
     await expect(openSeats).toHaveAttribute('aria-checked', 'true');
     const join = aliceRow.getByRole('button', { name: 'Join' });
-    await join.scrollIntoViewIfNeeded();
+    await join.click({ trial: true });
     await expect(join).toBeInViewport({ ratio: 0.99 });
-    await watch.scrollIntoViewIfNeeded();
+    await watch.click({ trial: true });
     await expect(watch).toBeInViewport({ ratio: 0.99 });
 
     await pageV.setViewportSize({ width: 390, height: 844 });

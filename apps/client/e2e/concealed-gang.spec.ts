@@ -1,4 +1,11 @@
-import type { GameState, Honor, Meld, Seat, Tile } from '@mahjong/game-logic';
+import {
+  buildWall,
+  type GameState,
+  type Honor,
+  type Meld,
+  type Seat,
+  type Tile,
+} from '@mahjong/game-logic';
 import { projectStateFor } from '@mahjong/match-session';
 import type { Page } from '@playwright/test';
 import { tileName } from '../src/i18n/tiles';
@@ -177,4 +184,72 @@ test('a replay shows the concealed gangs its recording knows', async ({ page }) 
   await page.goto('/replays/solo');
   await page.getByLabel('POV W', { exact: true }).click();
   await expect(faces(page, THEIRS)).toHaveCount(0);
+});
+
+test('a narrow table shows all four sets per opponent and keeps concealed tiles face down', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const live = await dealHand(page);
+  // Take complete faces from an ordered deck, returning the fourth copy
+  // of each triplet to the far end of the wall.
+  const wall = buildWall();
+  const peng = (from: Seat): Meld => {
+    const tiles = wall.splice(0, 4);
+    wall.push(tiles.pop()!);
+    return { kind: 'peng', tiles, from };
+  };
+  const fourSets = (from: Seat, concealed = false): Meld[] => [
+    peng(from),
+    peng(from),
+    peng(from),
+    concealed ? { kind: 'gang-concealed', tiles: wall.splice(0, 4) } : peng(from),
+  ];
+  const melds = { 0: [peng(1)], 1: fourSets(0), 2: fourSets(1, true), 3: fourSets(2) };
+  const hands = {
+    0: wall.splice(0, 11),
+    1: wall.splice(0, 1),
+    2: wall.splice(0, 1),
+    3: wall.splice(0, 1),
+  };
+  await show(page, {
+    ...live,
+    melds,
+    hands,
+    deadWall: wall.splice(0, 14),
+    wall,
+    rules: { ...live.rules, turnTimeoutMs: 30000 },
+    turnDeadlineMs: Date.now() + 25000,
+  });
+  const opponents = page.getByTestId('opponent-strip');
+  await expect(page.getByTestId('own-hand-tile')).toHaveCount(11);
+  for (const size of [
+    { width: 320, height: 568 },
+    { width: 568, height: 320 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(opponents).toHaveCount(3);
+    await expect(opponents.getByTestId('tile-back')).toHaveCount(4);
+    await expect
+      .poll(() =>
+        opponents.evaluateAll((rows) =>
+          rows.map((row) => {
+            const bounds = row.getBoundingClientRect();
+            return Array.from(row.querySelectorAll('[data-tutorial-group]')).filter((el) => {
+              const box = el.getBoundingClientRect();
+              return (
+                box.width > 0 &&
+                box.height > 0 &&
+                box.left >= bounds.left &&
+                box.right <= Math.min(innerWidth, bounds.right) + 1 &&
+                box.top >= Math.max(0, bounds.top) &&
+                box.bottom <= bounds.bottom + 1
+              );
+            }).length;
+          }),
+        ),
+      )
+      .toEqual([4, 4, 4]);
+    await expect(page.getByTestId('own-hand-tile').last()).toBeInViewport({ ratio: 1 });
+  }
 });

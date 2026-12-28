@@ -61,11 +61,17 @@ test('2D desktop keeps lobby controls pinned and draws menu icons without emoji 
 
 test('short landscape keeps every table view choice above the Settings fade', async ({ page }) => {
   await page.setViewportSize({ width: 740, height: 360 });
+  // The test renderer overrides the board. Set the preference too so the
+  // preview shows the player's chosen lightweight table.
+  await page.addInitScript(() => {
+    localStorage.setItem('mj.settings.v1', JSON.stringify({ renderer: 'classic' }));
+  });
   await page.goto('/');
   await page.getByTestId('lobby-settings-button').click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
   const cue = sheet.getByTestId('sheet-scroll-cue');
   await expect(cue).toBeVisible();
+  await expect(sheet.getByTestId('renderer-classic')).toHaveAttribute('aria-checked', 'true');
   for (const size of [
     { width: 740, height: 360 },
     { width: 568, height: 320 },
