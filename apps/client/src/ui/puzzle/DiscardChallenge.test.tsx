@@ -176,8 +176,8 @@ describe('DiscardChallenge top-candidate ukeire consistency', () => {
     expect(compareCard).not.toBeNull();
     const code = tileCode(nonMinCandidate!.tile, 'en');
     // Both DiscardComparisonCard and Top candidates report the exact same positive live ukeire.
-    expect(compareCard?.textContent).toContain(`Live: ${nonMinCandidate!.ukeire}`);
-    expect(host.textContent).toContain(`${code} · ${nonMinCandidate!.ukeire} live`);
-    expect(host.textContent).not.toContain(`${code} · 0 live`);
+    expect(compareCard?.textContent).toContain(`Unseen: ${nonMinCandidate!.ukeire}`);
+    expect(host.textContent).toContain(`${code} · ${nonMinCandidate!.ukeire} unseen`);
+    expect(host.textContent).not.toContain(`${code} · 0 unseen`);
   });
 });

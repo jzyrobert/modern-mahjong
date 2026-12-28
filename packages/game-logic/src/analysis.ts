@@ -971,21 +971,21 @@ export function compareClaimDecision(
           `Avoids opening into an unscorable tenpai trap below the ${state.rules.faanMin}-faan minimum.`,
         );
       } else {
-        reasons.push('Avoids locking into a dead tenpai with 0 live winning tiles remaining.');
+        reasons.push('Avoids a wait with no unseen winning tiles.');
       }
     }
 
     if (optimal.shanten === 0 && optimal.tenpaiGrade && optimal.tenpaiGrade.grade !== 'dead') {
       if (chosen.shanten > 0) {
         reasons.push(
-          `Enters ${optimal.tenpaiGrade.grade} tenpai (${optimal.tenpaiGrade.scorableLiveCopies} live outs) instead of staying ${chosen.shanten}-shanten.`,
+          `Enters ${optimal.tenpaiGrade.grade} tenpai (${optimal.tenpaiGrade.scorableLiveCopies} unseen winning tiles) instead of staying ${chosen.shanten}-shanten.`,
         );
       } else if (
         chosen.tenpaiGrade &&
         TENPAI_GRADE_RANK[optimal.tenpaiGrade.grade] > TENPAI_GRADE_RANK[chosen.tenpaiGrade.grade]
       ) {
         reasons.push(
-          `Reaches stronger ${optimal.tenpaiGrade.grade} tenpai (${optimal.tenpaiGrade.scorableLiveCopies} live outs) over ${chosen.tenpaiGrade.grade} tenpai.`,
+          `Reaches stronger ${optimal.tenpaiGrade.grade} tenpai (${optimal.tenpaiGrade.scorableLiveCopies} unseen winning tiles) over ${chosen.tenpaiGrade.grade} tenpai.`,
         );
       }
     } else if (optimal.shanten >= 0 && optimal.shanten < chosen.shanten) {
@@ -1008,7 +1008,7 @@ export function compareClaimDecision(
 
     if (optimal.ukeire > chosen.ukeire && optimal.shanten <= chosen.shanten) {
       reasons.push(
-        `Keeps more live accepting tiles (${optimal.ukeire} vs ${chosen.ukeire} live copies).`,
+        `Leaves more ways to improve (${optimal.ukeire} vs ${chosen.ukeire} unseen copies).`,
       );
     }
 
@@ -1565,7 +1565,7 @@ export function buildTrajectorySummaryFromDecisions(
         seq: d.seq,
         kind: 'tenpai-reached',
         grade: discard.grade,
-        summary: `Reached tenpai discarding ${tileLabel(discard.actualDiscard)} (${live} live waits)`,
+        summary: `Reached tenpai discarding ${tileLabel(discard.actualDiscard)} (${live} unseen)`,
       };
     }
   }

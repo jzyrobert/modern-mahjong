@@ -76,11 +76,11 @@ const CLAIM_REASON_COPY: Record<'zh-HK' | 'zh-Hans', ClaimReasonCopy> = {
       faanMin !== null
         ? `避免副露後叫糊卻未達 ${faanMin} 番起糊要求。`
         : '避免副露後叫糊卻未達起糊番數。',
-    deadNoLive: '避免陷入絕張叫糊（剩餘 0 隻有效牌）。',
+    deadNoLive: '避免陷入絕張叫糊（0 隻未見）。',
     entersTenpai: (grade, live, chosenShanten) =>
-      `直接進入${grade}（${live} 隻有效牌），勝過留在 ${chosenShanten} 向聽。`,
+      `直接進入${grade}（${live} 隻未見），勝過留在 ${chosenShanten} 向聽。`,
     strongerTenpai: (optGrade, live, chosenGrade) =>
-      `形成更佳的${optGrade}（${live} 隻有效牌），勝過${chosenGrade}。`,
+      `形成更佳的${optGrade}（${live} 隻未見），勝過${chosenGrade}。`,
     fasterShanten: (optShanten, chosenShanten) =>
       `向聽數推進至 ${optShanten} 向聽（對比 ${chosenShanten} 向聽）。`,
     preservesConcealed: '保留門前清優勢與防守彈性，避免過早副露。',
@@ -89,7 +89,7 @@ const CLAIM_REASON_COPY: Record<'zh-HK' | 'zh-Hans', ClaimReasonCopy> = {
         ? `保留達成 ${faanMin} 番起糊的路線，避免副露後番數不足。`
         : '保留符合起糊番數的路線，避免副露後番數不足。',
     moreUkeire: (optUkeire, chosenUkeire) =>
-      `保留更多有效進牌（${optUkeire} 隻對比 ${chosenUkeire} 隻）。`,
+      `保留更多未見進牌（${optUkeire} 隻對比 ${chosenUkeire} 隻）。`,
     preferOverall: (optLabel, chosenLabel) =>
       `整體牌效而言，「${optLabel}」優於「${chosenLabel}」。`,
   },
@@ -100,11 +100,11 @@ const CLAIM_REASON_COPY: Record<'zh-HK' | 'zh-Hans', ClaimReasonCopy> = {
       faanMin !== null
         ? `避免副露后听牌却未达 ${faanMin} 番起和要求。`
         : '避免副露后听牌却未达起和番数。',
-    deadNoLive: '避免陷入死听（剩余 0 张有效牌）。',
+    deadNoLive: '避免陷入死听（0 张未见）。',
     entersTenpai: (grade, live, chosenShanten) =>
-      `直接进入${grade}（${live} 张有效牌），胜过停在 ${chosenShanten} 向听。`,
+      `直接进入${grade}（${live} 张未见），胜过停在 ${chosenShanten} 向听。`,
     strongerTenpai: (optGrade, live, chosenGrade) =>
-      `形成更好的${optGrade}（${live} 张有效牌），胜过${chosenGrade}。`,
+      `形成更好的${optGrade}（${live} 张未见），胜过${chosenGrade}。`,
     fasterShanten: (optShanten, chosenShanten) =>
       `向听数推进至 ${optShanten} 向听（对比 ${chosenShanten} 向听）。`,
     preservesConcealed: '保留门前清优势与防守弹性，避免过早副露。',
@@ -113,7 +113,7 @@ const CLAIM_REASON_COPY: Record<'zh-HK' | 'zh-Hans', ClaimReasonCopy> = {
         ? `保留达成 ${faanMin} 番起和的路线，避免副露后番数不足。`
         : '保留符合起和番数的路线，避免副露后番数不足。',
     moreUkeire: (optUkeire, chosenUkeire) =>
-      `保留更多有效进张（${optUkeire} 张对比 ${chosenUkeire} 张）。`,
+      `保留更多未见进张（${optUkeire} 张对比 ${chosenUkeire} 张）。`,
     preferOverall: (optLabel, chosenLabel) => `整体牌效而言，“${optLabel}”优于“${chosenLabel}”。`,
   },
 };

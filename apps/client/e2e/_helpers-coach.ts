@@ -189,8 +189,12 @@ export async function expectCoachExplanation(page: Page, settle = async () => {}
   await settle();
   await explain.click();
   await expect(dialog.getByTestId('coach-unseen')).toHaveText('4 unseen copies');
-  await expect(dialog.getByTestId('coach-scoring-waits')).toContainText('2 left · Below min faan');
-  await expect(dialog.getByTestId('coach-scoring-waits')).toContainText('2 left · Self-draw only');
+  await expect(dialog.getByTestId('coach-scoring-waits')).toContainText(
+    '2 unseen · Below min faan',
+  );
+  await expect(dialog.getByTestId('coach-scoring-waits')).toContainText(
+    '2 unseen · Self-draw only',
+  );
   await page.keyboard.press('Escape');
   await expect(explain).toBeFocused();
 }

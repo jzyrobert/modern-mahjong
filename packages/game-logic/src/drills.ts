@@ -250,7 +250,7 @@ function buildFlushBuildingDrill(seedKey: string, rand: () => number): DiscardDr
       prompt: 'Under 3-faan minimum, choose the discard that locks in your half-flush tenpai.',
       hand,
       optimalTiles: [floater],
-      explanation: `Discard off-suit ${tileLabel(floater)} to reach 混一色 (half-flush) tenpai with ${live} live winning tiles.`,
+      explanation: `Discard off-suit ${tileLabel(floater)} to reach 混一色 (half-flush) tenpai with ${live} unseen winning tiles.`,
       difficulty: live >= 7 ? 'club' : 'parlor',
       tacticalTag: 'half-flush-cut',
     };
@@ -501,7 +501,7 @@ function buildSevenPairsDrill(seedKey: string, rand: () => number): DiscardDrill
       prompt: 'Hold your six pairs intact — choose the discard that reaches 七對子 tenpai.',
       hand: sorted,
       optimalTiles,
-      explanation: `Discard singleton ${optNames} to keep all 6 pairs and reach 七對子 tenpai (${best.ukeire} live copies).`,
+      explanation: `Discard singleton ${optNames} to keep all 6 pairs and reach 七對子 tenpai (${best.ukeire} unseen).`,
       difficulty: optimalTiles.length === 1 ? 'parlor' : 'club',
       tacticalTag: 'seven-pairs-tenpai',
     };

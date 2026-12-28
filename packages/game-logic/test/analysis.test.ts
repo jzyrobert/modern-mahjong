@@ -1117,7 +1117,7 @@ describe('compareClaimDecision', () => {
     );
     expect(cmpDead.chosen.tenpaiGrade?.grade).toBe('dead');
     expect(cmpDead.chosen.tenpaiGrade?.totalLiveCopies).toBe(0);
-    expect(cmpDead.reasons.some((r) => /0 live winning tiles/i.test(r))).toBe(true);
+    expect(cmpDead.reasons.some((r) => /no unseen winning tiles/i.test(r))).toBe(true);
   });
 
   it('is strictly fog-of-war invariant and looks no further ahead than one draw', () => {

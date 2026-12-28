@@ -106,7 +106,6 @@ export function CoachExplanation({ open, onClose, state, hint }: ExplanationProp
       open={open}
       onClose={onClose}
       title={copy.title}
-      variant="glass"
       maxWidth={480}
       placement={sheetPlacementFor(width, height)}
     >

@@ -86,18 +86,20 @@ const COPY: Record<Locale, CoachingCopy> = {
       improve: (discard, shanten) => `打${discard}，保持 ${shanten} 向聽。`,
     },
     plans: {
-      'full-flush': (faan, suit) => `想做大牌：${suit}清一色，最多約 ${faan} 番。先打其他花色。`,
+      'full-flush': (faan, suit) =>
+        `想做大牌，可試${suit}清一色，最多約 ${faan} 番。先打其他花色。`,
       'half-flush': (faan, suit) =>
-        `想做大牌：${suit}混一色，最多約 ${faan} 番。先打其他花色，留住番子。`,
-      'seven-pairs': (faan) => `開局方向：七對子，最多約 ${faan} 番。留住所有對子，不要吃碰。`,
+        `想做大牌，可試${suit}混一色，最多約 ${faan} 番。先打其他花色，留住字牌。`,
+      'seven-pairs': (faan) =>
+        `開局可考慮七對子，最多約 ${faan} 番。留住所有對子，不要上牌或碰牌。`,
       'yakuhai-speed': (faan, honors) =>
-        `開局方向：靠${honors}快攻，最多約 ${faan} 番。不要拆開，未夠三隻就碰。`,
+        `開局靠${honors}快攻，最多約 ${faan} 番。不要拆開，未夠三隻就碰。`,
       'yakuhai-plus': (faan, honors, faanMin) =>
-        `開局方向：以${honors}做底，最多約 ${faan} 番。單靠番子難夠 ${faanMin} 番，要加埋一色或對對糊。`,
-      'pinfu-flow': (faan) => `開局方向：平糊，最多約 ${faan} 番。先打孤張番子和么九牌。`,
+        `開局以${honors}做底，最多約 ${faan} 番。單靠字牌難夠 ${faanMin} 番，要加埋一色或對對糊。`,
+      'pinfu-flow': (faan) => `開局可考慮平糊，最多約 ${faan} 番。先打孤張字牌和么九牌。`,
       'pinfu-concealed': (faan, _, faanMin) =>
-        `開局方向：平糊，最多約 ${faan} 番。不要吃碰，多數要自摸才夠 ${faanMin} 番。`,
-      'all-triplets': (faan) => `開局方向：對對糊，最多約 ${faan} 番。留住對子，有得碰就碰。`,
+        `開局可考慮平糊，最多約 ${faan} 番。不要上牌或碰牌，多數要自摸才夠 ${faanMin} 番。`,
+      'all-triplets': (faan) => `開局可考慮對對糊，最多約 ${faan} 番。留住對子，有得碰就碰。`,
     },
   },
   'zh-Hans': {
@@ -114,18 +116,20 @@ const COPY: Record<Locale, CoachingCopy> = {
       improve: (discard, shanten) => `打${discard}，保持 ${shanten} 向听。`,
     },
     plans: {
-      'full-flush': (faan, suit) => `想做大牌：${suit}清一色，最多约 ${faan} 番。先打其他花色。`,
+      'full-flush': (faan, suit) =>
+        `想做大牌，可试${suit}清一色，最多约 ${faan} 番。先打其他花色。`,
       'half-flush': (faan, suit) =>
-        `想做大牌：${suit}混一色，最多约 ${faan} 番。先打其他花色，留住字牌。`,
-      'seven-pairs': (faan) => `开局方向：七对子，最多约 ${faan} 番。留住所有对子，不要吃碰。`,
+        `想做${suit}混一色，最多约 ${faan} 番。先打其他花色，留住字牌。`,
+      'seven-pairs': (faan) =>
+        `开局可考虑七对子，最多约 ${faan} 番。留住所有对子，不要吃牌或碰牌。`,
       'yakuhai-speed': (faan, honors) =>
-        `开局方向：靠${honors}快攻，最多约 ${faan} 番。不要拆开，不够三张就碰。`,
+        `开局靠${honors}快攻，最多约 ${faan} 番。不要拆开，不够三张就碰。`,
       'yakuhai-plus': (faan, honors, faanMin) =>
-        `开局方向：以${honors}打底，最多约 ${faan} 番。单靠字牌难够 ${faanMin} 番，要加上一色或对对和。`,
-      'pinfu-flow': (faan) => `开局方向：平和，最多约 ${faan} 番。先打孤张字牌和幺九牌。`,
+        `开局以${honors}打底，最多约 ${faan} 番。单靠字牌难够 ${faanMin} 番，要加上一色或对对和。`,
+      'pinfu-flow': (faan) => `开局可考虑平和，最多约 ${faan} 番。先打孤张字牌和幺九牌。`,
       'pinfu-concealed': (faan, _, faanMin) =>
-        `开局方向：平和，最多约 ${faan} 番。不要吃碰，多半要自摸才够 ${faanMin} 番。`,
-      'all-triplets': (faan) => `开局方向：对对和，最多约 ${faan} 番。留住对子，能碰就碰。`,
+        `开局可考虑平和，最多约 ${faan} 番。不要吃牌或碰牌，多半要自摸才够 ${faanMin} 番。`,
+      'all-triplets': (faan) => `开局可考虑对对和，最多约 ${faan} 番。留住对子，能碰就碰。`,
     },
   },
 };

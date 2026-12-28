@@ -717,7 +717,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
         recommendedTiles,
         shanten: 0,
         ukeire: best.ukeire,
-        summary: `Discard ${discardNames} for tenpai waiting on ${waitNames} (${best.ukeire} live copies)${faanNote}.`,
+        summary: `Discard ${discardNames} for tenpai waiting on ${waitNames} (${best.ukeire} unseen)${faanNote}.`,
         waits,
         ...(waitShape ? { waitShape } : {}),
         ...(tenpaiGrade ? { tenpaiGrade } : {}),
@@ -732,7 +732,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
       recommendedTiles,
       shanten: best.shanten,
       ukeire: best.ukeire,
-      summary: `Discard ${discardNames} to stay ${best.shanten}-shanten with ${best.ukeire} live improving tiles${yakuhaiNote}.`,
+      summary: `Discard ${discardNames} to stay ${best.shanten}-shanten with ${best.ukeire} unseen improving tiles${yakuhaiNote}.`,
       waits: [],
       ...yakuProp,
     };
@@ -756,7 +756,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
       recommendedTiles: [],
       shanten: 0,
       ukeire: live,
-      summary: `Ready (tenpai) waiting on ${waitNames} (${live} live copies).`,
+      summary: `Ready (tenpai) waiting on ${waitNames} (${live} unseen).`,
       waits,
       ...(waitShape ? { waitShape } : {}),
       ...(tenpaiGrade ? { tenpaiGrade } : {}),
@@ -774,7 +774,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
     ukeire: liveUkeire,
     summary:
       currentShanten >= 0
-        ? `${currentShanten}-shanten with ${liveUkeire} live improving tiles — waiting for your turn.`
+        ? `${currentShanten}-shanten with ${liveUkeire} unseen improving tiles — waiting for your turn.`
         : 'Hand complete.',
     waits: [],
     ...yakuProp,

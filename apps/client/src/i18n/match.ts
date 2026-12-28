@@ -71,7 +71,7 @@ const EN = {
     passive: 'Often throws the tile it just drew, claims about half the time, never misses a win.',
     simple: 'Drops the most isolated tile.',
     heuristic: 'Minimises shanten + claims to improve.',
-    strong: 'Pursues scoring patterns, counts live waits, defends and declares kongs.',
+    strong: 'Pursues scoring patterns, counts unseen waits, defends and declares kongs.',
   } as Record<SessionBotKind, string>,
   invite: 'Invite',
   inviteSameWifi: 'Invite · same Wi-Fi',
@@ -367,7 +367,7 @@ const EN = {
     `Every match saves to your replay library (keeps the last ${matches}).`,
 
   // Ready-hand preview
-  copiesLeft: (copies: number) => (copies === 0 ? '0 left (dead)' : `${copies} left`),
+  copiesLeft: (copies: number) => (copies === 0 ? '0 unseen (dead)' : `${copies} unseen`),
   offDiscardOrDraw: (discard: number, draw: number) =>
     `Discard win ${discard} faan · Self-draw ${draw} faan`,
 
@@ -447,7 +447,7 @@ const ZH_HK: MatchMessages = {
     passive: '經常摸到甚麼就打甚麼；可以碰或槓時約有一半機會出手，能食糊就一定食。',
     simple: '先打最孤立的牌。',
     heuristic: '盡快叫糊，有幫助才吃、碰或槓。',
-    strong: '計算番數和餘牌，懂得防守和開槓。',
+    strong: '計算番數和未見牌，懂得防守和開槓。',
   },
   invite: '邀請',
   inviteSameWifi: '邀請 · 同一 Wi-Fi',
@@ -706,7 +706,7 @@ const ZH_HK: MatchMessages = {
   },
   autoRecordKeeps: (matches) => `每場對局都會存入回放庫（保留最近 ${matches} 場）。`,
 
-  copiesLeft: (copies) => (copies === 0 ? '餘 0 隻（已絕張）' : `餘 ${copies} 隻`),
+  copiesLeft: (copies) => (copies === 0 ? '0 隻未見（已絕張）' : `${copies} 隻未見`),
   offDiscardOrDraw: (discard, draw) => `出沖 ${discard} 番 / 自摸 ${draw} 番`,
 
   tileSetNotes:
@@ -781,7 +781,7 @@ const ZH_HANS: MatchMessages = {
     passive: '经常摸到什么就打什么；可以碰或杠时大约一半时候会出手，能和牌就一定和。',
     simple: '先打最孤立的牌。',
     heuristic: '尽快听牌，有帮助才吃、碰或杠。',
-    strong: '计算番数和余牌，懂得防守和开杠。',
+    strong: '计算番数和未见牌，懂得防守和开杠。',
   },
   invite: '邀请',
   inviteSameWifi: '邀请 · 同一 Wi-Fi',
@@ -1040,7 +1040,7 @@ const ZH_HANS: MatchMessages = {
   },
   autoRecordKeeps: (matches) => `每场对局都会存入回放库（保留最近 ${matches} 场）。`,
 
-  copiesLeft: (copies) => (copies === 0 ? '剩 0 张（已绝张）' : `剩 ${copies} 张`),
+  copiesLeft: (copies) => (copies === 0 ? '0 张未见（已绝张）' : `${copies} 张未见`),
   offDiscardOrDraw: (discard, draw) => `点炮 ${discard} 番 / 自摸 ${draw} 番`,
 
   tileSetNotes:

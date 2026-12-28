@@ -75,10 +75,10 @@ describe('tenpaiPreviewHelpers', () => {
   it('formats per-wait status strings clearly', () => {
     const m = MATCH_MESSAGES.en;
     expect(formatWaitStatus(qualifying, 3, m)).toBe(
-      '3 left · Discard win 3 faan · Self-draw 4 faan',
+      '3 unseen · Discard win 3 faan · Self-draw 4 faan',
     );
     expect(formatWaitStatus(blockedAndDead, 3, m)).toBe(
-      '0 left (dead) · Discard win 1 faan · Self-draw 2 faan · Below 3 faan minimum',
+      '0 unseen (dead) · Discard win 1 faan · Self-draw 2 faan · Below 3 faan minimum',
     );
   });
 
@@ -105,9 +105,9 @@ describe('tenpaiPreviewHelpers', () => {
       waitShape: null,
       reasons: ['wide-wait'],
     };
-    expect(formatTenpaiGradeBadge(strong, en)).toBe('Strong · 8 live');
+    expect(formatTenpaiGradeBadge(strong, en)).toBe('Strong · 8 unseen');
     expect(formatTenpaiGradeBadge(strong, en, en.tenpaiSelfDrawOnly)).toBe(
-      'Strong · 8 live · Self-draw only',
+      'Strong · 8 unseen · Self-draw only',
     );
 
     const partial: TenpaiQualityGrade = {
@@ -119,8 +119,8 @@ describe('tenpaiPreviewHelpers', () => {
       waitShape: null,
       reasons: ['partial-scorable'],
     };
-    expect(formatTenpaiGradeBadge(partial, en)).toBe('Playable · 3/7 live');
-    expect(formatTenpaiGradeBadge(partial, en, en.tenpaiRestricted)).toBe('Playable · 3/7 live');
+    expect(formatTenpaiGradeBadge(partial, en)).toBe('Playable · 3/7 unseen');
+    expect(formatTenpaiGradeBadge(partial, en, en.tenpaiRestricted)).toBe('Playable · 3/7 unseen');
   });
 
   it('resolves advisory callouts for dead waits and minimum-faan failures', () => {
