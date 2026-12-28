@@ -20,6 +20,10 @@ At 740 × 360 the LAN form hid Cancel and Join match. Rotating through the LAN c
 
 We played four seats against a local server in separate browser contexts. The host used a long name and a desktop 2D table. The other players used Traditional Chinese at 740 × 360 in 3D, Simplified Chinese at 320 × 568 in 2D and English at 390 × 844 in 2D. We rotated one player mid-hand and reloaded another. The reloaded player kept their seat and all four clients agreed on the public game state after four discards.
 
+### Change a setting
+
+On a 320 × 568 screen we tapped the labels of all seven settings switches. None responded. Each row now has one control that responds to the label, the explanation and the switch itself. We checked all seven rows with touch and the Space key at 320 × 568, 740 × 360 and 1280 × 720 in all three languages. All rows were at least 260 pixels wide and 59 pixels tall.
+
 ### Watch a game
 
 At 568 × 320 the fullscreen prompt covered Stop watching, and the 2D player list pushed the discards below the fold. The fullscreen offer now sits beside the controls. Players and discards share the screen. Tap the dealer and wall count to see names, seat winds and scores at the turn you are watching, including when you rewind.
