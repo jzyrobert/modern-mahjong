@@ -64,7 +64,6 @@ import { focusFor } from './focus';
 import {
   CARD_MAX_WIDTH,
   type CaptionPlacement,
-  CENTRE_CHROME_GAP,
   centredRoom,
   clearGrazers,
   encloseStraddlers,
@@ -428,7 +427,10 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   // The whole target when only a band of it is spotlit: the card stays
   // off it (side dock) or paints solid over its dimmed remainder.
   const keepClear = focused ? toHalo(registeredRect) : null;
-  const registryChrome = otherTargetRects(registry, targetId, window);
+  // The result veil makes the board inert. In particular its 3D discard
+  // rectangle must never trim the spotlight across View breakdown.
+  const registryChrome =
+    targetId === 'result-panel' ? [] : otherTargetRects(registry, targetId, window);
   const avoid = registryChrome.length > 0 ? [...domChrome, ...registryChrome] : domChrome;
   // The river interior the 3D table publishes (plate + four rivers, in
   // client px): a no-target card keeps off it when it can — beside the
@@ -598,11 +600,15 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   // …and drops to the tight frame when the card can only dock beside
   // the ring and that band is shorter still (see `sideRoom` above —
   // geometry only, so the choice cannot feed back through the card).
-  const frame: CardFrame = shortViewport
-    ? sideRoom < TIGHT_ROOM
-      ? 'tight'
-      : 'dense'
-    : (chosenBefore ?? lessonFrame ?? 'regular');
+  // On a small portrait handset the parked 3D hand leaves a short
+  // caption slot below the dice. Keep the dealer line in view too.
+  const smallRoll = targetId === 'dice-ceremony' && window.height < 600;
+  const frame: CardFrame =
+    shortViewport || smallRoll
+      ? sideRoom < TIGHT_ROOM
+        ? 'tight'
+        : 'dense'
+      : (chosenBefore ?? lessonFrame ?? 'regular');
   const measureKey = `${frameKey}|${frame}`;
   const [measured, setMeasured] = useState<{
     key: string;

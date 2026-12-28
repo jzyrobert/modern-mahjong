@@ -13,8 +13,7 @@ test.describe('Tile reference sheet', () => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Play vs bots' }).click();
     await page.getByRole('button', { name: 'Start match' }).click();
-    // Sleep through the dice ceremony auto-dismiss.
-    await page.waitForTimeout(4500);
+    await page.getByTestId('dice-ceremony-glass').click();
 
     await page.getByLabel('Open menu').click();
     await expect(page.getByText('Menu', { exact: true })).toBeVisible();
@@ -28,9 +27,10 @@ test.describe('Tile reference sheet', () => {
     const heading = page.getByText('Tile reference', { exact: true }).first();
     await expect(heading).toBeVisible();
 
-    // The reference content ("Characters · 萬子 (Man)") is reachable
-    // through the sheet's inner ScrollView.
-    await expect(page.getByText('Characters · 萬子 (Man)').first()).toBeVisible();
+    const sheet = page.getByRole('dialog', { name: 'Tile reference' });
+    await expect(sheet.getByText('萬子', { exact: true })).toBeVisible();
+    await expect(sheet.getByText('Characters (Man)', { exact: true })).toBeVisible();
+    await expect(sheet.getByRole('img', { name: '1 man', exact: true })).toBeVisible();
 
     // Click the × in the title row to dismiss.
     await page.getByLabel('Close').click();

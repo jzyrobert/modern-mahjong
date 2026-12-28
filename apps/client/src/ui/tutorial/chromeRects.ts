@@ -117,6 +117,9 @@ export function collectChromeRects({
     if (group && group !== el) continue;
     if (handParked && el.dataset.testid === 'own-hand-tile') continue;
     const inTarget = targetSel !== null && el.closest(targetSel) !== null;
+    // With the scoring veil up, only the controls inside the result
+    // panel need space. Everything on the table behind it is inactive.
+    if (activeTargetId === 'result-panel' && !inTarget) continue;
     if (inTarget && !focusBand) continue;
     // An element that *contains* the spotlit target is the slot it sits
     // in (the portrait action tray, the footer's claim-float row), not a

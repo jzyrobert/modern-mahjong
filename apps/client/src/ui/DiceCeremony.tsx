@@ -109,15 +109,28 @@ export function DiceCeremony() {
   // one row — ≤ 150 px tall, clear of both chrome and hand rows.
   const { width: vw, height: vh } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const wide = vw >= 700;
+  const activeStep = useActiveTutorialStep();
+  const tutorialTargetsDice = activeStep?.step.targetId === 'dice-ceremony';
+  const landscapePhone = vw > vh && vh < 600;
+  const wide = vw >= 700 || (landscapePhone && vw >= 528);
   // Phone portrait over the 3D table: centre the card in the band between
   // the seat strip and the held hand so it clears both.
   const handTop = is3D && portraitHeldHandTop ? portraitHeldHandTop(vw, vh) : null;
   const stripBottom = is3D && portraitStripBottom ? portraitStripBottom(vw, vh) : null;
   const bandShort =
     is3D && portraitDiceBandShort ? portraitDiceBandShort(vw, vh, insets.top) === true : false;
-  const short = vh < 600 || bandShort;
-  const dieSize = short ? 40 : 48;
+  const compactLesson = tutorialTargetsDice && !is3D && vw <= vh && vw < 700;
+  const short = vh < 600 || vw < 344 || bandShort || (compactLesson && vh < 760);
+  // Two columns at 320 px, four on a short landscape phone. Budget
+  // for the gutter, card padding, border and gaps before sizing a pair.
+  const seatGap = short ? (vw < 700 ? 8 : 12) : 22;
+  const columns = wide ? 4 : 2;
+  const seatWidth = short
+    ? Math.min(132, Math.floor((vw - 40 - 26 - seatGap * (columns - 1)) / columns))
+    : wide
+      ? 126
+      : 118;
+  const dieSize = short ? Math.max(28, Math.min(40, Math.floor((seatWidth - 40) / 2))) : 48;
   // Short + wide enough (a 412 px phone, any landscape): the dealer line
   // and the dismiss hint share one row; a 360 px phone stacks them.
   const footerInline = short && vw >= 400;
@@ -207,18 +220,22 @@ export function DiceCeremony() {
   // under them on the usual short timeout. Once the step advances
   // past the dice (`dice-ceremony` is no longer the active target)
   // we retire the modal so it doesn't stack with the next caption.
-  const activeStep = useActiveTutorialStep();
-  const tutorialTargetsDice = activeStep?.step.targetId === 'dice-ceremony';
   // Short portrait phone + the lesson's dice step: the 3D shell parks the
   // held hand below the viewport and the lesson card docks under the dice
   // card on free scrim instead of on the tiles (round-6). The pair is
   // centred in the band under the strip — the slack splits above the dice
   // and below the caption, with the felt showing through both gaps — from
   // the card's measured height once it has laid out (round-7).
-  const pinTop = bandShort && tutorialTargetsDice;
+  const pinTop =
+    tutorialTargetsDice && (bandShort || compactLesson || (landscapePhone && vh < 390));
   const [cardH, setCardH] = useState<number | null>(null);
-  const lessonTop =
-    pinTop && portraitDiceLessonTop ? portraitDiceLessonTop(vw, vh, insets.top, cardH) : null;
+  const lessonTop = !pinTop
+    ? null
+    : bandShort && portraitDiceLessonTop
+      ? portraitDiceLessonTop(vw, vh, insets.top, cardH)
+      : landscapePhone
+        ? Math.max(12, Math.min(64, vh - 118 - (cardH ?? 144)))
+        : Math.max(60, (vh - 292 - (cardH ?? (short ? 220 : 386))) / 2);
   useEffect(() => {
     if (!open || seed === undefined || tutorialTargetsDice) return;
     // Test seam: the screenshot verifier pins the modal open so the
@@ -388,7 +405,7 @@ export function DiceCeremony() {
         <View
           style={{
             flexDirection: 'row',
-            gap: short ? 12 : 22,
+            gap: seatGap,
             justifyContent: 'center',
             flexWrap: wide ? 'nowrap' : 'wrap',
           }}
@@ -407,7 +424,7 @@ export function DiceCeremony() {
                   // Fixed columns keep the dice rows aligned when one
                   // name wraps to two lines (compact: one line + the
                   // inline total needs the extra width).
-                  width: short ? 132 : wide ? 126 : 118,
+                  width: seatWidth,
                 }}
               >
                 <View
@@ -487,25 +504,35 @@ export function DiceCeremony() {
             rowGap: short ? 4 : 6,
           }}
         >
-          <Text style={{ fontSize: 13, color: MENU.text, fontFamily: DICE_ART.font }}>
+          <Text
+            numberOfLines={1}
+            style={{ flexShrink: 1, fontSize: 13, color: MENU.text, fontFamily: DICE_ART.font }}
+          >
             {m.dealer}{' '}
             <Text style={{ color: MENU.gold, fontWeight: '800' }}>{labelFor(dealer)}</Text>
           </Text>
-          {footerInline ? (
-            <Text style={{ fontSize: 11, lineHeight: 16, color: MENU.text2 }} accessible={false}>
-              ·
-            </Text>
+          {!tutorialTargetsDice ? (
+            <>
+              {footerInline ? (
+                <Text
+                  style={{ fontSize: 11, lineHeight: 16, color: MENU.text2 }}
+                  accessible={false}
+                >
+                  ·
+                </Text>
+              ) : null}
+              <Text
+                style={{
+                  fontSize: 11,
+                  lineHeight: short ? 16 : undefined,
+                  color: MENU.text2,
+                  fontFamily: DICE_ART.font,
+                }}
+              >
+                {m.tapToDismiss}
+              </Text>
+            </>
           ) : null}
-          <Text
-            style={{
-              fontSize: 11,
-              lineHeight: short ? 16 : undefined,
-              color: MENU.text2,
-              fontFamily: DICE_ART.font,
-            }}
-          >
-            {m.tapToDismiss}
-          </Text>
         </View>
       </Animated.View>
     </Pressable>

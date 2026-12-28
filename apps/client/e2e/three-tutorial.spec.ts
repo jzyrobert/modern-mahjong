@@ -541,9 +541,7 @@ test.describe('classic coach-marks: landscape side dock', () => {
     });
   });
 
-  test('dice step: the ring is trimmed above the hand row instead of bisecting it', async ({
-    page,
-  }) => {
+  test('dice step: the ring encloses all four rolls and clears the hand', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
     await page.evaluate(() => {
@@ -571,11 +569,11 @@ test.describe('classic coach-marks: landscape side dock', () => {
       )
       .toBe('clear');
     const layout = await page.evaluate(() => globalThis.__MAHJONG_TEST_TUTORIAL_LAYOUT__);
-    expect(layout?.open?.bottom).toBe(true);
-    // The dice card still shows its rolls above the cut.
+    // The compact dice card fits entirely above the hand.
+    expect(layout?.open?.bottom).toBe(false);
     const dice = (await page.getByTestId('dice-ceremony-glass').boundingBox()) as Box;
     const halo = (await page.getByTestId('tutorial-halo').boundingBox()) as Box;
-    expect(halo.y + halo.height).toBeGreaterThan(dice.y + dice.height * 0.5);
+    expect(contains(halo, dice)).toBe(true);
   });
 
   test('halo clamps to the safe area, CTA keeps 44 px, fullscreen prompt hides', async ({
