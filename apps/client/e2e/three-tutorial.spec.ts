@@ -37,6 +37,7 @@ declare global {
   // Published by `TutorialOverlay` (see `publishLayout`).
   var __MAHJONG_TEST_TUTORIAL_LAYOUT__:
     | {
+        viewport: { width: number; height: number };
         placement: {
           kind: string;
           notch: number | null;
