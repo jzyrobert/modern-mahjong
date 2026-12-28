@@ -1341,11 +1341,20 @@ for (const [label, viewport] of [
       await assertBody(page);
     });
 
-    test('Winning off a discard: the longest intro shows ≥ 4 lines', async ({ page }) => {
+    test('the discard win intro shows the whole minimum faan explanation', async ({ page }) => {
       await start(page, 'ron', 'Winning off a discard');
       await assertBody(page);
-      const l = await bodyLines(page);
-      expect(l!.visible).toBeGreaterThanOrEqual(4);
+      await expect(page.getByTestId('tutorial-body')).toContainText('minimum faan');
+      const lines = await bodyLines(page);
+      expect(lines?.overflow).toBe(false);
+      expect(lines?.visible).toBe(lines?.total);
+    });
+
+    test('the longer wait shapes intro shows at least four lines', async ({ page }) => {
+      await start(page, 'wait-shapes', 'Reading your waits');
+      await assertBody(page);
+      const lines = await bodyLines(page);
+      expect(lines?.visible).toBeGreaterThanOrEqual(4);
     });
   });
 }
