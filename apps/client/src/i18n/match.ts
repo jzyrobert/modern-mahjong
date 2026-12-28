@@ -376,7 +376,6 @@ const EN = {
     '1 Dot is a large medallion, 1 Bamboo is a bird, and White Dragon is an empty frame or blank. Some sets use simplified characters like 万, 东, and 发. Extra numbered Flowers and Seasons are set aside here—ask your table for house rules.',
   fullscreen: 'FULLSCREEN',
   enterFullscreen: 'Enter fullscreen',
-  dismiss: 'Dismiss',
   dismissFullscreen: 'Dismiss fullscreen prompt',
 
   // Crash screen
@@ -713,7 +712,6 @@ const ZH_HK: MatchMessages = {
     '一筒是一個大圓餅，一索是一隻雀鳥，白板是空框或全白。有些牌會用簡體字，例如万、东、发。這裏不使用花牌（梅蘭菊竹、春夏秋冬），是否使用請按牌桌的規則。',
   fullscreen: '全螢幕',
   enterFullscreen: '進入全螢幕',
-  dismiss: '不用了',
   dismissFullscreen: '關閉全螢幕提示',
 
   crash: {
@@ -1047,7 +1045,6 @@ const ZH_HANS: MatchMessages = {
     '一筒是一个大圆饼，一索是一只鸟，白板是空框或全白。有些牌会用简体字，例如万、东、发。这里不使用花牌（梅兰菊竹、春夏秋冬），是否使用请按牌桌的规则。',
   fullscreen: '全屏',
   enterFullscreen: '进入全屏',
-  dismiss: '不用了',
   dismissFullscreen: '关闭全屏提示',
 
   crash: {

@@ -189,6 +189,7 @@ export interface MessageCatalog {
   puzzleChallenges: string;
   puzzlePractice: string;
   puzzleUnranked: string;
+  puzzleChooseChallenge: string;
   puzzleMode: string;
   puzzleDaily: string;
   puzzleTraining: string;
@@ -750,6 +751,7 @@ const EN: MessageCatalog = {
   puzzleChallenges: 'Today’s challenges',
   puzzlePractice: 'Practice challenges',
   puzzleUnranked: 'Your streak stays the same',
+  puzzleChooseChallenge: 'Choose a challenge',
   puzzleMode: 'Puzzle mode',
   puzzleDaily: 'Daily',
   puzzleTraining: 'Practice',
@@ -1312,6 +1314,7 @@ const ZH_HK: MessageCatalog = {
   puzzleChallenges: '今日四題',
   puzzlePractice: '練習題',
   puzzleUnranked: '不影響連續日數',
+  puzzleChooseChallenge: '選擇題目',
   puzzleMode: '題目模式',
   puzzleDaily: '每日',
   puzzleTraining: '練習',
@@ -1848,6 +1851,7 @@ const ZH_HANS: MessageCatalog = {
   puzzleChallenges: '今日四题',
   puzzlePractice: '练习题',
   puzzleUnranked: '不影响连续天数',
+  puzzleChooseChallenge: '选择题目',
   puzzleMode: '题目模式',
   puzzleDaily: '每日',
   puzzleTraining: '练习',

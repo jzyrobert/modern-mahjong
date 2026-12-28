@@ -100,7 +100,7 @@ export function usePuzzleDate() {
 
 export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
   const { t, locale } = useI18n();
-  const { padding, gap, rail, side } = usePuzzleLayout();
+  const { padding, gap, side } = usePuzzleLayout();
   const scroll = useRef<ScrollView>(null);
   const focusNext = useRef(false);
   const date = usePuzzleDate();
@@ -224,20 +224,7 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
                 alignSelf: 'center',
               }}
             >
-              <View
-                style={{
-                  gap: side ? 8 : gap,
-                  ...(side
-                    ? {
-                        width: rail,
-                        alignSelf: 'flex-start',
-                        ...webStyle({ position: 'sticky', top: padding }),
-                      }
-                    : {}),
-                }}
-              >
-                <PuzzleModes dateKey={date} mode={mode} onChange={changeMode} />
-              </View>
+              <PuzzleModes dateKey={date} mode={mode} onChange={changeMode} />
               <Main style={{ gap, ...(side ? { flex: 1, minWidth: 0 } : {}) }}>
                 {drill ? (
                   <View testID="drill-category-picker" style={{ gap: 8 }}>

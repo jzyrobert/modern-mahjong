@@ -37,7 +37,8 @@ export function PuzzleModes({
 }) {
   const { t, locale } = useI18n();
   const back = useBackButton();
-  const { width, side, compact } = usePuzzleLayout();
+  const { width, side, compact, rail, gap, padding } = usePuzzleLayout();
+  const spacing = side ? 8 : gap;
   const narrow = side || width < 640;
   const tight = side || width < 360;
   const stackStats = side || width < 420;
@@ -73,7 +74,7 @@ export function PuzzleModes({
   }
 
   const title = (
-    <View role="banner" style={{ alignItems: 'center', gap: compact ? 4 : 7, maxWidth: '100%' }}>
+    <View style={{ alignItems: 'center', gap: compact ? 4 : 7, maxWidth: '100%' }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <View style={{ height: 1, width: tight ? 14 : 28, backgroundColor: MENU.goldEdge }} />
         <Text
@@ -101,106 +102,123 @@ export function PuzzleModes({
     </View>
   );
   return (
-    <>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 6,
-        }}
-      >
-        <View style={{ ...(narrow ? {} : { flex: 1 }), minWidth: 74, alignItems: 'flex-start' }}>
-          <BackButton testID="puzzle-back-button" {...back} />
-        </View>
-        {!narrow && title}
-        <View style={{ flex: 1, minWidth: stackStats ? 132 : 156, alignItems: 'flex-end' }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: stackStats ? 6 : 7,
-              paddingHorizontal: stackStats ? 10 : 12,
-              paddingVertical: stackStats ? 5 : 7,
-              backgroundColor: MENU.goldTint,
-              borderRadius: 99,
-              borderWidth: 1,
-              borderColor: MENU.goldEdge,
-            }}
-          >
-            <TrophyIcon size={15} color={MENU.goldHi} />
-            <Text
-              testID="puzzle-streak"
-              style={[TYPE.small, { color: MENU.goldHi, fontWeight: '700', textAlign: 'center' }]}
-            >
-              {t.puzzleStreak}
-              {stackStats ? '\n' : ' '}
-              {current}
-            </Text>
+    <View
+      style={{
+        gap: spacing,
+        ...(side && {
+          width: rail,
+          alignSelf: 'flex-start',
+          ...webStyle({ position: 'sticky', top: padding }),
+        }),
+      }}
+    >
+      <View role="banner" style={{ gap: spacing }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 6,
+          }}
+        >
+          <View style={{ ...(narrow ? {} : { flex: 1 }), minWidth: 74, alignItems: 'flex-start' }}>
+            <BackButton testID="puzzle-back-button" {...back} />
+          </View>
+          {!narrow && title}
+          <View style={{ flex: 1, minWidth: stackStats ? 132 : 156, alignItems: 'flex-end' }}>
             <View
-              aria-hidden
-              style={{ width: 1, height: stackStats ? 22 : 12, backgroundColor: MENU.goldEdge }}
-            />
-            <Text
-              testID="puzzle-best"
-              style={[TYPE.small, { color: MENU.text2, textAlign: 'center' }]}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: stackStats ? 6 : 7,
+                paddingHorizontal: stackStats ? 10 : 12,
+                paddingVertical: stackStats ? 5 : 7,
+                backgroundColor: MENU.goldTint,
+                borderRadius: 99,
+                borderWidth: 1,
+                borderColor: MENU.goldEdge,
+              }}
             >
-              {t.puzzleBest}
-              {stackStats ? '\n' : ' '}
-              {streak.bestStreak}
-            </Text>
+              <TrophyIcon size={15} color={MENU.goldHi} />
+              <Text
+                testID="puzzle-streak"
+                style={[TYPE.small, { color: MENU.goldHi, fontWeight: '700', textAlign: 'center' }]}
+              >
+                {t.puzzleStreak}
+                {stackStats ? '\n' : ' '}
+                {current}
+              </Text>
+              <View
+                aria-hidden
+                style={{ width: 1, height: stackStats ? 22 : 12, backgroundColor: MENU.goldEdge }}
+              />
+              <Text
+                testID="puzzle-best"
+                style={[TYPE.small, { color: MENU.text2, textAlign: 'center' }]}
+              >
+                {t.puzzleBest}
+                {stackStats ? '\n' : ' '}
+                {streak.bestStreak}
+              </Text>
+            </View>
           </View>
         </View>
+        {narrow && title}
       </View>
-      {narrow && title}
-      <View style={{ width: '100%', alignSelf: 'center', maxWidth: 530 }}>
-        <SegmentedControl<Section>
-          name={t.puzzleMode}
-          selected={section}
-          stretch
-          compact={narrow}
-          onSelect={selectSection}
-          options={[
-            {
-              value: 'daily',
-              label: t.puzzleDaily,
-              testID: 'puzzle-section-daily',
-              count: `${completed.length} / ${DAILY_MODES.length}`,
-            },
-            { value: 'practice', label: t.puzzleTraining, testID: 'puzzle-section-practice' },
-            { value: 'skill-drills', label: t.skillDrillsMode, testID: 'puzzle-mode-skill-drills' },
-          ]}
-        />
-      </View>
-      {section !== 'skill-drills' && (
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel={daily ? t.puzzleChallenges : t.puzzlePractice}
-          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tight ? 6 : compact ? 8 : 12 }}
-        >
-          {DAILY_MODES.map((id) => {
-            const next = daily ? id : practiceFor[id];
-            return (
-              <Challenge
-                key={id}
-                id={id}
-                mode={next}
-                compact={compact}
-                narrow={narrow}
-                tight={tight}
-                label={labels[id]}
-                active={mode === next}
-                solved={daily && completed.includes(id)}
-                onPress={() => {
-                  if (daily || mode !== next) onChange(next);
-                }}
-              />
-            );
-          })}
+      <View role="region" accessibilityLabel={t.puzzleChooseChallenge} style={{ gap: spacing }}>
+        <View style={{ width: '100%', alignSelf: 'center', maxWidth: 530 }}>
+          <SegmentedControl<Section>
+            name={t.puzzleMode}
+            selected={section}
+            stretch
+            compact={narrow}
+            onSelect={selectSection}
+            options={[
+              {
+                value: 'daily',
+                label: t.puzzleDaily,
+                testID: 'puzzle-section-daily',
+                count: `${completed.length} / ${DAILY_MODES.length}`,
+              },
+              { value: 'practice', label: t.puzzleTraining, testID: 'puzzle-section-practice' },
+              {
+                value: 'skill-drills',
+                label: t.skillDrillsMode,
+                testID: 'puzzle-mode-skill-drills',
+              },
+            ]}
+          />
         </View>
-      )}
-    </>
+        {section !== 'skill-drills' && (
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel={daily ? t.puzzleChallenges : t.puzzlePractice}
+            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tight ? 6 : compact ? 8 : 12 }}
+          >
+            {DAILY_MODES.map((id) => {
+              const next = daily ? id : practiceFor[id];
+              return (
+                <Challenge
+                  key={id}
+                  id={id}
+                  mode={next}
+                  compact={compact}
+                  narrow={narrow}
+                  tight={tight}
+                  label={labels[id]}
+                  active={mode === next}
+                  solved={daily && completed.includes(id)}
+                  onPress={() => {
+                    if (daily || mode !== next) onChange(next);
+                  }}
+                />
+              );
+            })}
+          </View>
+        )}
+      </View>
+    </View>
   );
 }
 

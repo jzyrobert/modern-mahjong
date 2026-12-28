@@ -50,6 +50,7 @@ import { winnerOf } from '../../replay/winner';
 import { useGame } from '../../state/game';
 import { ReplayShelf3D } from '../../three/entry';
 import { useRenderer } from '../../three/renderer';
+import { FullscreenPrompt } from '../FullscreenPrompt';
 import { Main } from '../Main';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { BackButton } from '../menu/BackButton';
@@ -783,15 +784,6 @@ const CHIP = { minHeight: 36, justifyContent: 'center', borderRadius: 999 } as c
 
 // ─── Hero ──────────────────────────────────────────────────────────
 
-const HERO_PHONE_BREAKPOINT = 480;
-/**
- * Width of the top-right strip the root FULLSCREEN / DISMISS chip
- * occupies on landscape phones: the glass pill (`FullscreenPrompt`,
- * 12 px pads + glyph + 10 px / 1.6-tracked label ≈ 124 px) plus its
- * 8 px margin, plus a 12 px gap — so the Import button's right edge
- * sits 12 px left of the chip instead of parked at a 236 px band.
- */
-const CHIP_STRIP_W = 124 + 8 + 12;
 /** Below this width a row stacks its actions. */
 const NARROW = 560;
 /** Glow centre behind the centred empty-state card. */
@@ -810,17 +802,15 @@ function Hero({
 }) {
   const { t, r } = useI18n();
   const { width, height } = useWindowDimensions();
-  const phone = width <= HERO_PHONE_BREAKPOINT;
-  // Landscape phones (web) show the root FULLSCREEN / DISMISS chip in
-  // the top-right corner (`FullscreenPrompt`: landscape && height <
-  // 600). Leave that strip free instead of pushing the whole header
-  // down — the Import button slides left of it and the row keeps its
-  // normal top padding.
-  const chipStrip = Platform.OS === 'web' && width > height && height < 600 ? CHIP_STRIP_W : 0;
+  // The fullscreen offer shares the row. If it disappears or the player
+  // scrolls the header away, nothing obscures the library underneath.
+  const compact = width < 720;
+  const stacked = width < 560;
+  const offer = <FullscreenPrompt inline="table" />;
   const title = (
     <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
       <Text style={[TYPE.label, { color: MENU.gold }]}>{r.library}</Text>
-      <Text accessibilityRole="header" style={heading(phone ? 34 : 44)}>
+      <Text accessibilityRole="header" style={heading(compact ? 34 : 44)}>
         {t.replays}
       </Text>
       <Text style={TYPE.body}>{subtitle}</Text>
@@ -833,8 +823,8 @@ function Hero({
   const importBtn = secondaryImport ? (
     <GlassButton
       onPress={onImport}
-      size={phone ? 'md' : 'lg'}
-      full={phone}
+      size={compact ? 'md' : 'lg'}
+      full={stacked}
       icon={<ImportIcon size={16} color={MENU.text2} />}
     >
       {r.importReplays}
@@ -842,15 +832,15 @@ function Hero({
   ) : (
     <GoldButton
       onPress={onImport}
-      size={phone ? 'md' : 'lg'}
-      full={phone}
+      size={compact ? 'md' : 'lg'}
+      full={stacked}
       icon={<ImportIcon size={16} color={MENU.goldInk} />}
     >
       {r.importReplays}
     </GoldButton>
   );
 
-  if (phone) {
+  if (stacked) {
     return (
       <View
         role="banner"
@@ -860,7 +850,10 @@ function Hero({
           {back}
           <View style={{ flex: 1 }}>{importBtn}</View>
         </View>
-        {title}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          {title}
+          {offer}
+        </View>
       </View>
     );
   }
@@ -870,16 +863,16 @@ function Hero({
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 18,
-        paddingHorizontal: 20,
-        paddingRight: chipStrip || 20,
-        paddingTop: chipStrip ? 12 : 24,
+        gap: compact ? 10 : 18,
+        paddingHorizontal: compact ? 16 : 20,
+        paddingTop: height < 600 ? 12 : 24,
         paddingBottom: 18,
       }}
     >
       {back}
       {title}
-      <View style={{ minWidth: 200 }}>{importBtn}</View>
+      <View style={{ minWidth: compact ? 0 : 200 }}>{importBtn}</View>
+      {offer}
     </View>
   );
 }
