@@ -117,6 +117,10 @@ export async function expectCoachBarClear(
       await expect(bar, message).toHaveCount(0);
     } else {
       await expect(bar, message).toBeVisible();
+      const count = bar.getByTestId('coach-count');
+      if ((await count.count()) > 0) {
+        await expect(count, message).toBeInViewport({ ratio: 0.99 });
+      }
       await expect.poll(() => misplaced(page), { message, timeout: 20_000 }).toEqual([]);
     }
   }
@@ -144,6 +148,9 @@ export async function expectCoachExplanation(page: Page, settle = async () => {}
       return { hand: state.hands[0], wall: state.wall.length, discards: state.discards[0] };
     });
   const before = await snapshot();
+  const badge = bar.getByTestId('coach-count');
+  await expect(badge).toContainText('unseen');
+  await expect(badge).toBeInViewport({ ratio: 0.99 });
   await expect(explain).toBeInViewport({ ratio: 1 });
   const helpBox = await explain.boundingBox();
   const closeBox = await bar.getByTestId('dismiss-coaching-hint').boundingBox();

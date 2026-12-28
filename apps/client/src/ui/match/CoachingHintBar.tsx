@@ -103,9 +103,14 @@ export function CoachingHintBar({
   // beside them already give the advice, so the plan wins.
   const planOnly = size === 'brief' && openingPlan !== null;
 
+  // On a short rail the count and its unit take priority over a second
+  // illustration. The advice and comparison still include tied options.
+  const tight = size === 'brief' && (maxWidth === '100%' || maxWidth < 380);
+  const oneTile = line || hint.kind === 'tenpai' || (tight && (planOnly || turnCountdown !== null));
+
   const tiles = (
     <View style={{ flexDirection: 'row', gap: 3, flexShrink: 0 }}>
-      {hint.recommendedTiles.slice(0, line || hint.kind === 'tenpai' ? 1 : 2).map((tile) => (
+      {hint.recommendedTiles.slice(0, oneTile ? 1 : 2).map((tile) => (
         <Tile
           key={faceKey(tile)}
           tile={tile}
@@ -189,9 +194,10 @@ export function CoachingHintBar({
         columnGap: 6,
         flexWrap: 'wrap',
         flexShrink: 1,
-        // One row in `brief`: a badge that does not fit wraps out of sight.
+        // Reserve the full button height for the count. Optional badges
+        // that would need a second row stay outside the visible rail.
         ...(size === 'brief'
-          ? { flex: 1, height: 20, overflow: 'hidden', rowGap: 20 }
+          ? { flex: 1, height: 32, overflow: 'hidden', rowGap: 32 }
           : { rowGap: 6 }),
       }}
     >
@@ -200,19 +206,27 @@ export function CoachingHintBar({
           {t.practiceHintTitle}
         </Text>
       ) : null}
-      <Text
-        style={[
-          TYPE.mono,
-          {
-            fontSize: 10,
-            ...(size === 'brief' ? { lineHeight: 20 } : null),
-            fontWeight: '800',
-            color: hint.kind === 'tsumo' || hint.shanten === 0 ? '#6dd19c' : MENU.text2,
-          },
-        ]}
+      <View
+        style={{
+          maxWidth: '100%',
+          ...(size === 'brief' ? { minHeight: 32, justifyContent: 'center' } : null),
+        }}
       >
-        {formatCoachingBadge(hint, locale)}
-      </Text>
+        <Text
+          testID="coach-count"
+          style={[
+            tight ? TYPE.sans : TYPE.mono,
+            {
+              fontSize: tight ? 11 : 10,
+              ...(size === 'brief' ? { lineHeight: 15 } : null),
+              fontWeight: '800',
+              color: hint.kind === 'tsumo' || hint.shanten === 0 ? MENU.successHi : MENU.text2,
+            },
+          ]}
+        >
+          {formatCoachingBadge(hint, locale)}
+        </Text>
+      </View>
       {hint.waitShape ? (
         <View
           testID="coaching-wait-shape"
@@ -295,7 +309,7 @@ export function CoachingHintBar({
           flexDirection: size === 'brief' ? 'column' : 'row',
           ...(size === 'brief' ? null : { alignItems: 'center' }),
           gap: size === 'brief' ? 2 : line ? 6 : 8,
-          paddingHorizontal: line ? 6 : 10,
+          paddingHorizontal: line ? 6 : tight ? 7 : 10,
           paddingVertical: size === 'card' ? 8 : line ? 0 : 2,
           borderRadius: 12,
           backgroundColor: MENU.glassSolid,
@@ -306,7 +320,7 @@ export function CoachingHintBar({
       >
         {size === 'brief' ? (
           <>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: tight ? 4 : 8 }}>
               {planOnly ? (
                 <Text style={{ fontSize: 12, color: MENU.text, fontWeight: '600' }}>
                   {m.discard}

@@ -15,6 +15,9 @@ test('the 3D table can explain the hint without taking a turn', async ({ page })
   const errors: string[] = [];
   await startSolo(page, errors);
   await expectCoachExplanation(page, () => waitForDealSettled(page));
+  // Both the number and the word "unseen" must fit above the advice.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expectCoachExplanation(page, () => waitForDealSettled(page));
   expect(errors).toEqual([]);
 });
 
