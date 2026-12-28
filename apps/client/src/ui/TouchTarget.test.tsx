@@ -39,22 +39,40 @@ test('a tap beside a small button presses it', async () => {
   expect(onPress).toHaveBeenCalledTimes(1);
 });
 
-test('a switch turns once, whether it or the space beside it is tapped', async () => {
-  const onChange = vi.fn();
-  const render = (disabled: boolean) =>
-    act(async () =>
-      root.render(
-        <TouchSwitch accessibilityLabel="Sound" value disabled={disabled} onChange={onChange} />,
-      ),
-    );
-  await render(false);
-  const beside = host.querySelector('[aria-hidden="true"]');
-  await click(beside);
-  expect(onChange.mock.calls).toEqual([[false]]);
-  await click(host.querySelector('[role="switch"]'));
-  expect(onChange.mock.calls).toEqual([[false], [false]]);
-  expect(host.querySelectorAll('[tabindex="0"], input')).toHaveLength(1);
-  await render(true);
-  await click(beside);
-  expect(onChange).toHaveBeenCalledTimes(2);
-});
+test.each([true, false])(
+  'the entire switch row toggles once with a single focus stop (compact %s)',
+  async (compact) => {
+    const onChange = vi.fn();
+    const render = (disabled: boolean) =>
+      act(async () =>
+        root.render(
+          <TouchSwitch
+            testID="sound-row"
+            compact={compact}
+            accessibilityLabel="Sound"
+            value
+            disabled={disabled}
+            onChange={onChange}
+          >
+            <span>Sound</span>
+            <span>Read tile names</span>
+          </TouchSwitch>,
+        ),
+      );
+    await render(false);
+    const row = host.querySelector('[data-testid="sound-row"]') as HTMLLabelElement;
+    const input = host.querySelector('[role="switch"]');
+    expect(row.control).toBe(input);
+    expect(host.querySelectorAll('[tabindex="0"], input')).toHaveLength(1);
+    await click(row);
+    await click(row.children[0] ?? null);
+    await click(row.children[1] ?? null);
+    await click(input);
+    expect(onChange.mock.calls).toEqual([[false], [false], [false], [false]]);
+    await render(true);
+    await click(row);
+    await click(row.children[0] ?? null);
+    await click(input);
+    expect(onChange).toHaveBeenCalledTimes(4);
+  },
+);

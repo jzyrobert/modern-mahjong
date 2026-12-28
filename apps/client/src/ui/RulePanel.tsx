@@ -473,17 +473,17 @@ function ToggleRow({
   disabled: boolean;
 }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <TouchSwitch
+      compact
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value, disabled }}
+      {...glassSwitchProps()}
+    >
       <Text style={{ flex: 1, fontSize: 13, color: GLASS_SHEET.text }}>{label}</Text>
-      <TouchSwitch
-        value={value}
-        onChange={onChange}
-        disabled={disabled}
-        accessibilityLabel={label}
-        accessibilityState={{ checked: value, disabled }}
-        {...glassSwitchProps()}
-      />
-    </View>
+    </TouchSwitch>
   );
 }
 
