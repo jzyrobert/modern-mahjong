@@ -278,6 +278,7 @@ export function MenuRowsList({
         icon={autoRecord ? 'record-on' : 'record-off'}
         title={autoRecord ? m.autoRecordOn : m.autoRecordOff}
         hint={autoRecord ? (replay?.feedback ?? m.autoRecordOnHint) : m.autoRecordOffHint}
+        destructive={autoRecord && replay?.failed === true}
         onPress={onToggleAutoRecord}
       />
       <MenuRow
