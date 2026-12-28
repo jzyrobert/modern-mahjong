@@ -43,12 +43,12 @@ test('shows accurate discard ukeire, alternate wait interpretations, invalid-sta
   // is an alternative in the new hand. The exposed kong exhausts 9m.
   const input = page.getByTestId('calculator-notation-input');
   await input.fill('[9999m]78m123p456sEE1s');
-  await expect(page.getByTestId('calculator-exhausted')).toContainText('0 left');
+  await expect(page.getByTestId('calculator-exhausted')).toContainText('0 unseen');
   await discardButtons.nth(1).click();
   await expect(discardButtons.nth(1)).toHaveAttribute('aria-checked', 'true');
   await input.fill('[9999m]78m123p456sEEW');
   await expect(discardButtons.first()).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByTestId('calculator-exhausted')).toContainText('0 left');
+  await expect(page.getByTestId('calculator-exhausted')).toContainText('0 unseen');
 
   // 2. Ambiguous single-wait hand shows both primary and alternate readings.
   await page.goto('/calculator?h=123m456m789m222m5m');

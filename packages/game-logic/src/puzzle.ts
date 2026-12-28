@@ -310,7 +310,7 @@ function buildFindWaitsPuzzle(seedKey: string, rand: () => number): FindWaitsPuz
       waits,
       shanten: 0,
       ukeire: uk,
-      explanation: `Tenpai with ${waits.length} waits (${waitList}) — ${uk} live winning tiles.`,
+      explanation: `Tenpai with ${waits.length} waits (${waitList}) — ${uk} unseen winning tiles.`,
       difficulty,
       tacticalTag,
     };
@@ -343,7 +343,7 @@ function buildFindWaitsPuzzle(seedKey: string, rand: () => number): FindWaitsPuz
     waits,
     shanten: 0,
     ukeire: uk,
-    explanation: `Tenpai with ${waits.length} waits (${waits.map(tileLabel).join(', ')}) — ${uk} live winning tiles.`,
+    explanation: `Tenpai with ${waits.length} waits (${waits.map(tileLabel).join(', ')}) — ${uk} unseen winning tiles.`,
     difficulty,
     tacticalTag,
   };
@@ -441,7 +441,7 @@ function buildBestDiscardPuzzle(seedKey: string, rand: () => number): BestDiscar
       ukeire: best.ukeire,
       secondBestUkeire: nonOptimal.shanten === best.shanten ? nonOptimal.ukeire : 0,
       ranked,
-      explanation: `Discard ${optLabels} to reach ${stage} with ${best.ukeire} live accepting tiles.`,
+      explanation: `Discard ${optLabels} to reach ${stage} with ${best.ukeire} unseen improving tiles.`,
       difficulty,
       tacticalTag,
     };
@@ -485,7 +485,7 @@ function buildBestDiscardPuzzle(seedKey: string, rand: () => number): BestDiscar
     ukeire: best.ukeire,
     secondBestUkeire: nonOptimal && nonOptimal.shanten === best.shanten ? nonOptimal.ukeire : 0,
     ranked,
-    explanation: `Discard ${optimalTiles.map(tileLabel).join(' / ')} to reach tenpai with ${best.ukeire} live accepting tiles.`,
+    explanation: `Discard ${optimalTiles.map(tileLabel).join(' / ')} to reach tenpai with ${best.ukeire} unseen improving tiles.`,
     difficulty,
     tacticalTag,
   };

@@ -68,9 +68,9 @@ test.describe('Wave 45–46 features: puzzle ukeire/claim i18n, tutorial guard, 
     await expect(result).toBeVisible({ timeout: 10_000 });
     const discardCompare = page.getByTestId('puzzle-discard-compare');
     await expect(discardCompare).toBeVisible();
-    await expect(discardCompare).toContainText('Live: 39');
-    await expect(result).toContainText('7m · 39 live');
-    await expect(result).not.toContainText('7m · 0 live');
+    await expect(discardCompare).toContainText('Unseen: 39');
+    await expect(result).toContainText('7m · 39 unseen');
+    await expect(result).not.toContainText('7m · 0 unseen');
 
     await switchLocaleToZhHK(page);
     await page.goto('/puzzle');

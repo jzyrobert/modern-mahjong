@@ -85,6 +85,8 @@ describe('getTurnCoachingHint', () => {
     ];
     const hint = getTurnCoachingHint(baseTurn(winningHand), 0);
     expect(hint.kind).toBe('tsumo');
+    expect(hint.selfDrawFaan).toBeGreaterThan(0);
+    expect(hint.summary).toContain(`${hint.selfDrawFaan} faan`);
     expect(hint.shanten).toBe(-1);
     expect(hint.recommendedTiles).toHaveLength(1);
     expect(sameFace(hint.recommendedTiles[0]!, s('sou', 3))).toBe(true);

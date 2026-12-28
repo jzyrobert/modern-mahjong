@@ -36,7 +36,7 @@ test.describe('Wave 6 features: daily puzzle, replay review & extended yaku', ()
     const result = page.getByTestId('puzzle-result');
     await expect(result).toBeVisible();
     await expect(result.getByText('Top candidates', { exact: true })).toBeVisible();
-    await expect(result.getByText(/\d+ live/).first()).toBeVisible();
+    await expect(result.getByText(/\d+ unseen/).first()).toBeVisible();
 
     // Switch to Daily Find All Waits (13-tile tenpai hand).
     await page.getByTestId('puzzle-mode-daily-waits').click();

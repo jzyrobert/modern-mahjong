@@ -6,6 +6,7 @@ import { useDismissLayer } from '../useDismissLayer';
 import { useCoach } from './CoachingHintBar';
 
 vi.mock('../Tile', () => ({ Tile: () => null }));
+vi.mock('../Modal', () => ({ Modal: () => null }));
 vi.mock('react-native', () => ({
   BackHandler: { addEventListener: () => ({ remove: () => {} }) },
   Platform: { OS: 'web' },

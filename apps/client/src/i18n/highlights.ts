@@ -54,7 +54,7 @@ const ZH_HK: Words = {
   worth: (faan, patterns, points) =>
     `，共 ${faan} 番（${patterns}）${points > 0 ? `，贏 ${points} 分` : ''}。`,
   race: (players) => `${players} 家同時叫糊`,
-  raceDetail: (names, tiles) => `${names}同時叫糊，合共還有 ${tiles} 隻有效牌。`,
+  raceDetail: (names, tiles) => `${names}同時叫糊，合共有 ${tiles} 隻食糊牌未見。`,
   fold: (flush) => (flush ? '避開做一色牌的對手' : '避開危險牌'),
   threat: { flush: '做一色牌威脅', critical: '高危的叫糊威脅', elevated: '叫糊威脅' },
   foldDetail: ({ name, thrown, thrownDanger, kept, keptDanger, threat }) =>
@@ -67,7 +67,7 @@ const ZH_HK: Words = {
     'unscorable-tenpai': ({ tile }) => `打出${tile}後叫糊，但未達起糊番數`,
     slower: ({ tile, best, shantenLost }) =>
       `打出${tile}，向聽數增加 ${shantenLost}（最佳：${best}）`,
-    none: ({ tile, liveWaits }) => `打出${tile}後叫糊，還有 ${liveWaits} 隻有效牌`,
+    none: ({ tile, liveWaits }) => `打出${tile}後叫糊，有 ${liveWaits} 隻食糊牌未見`,
   },
   missedWin: (tile) => `錯過了食${tile}的機會`,
   claim: (tile, chosen, best) => `對${tile}選了「${chosen}」，最佳是「${best}」`,
@@ -84,7 +84,7 @@ const ZH_HANS: Words = {
   worth: (faan, patterns, points) =>
     `，共 ${faan} 番（${patterns}）${points > 0 ? `，赢 ${points} 分` : ''}。`,
   race: (players) => `${players} 家同时听牌`,
-  raceDetail: (names, tiles) => `${names}同时听牌，一共还有 ${tiles} 张有效牌。`,
+  raceDetail: (names, tiles) => `${names}同时听牌，共有 ${tiles} 张和牌未见。`,
   fold: (flush) => (flush ? '避开做一色牌的对手' : '避开危险牌'),
   threat: { flush: '做一色牌威胁', critical: '高危的听牌威胁', elevated: '听牌威胁' },
   foldDetail: ({ name, thrown, thrownDanger, kept, keptDanger, threat }) =>
@@ -97,7 +97,7 @@ const ZH_HANS: Words = {
     'unscorable-tenpai': ({ tile }) => `打出${tile}后听牌，但未达起和番数`,
     slower: ({ tile, best, shantenLost }) =>
       `打出${tile}，向听数增加 ${shantenLost}（最佳：${best}）`,
-    none: ({ tile, liveWaits }) => `打出${tile}后听牌，还有 ${liveWaits} 张有效牌`,
+    none: ({ tile, liveWaits }) => `打出${tile}后听牌，有 ${liveWaits} 张和牌未见`,
   },
   missedWin: (tile) => `错过了和${tile}的机会`,
   claim: (tile, chosen, best) => `对${tile}选了“${chosen}”，最佳是“${best}”`,

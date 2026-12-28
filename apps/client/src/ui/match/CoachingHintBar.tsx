@@ -2,9 +2,11 @@ import { faceKey, type GameState, type Seat, tileId } from '@mahjong/game-logic'
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { tileName } from '../../i18n/tiles';
 import { MENU, TYPE } from '../menu/theme';
 import { Tile } from '../Tile';
 import { isDialogOpen } from '../useDismissLayer';
+import { CoachExplanation, EXPLANATION } from './CoachExplanation';
 import { formatCoachingBadge, formatCoachingSummary } from './coachingCopy';
 import {
   buildOpeningPlanLine,
@@ -13,7 +15,7 @@ import {
   formatYakuTargets,
 } from './coachingHelpers';
 import { matchShortcutAction } from './keyboardShortcuts';
-import { getTenpaiGradePalette } from './tenpaiPreviewHelpers';
+import { getTenpaiGradePalette, waitLimitLabel } from './tenpaiPreviewHelpers';
 import { formatWaitShapeBadge } from './waitShapeLabels';
 
 /**
@@ -78,6 +80,9 @@ export function CoachingHintBar({
 }: CoachingHintBarProps) {
   const { t, m, locale } = useI18n();
   const hint = useMemo(() => buildPracticeHint(state, seat), [state, seat]);
+  const [explainedHand, setExplainedHand] = useState<string | null>(null);
+  const handKey = state.hands[seat].map(tileId).join(',');
+  const canExplain = hint.kind === 'discard' || hint.kind === 'tenpai';
   const yakuLabels = useMemo(
     () => formatYakuTargets(hint.yakuTargets, locale, 2),
     [hint.yakuTargets, locale],
@@ -92,13 +97,20 @@ export function CoachingHintBar({
     : null;
 
   const line = size === 'line';
+  const limit =
+    line && hint.kind === 'tenpai' ? waitLimitLabel(hint.waits, state.rules.faanMin, t) : null;
   // The plan and the advice do not both fit in `brief`. The tiles and the badge
   // beside them already give the advice, so the plan wins.
   const planOnly = size === 'brief' && openingPlan !== null;
 
+  // On a short rail the count and its unit take priority over a second
+  // illustration. The advice and comparison still include tied options.
+  const tight = size === 'brief' && (maxWidth === '100%' || maxWidth < 380);
+  const oneTile = line || hint.kind === 'tenpai' || (tight && (planOnly || turnCountdown !== null));
+
   const tiles = (
     <View style={{ flexDirection: 'row', gap: 3, flexShrink: 0 }}>
-      {hint.recommendedTiles.slice(0, 2).map((tile) => (
+      {hint.recommendedTiles.slice(0, oneTile ? 1 : 2).map((tile) => (
         <Tile
           key={faceKey(tile)}
           tile={tile}
@@ -108,24 +120,55 @@ export function CoachingHintBar({
       ))}
     </View>
   );
-  const close = (
+  // Each symbol gets its own target inside the bar. Extra hit slop can cover
+  // a neighbouring control or the player's tiles.
+  const control = (explain: boolean) => (
     <Pressable
-      onPress={onDismiss}
-      testID="dismiss-coaching-hint"
+      testID={explain ? 'explain-coaching-hint' : 'dismiss-coaching-hint'}
       accessibilityRole="button"
-      accessibilityLabel={t.dismiss}
-      hitSlop={8}
-      style={({ pressed }) => ({
-        width: 28,
-        height: 28,
-        borderRadius: 14,
-        alignItems: 'center',
+      accessibilityLabel={explain ? EXPLANATION[locale].title : t.dismiss}
+      onPress={explain ? () => setExplainedHand(handKey) : onDismiss}
+      style={{
+        width: size === 'card' ? 44 : 40,
+        height: size === 'card' ? 44 : line ? 34 : 32,
         justifyContent: 'center',
-        backgroundColor: pressed ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.06)',
-      })}
+        alignItems: 'center',
+        borderRadius: 12,
+      }}
     >
-      <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.text2 }}>✕</Text>
+      {({ pressed }) => (
+        <View
+          style={{
+            width: 28,
+            height: 28,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: 14,
+            backgroundColor: pressed ? MENU.fillHi : explain ? MENU.goldTint : MENU.fill,
+            ...(explain ? { borderWidth: 1, borderColor: MENU.goldEdge } : null),
+          }}
+        >
+          <Text
+            style={[
+              TYPE.sans,
+              {
+                fontSize: explain ? 15 : 12,
+                fontWeight: '800',
+                color: explain ? MENU.goldHi : MENU.text2,
+              },
+            ]}
+          >
+            {explain ? '?' : '✕'}
+          </Text>
+        </View>
+      )}
     </Pressable>
+  );
+  const controls = (
+    <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}>
+      {canExplain && control(true)}
+      {control(false)}
+    </View>
   );
   const aims =
     yakuLabels.length > 0 ? (
@@ -151,9 +194,10 @@ export function CoachingHintBar({
         columnGap: 6,
         flexWrap: 'wrap',
         flexShrink: 1,
-        // One row in `brief`: a badge that does not fit wraps out of sight.
+        // Reserve the full button height for the count. Optional badges
+        // that would need a second row stay outside the visible rail.
         ...(size === 'brief'
-          ? { flex: 1, height: 20, overflow: 'hidden', rowGap: 20 }
+          ? { flex: 1, height: 32, overflow: 'hidden', rowGap: 32 }
           : { rowGap: 6 }),
       }}
     >
@@ -162,19 +206,27 @@ export function CoachingHintBar({
           {t.practiceHintTitle}
         </Text>
       ) : null}
-      <Text
-        style={[
-          TYPE.mono,
-          {
-            fontSize: 10,
-            ...(size === 'brief' ? { lineHeight: 20 } : null),
-            fontWeight: '800',
-            color: hint.kind === 'tsumo' || hint.shanten === 0 ? '#6dd19c' : MENU.text2,
-          },
-        ]}
+      <View
+        style={{
+          maxWidth: '100%',
+          ...(size === 'brief' ? { minHeight: 32, justifyContent: 'center' } : null),
+        }}
       >
-        {formatCoachingBadge(hint, locale)}
-      </Text>
+        <Text
+          testID="coach-count"
+          style={[
+            tight ? TYPE.sans : TYPE.mono,
+            {
+              fontSize: tight ? 11 : 10,
+              ...(size === 'brief' ? { lineHeight: 15 } : null),
+              fontWeight: '800',
+              color: hint.kind === 'tsumo' || hint.shanten === 0 ? MENU.successHi : MENU.text2,
+            },
+          ]}
+        >
+          {formatCoachingBadge(hint, locale)}
+        </Text>
+      </View>
       {hint.waitShape ? (
         <View
           testID="coaching-wait-shape"
@@ -217,7 +269,7 @@ export function CoachingHintBar({
   );
   const advice = (
     <Text
-      {...(size === 'card' ? {} : { numberOfLines: 2 })}
+      {...(size === 'card' ? {} : { numberOfLines: limit ? 1 : 2 })}
       style={{
         fontSize: line ? 11 : 12,
         lineHeight: line ? 13 : 16,
@@ -226,7 +278,9 @@ export function CoachingHintBar({
         flexShrink: 1,
       }}
     >
-      {formatCoachingSummary(hint, state.rules, locale)}
+      {line && canExplain && hint.recommendedTiles[0]
+        ? `${m.discard} ${tileName(hint.recommendedTiles[0], locale)}`
+        : formatCoachingSummary(hint, state.rules, locale)}
     </Text>
   );
   const plan = openingPlan ? (
@@ -235,7 +289,7 @@ export function CoachingHintBar({
       {...(size === 'card' ? {} : { numberOfLines: 3 })}
       style={{
         fontSize: 11,
-        lineHeight: size === 'card' ? 15 : 13,
+        lineHeight: size === 'card' ? 15 : 12,
         color: MENU.text2,
         fontWeight: '600',
       }}
@@ -244,58 +298,80 @@ export function CoachingHintBar({
     </Text>
   ) : null;
   return (
-    <View
-      testID="coaching-hint-bar"
-      pointerEvents="auto"
-      style={{
-        maxWidth,
-        ...(size === 'card' ? { width: '100%' } : { flexShrink: 1, minWidth: 0 }),
-        alignSelf: 'center',
-        flexDirection: size === 'brief' ? 'column' : 'row',
-        ...(size === 'brief' ? null : { alignItems: 'center' }),
-        gap: size === 'brief' ? 2 : 10,
-        paddingHorizontal: line ? 8 : 12,
-        paddingVertical: size === 'card' ? 8 : line ? 4 : 6,
-        borderRadius: 12,
-        backgroundColor: 'rgba(11, 21, 18, 0.92)',
-        borderWidth: 1,
-        borderColor: MENU.goldEdge,
-        boxShadow: '0px 8px 24px rgba(0,0,0,0.35)',
-      }}
-    >
-      {size === 'brief' ? (
-        <>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            {planOnly ? (
-              <Text style={{ fontSize: 12, color: MENU.text, fontWeight: '600' }}>{m.discard}</Text>
-            ) : null}
-            {tiles}
-            {badges}
-            {turnCountdown !== null ? (
-              <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.goldHi }}>
-                {m.countdown(turnCountdown)}
-              </Text>
-            ) : null}
-            {close}
-          </View>
-          {planOnly ? plan : advice}
-        </>
-      ) : (
-        <>
-          {tiles}
-          {line ? (
-            advice
-          ) : (
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+    <>
+      <View
+        testID="coaching-hint-bar"
+        pointerEvents="auto"
+        style={{
+          maxWidth,
+          ...(size === 'card' ? { width: '100%' } : { flexShrink: 1, minWidth: 0 }),
+          alignSelf: 'center',
+          flexDirection: size === 'brief' ? 'column' : 'row',
+          ...(size === 'brief' ? null : { alignItems: 'center' }),
+          gap: size === 'brief' ? 2 : line ? 6 : 8,
+          paddingHorizontal: line ? 6 : tight ? 7 : 10,
+          paddingVertical: size === 'card' ? 8 : line ? 0 : 2,
+          borderRadius: 12,
+          backgroundColor: MENU.glassSolid,
+          borderWidth: 1,
+          borderColor: MENU.goldEdge,
+          boxShadow: '0px 8px 24px rgba(0,0,0,0.35)',
+        }}
+      >
+        {size === 'brief' ? (
+          <>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: tight ? 4 : 8 }}>
+              {planOnly ? (
+                <Text style={{ fontSize: 12, color: MENU.text, fontWeight: '600' }}>
+                  {m.discard}
+                </Text>
+              ) : null}
+              {tiles}
               {badges}
-              {advice}
-              {plan}
-              {aims}
+              {turnCountdown !== null ? (
+                <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.goldHi }}>
+                  {m.countdown(turnCountdown)}
+                </Text>
+              ) : null}
+              {controls}
             </View>
-          )}
-          {close}
-        </>
+            {planOnly ? plan : advice}
+          </>
+        ) : (
+          <>
+            {tiles}
+            {limit ? (
+              <View style={{ minWidth: 0, flexShrink: 1, gap: 1 }}>
+                {advice}
+                <Text
+                  numberOfLines={1}
+                  style={{ fontSize: 11, lineHeight: 13, fontWeight: '700', color: MENU.goldHi }}
+                >
+                  {limit}
+                </Text>
+              </View>
+            ) : line ? (
+              advice
+            ) : (
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                {badges}
+                {advice}
+                {plan}
+                {aims}
+              </View>
+            )}
+            {controls}
+          </>
+        )}
+      </View>
+      {canExplain && (
+        <CoachExplanation
+          open={explainedHand === handKey}
+          onClose={() => setExplainedHand(null)}
+          state={state}
+          hint={hint}
+        />
       )}
-    </View>
+    </>
   );
 }

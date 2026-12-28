@@ -278,7 +278,7 @@ test.describe('Wave 43–44 features: calculator integrity, flush-building/learn
     // zh-HK defaults to Cantonese terminology (糊 / 上 / 碰 / 槓 / 過) with Chinese reasons.
     await expect(compareCard).toContainText(/·\s*(糊|上|碰|槓|過)/);
     await expect(compareCard).not.toContainText(
-      /Improves hand speed|live copies|Prefer |Avoid calling|Closer to tenpai/i,
+      /Improves hand speed|unseen copies|Prefer |Avoid calling|Closer to tenpai/i,
     );
 
     expect(consoleErrors).toEqual([]);

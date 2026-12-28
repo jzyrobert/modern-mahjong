@@ -51,7 +51,7 @@ test.describe('Wave 21 features: /puzzle discard comparison & local .json replay
     await expect(
       compareCard.getByText('Why was the optimal discard better?', { exact: true }),
     ).toBeVisible();
-    await expect(compareCard.getByText(/Shanten:\s*\d+\s*·\s*Live:\s*\d+/).first()).toBeVisible();
+    await expect(compareCard.getByText(/Shanten:\s*\d+\s*·\s*Unseen:\s*\d+/).first()).toBeVisible();
     await expect(compareCard.getByText(/Danger:/).first()).toBeVisible();
 
     expect(errors).toEqual([]);

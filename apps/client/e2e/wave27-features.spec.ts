@@ -8,20 +8,20 @@ test('calculator separates shape, self-draw and discard eligibility at three faa
   const notation = page.getByTestId('calculator-notation-input');
   const waits = page.getByTestId('calculator-mode-waiting');
   await expect(page.getByTestId('calculator-tenpai-grade')).toHaveText(
-    'Strong · 8 live · Self-draw only',
+    'Strong · 8 unseen · Self-draw only',
   );
-  await expect(waits.getByText('4 left · Self-draw only', { exact: true })).toHaveCount(2);
+  await expect(waits.getByText('4 unseen · Self-draw only', { exact: true })).toHaveCount(2);
   await expect(waits.getByText('Discard win 2 · Self-draw 3', { exact: true })).toHaveCount(2);
 
   await notation.fill('[345s]123m456p45s88p');
   await expect(page.getByTestId('calculator-tenpai-grade')).toHaveText('Below min faan · 0/7');
-  await expect(waits.getByText(/left · Below min faan/)).toHaveCount(2);
+  await expect(waits.getByText(/unseen · Below min faan/)).toHaveCount(2);
 
   // Two East winds qualify. The two eights complete the shape but miss the minimum.
   await notation.fill('123m456p789sEE88p9p');
   const odds = page.getByTestId('calculator-draw-prob');
   await expect(odds).toContainText('1.6% · 2/122');
-  await expect(odds.getByText('2 left · Below min faan')).toBeVisible();
+  await expect(odds.getByText('2 unseen · Below min faan')).toBeVisible();
   await expect(page.getByRole('radio', { name: /2\/4 tiles · Only some qualify/ })).toBeChecked();
 
   await notation.fill('[789s][456p][123m]45mEE9p');
@@ -29,7 +29,7 @@ test('calculator separates shape, self-draw and discard eligibility at three faa
   await expect(odds).toContainText('0.0% · 0/122');
   expect(await odds.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expect(odds.getByText('Win', { exact: true })).toHaveCount(0);
-  await expect(odds.getByText(/left · Below min faan/)).toHaveCount(2);
+  await expect(odds.getByText(/unseen · Below min faan/)).toHaveCount(2);
   for (const card of await odds.getByTestId(/^scoring-wait-/).all()) {
     expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
@@ -62,24 +62,24 @@ test.describe('Wave 27 features: Tenpai Quality Grade badges in /calculator & Ma
 
     await page.setViewportSize({ width: 1280, height: 900 });
 
-    // Elite 9-way Nine Gates wait (23 live outs).
+    // Elite 9-way Nine Gates wait (23 unseen outs).
     await page.goto('/calculator?h=1112345678999m');
     const gradeBadge = page.getByTestId('calculator-tenpai-grade');
     await expect(gradeBadge).toBeVisible({ timeout: 15_000 });
-    await expect(gradeBadge).toHaveText('Elite · 23 live');
+    await expect(gradeBadge).toHaveText('Elite · 23 unseen');
 
-    // Strong ryanmen wait (7 live outs: 3x 1m + 4x 4m).
+    // Strong ryanmen wait (7 unseen outs: 3x 1m + 4x 4m).
     const notationInput = page.getByTestId('calculator-notation-input');
     await notationInput.fill('123m456p789s23mCC');
-    await expect(gradeBadge).toHaveText('Strong · 7 live');
+    await expect(gradeBadge).toHaveText('Strong · 7 unseen');
 
-    // Weak kanchan wait with 2 copies already locked in exposed melds (2 live outs).
+    // Weak kanchan wait with 2 copies already locked in exposed melds (2 unseen outs).
     await notationInput.fill('[234m][234m]13m567pEE');
-    await expect(gradeBadge).toHaveText('Weak · 2 live');
+    await expect(gradeBadge).toHaveText('Weak · 2 unseen');
 
-    // Dead tanki wait with all 4 copies of 2m accounted for across melds + hand (0 live outs).
+    // Dead tanki wait with all 4 copies of 2m accounted for across melds + hand (0 unseen outs).
     await notationInput.fill('[234m][234m][234m][567p]2m');
-    await expect(gradeBadge).toHaveText('Dead · 0 live');
+    await expect(gradeBadge).toHaveText('Dead · 0 unseen');
 
     // Non-tenpai 1-shanten hand omits the tenpai quality grade badge.
     await notationInput.fill('123m456p789s23m9sC');
@@ -187,7 +187,7 @@ test.describe('Wave 27 features: Tenpai Quality Grade badges in /calculator & Ma
     await readyBadge.click();
 
     await expect(page.getByTestId('tenpai-preview-modal')).toBeVisible();
-    await expect(page.getByTestId('tenpai-grade-badge')).toHaveText('Strong · 7 live');
+    await expect(page.getByTestId('tenpai-grade-badge')).toHaveText('Strong · 7 unseen');
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('tenpai-preview-modal')).not.toBeVisible();
 
@@ -244,8 +244,10 @@ test.describe('Wave 27 features: Tenpai Quality Grade badges in /calculator & Ma
     await expect(readyBadge).toBeVisible({ timeout: 5_000 });
     await readyBadge.click();
     await expect(page.getByTestId('tenpai-preview-modal')).toBeVisible();
-    await expect(page.getByTestId('tenpai-grade-badge')).toHaveText('Dead · 0 live');
-    await expect(page.getByTestId('tenpai-grade-callout')).toContainText('No live tiles left');
+    await expect(page.getByTestId('tenpai-grade-badge')).toHaveText('Dead · 0 unseen');
+    await expect(page.getByTestId('tenpai-grade-callout')).toContainText(
+      'All copies of your winning tiles are visible',
+    );
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('tenpai-preview-modal')).not.toBeVisible();
 
@@ -301,7 +303,8 @@ test.describe('Wave 27 features: Tenpai Quality Grade badges in /calculator & Ma
     });
 
     await expect(page.getByTestId('coaching-hint-bar')).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByTestId('coaching-tenpai-grade')).toHaveText('Strong · 7 live');
+    await expect(page.getByTestId('coaching-tenpai-grade')).toHaveText('Strong');
+    await expect(page.getByTestId('coaching-hint-bar')).toContainText('Ready · 7 unseen');
 
     expect(errors).toEqual([]);
   });

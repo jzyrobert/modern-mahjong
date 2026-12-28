@@ -28,20 +28,27 @@ function handOf(codes: string): Tile[] {
   });
 }
 
-async function hold(page: Page, codes: string) {
+async function hold(page: Page, codes: string, minimum: GameState['rules']['faanMin'] = 0) {
   const hand = handOf(codes);
-  await page.evaluate((dealt) => {
-    const game = (
-      globalThis as unknown as {
-        __MAHJONG_TEST_GET_STATE__: () => {
-          state: GameState;
-          setState: (state: GameState) => void;
-        };
-      }
-    ).__MAHJONG_TEST_GET_STATE__();
-    const { state } = game;
-    game.setState({ ...state, hands: { ...state.hands, 0: dealt } });
-  }, hand);
+  await page.evaluate(
+    ({ dealt, minimum }) => {
+      const game = (
+        globalThis as unknown as {
+          __MAHJONG_TEST_GET_STATE__: () => {
+            state: GameState;
+            setState: (state: GameState) => void;
+          };
+        }
+      ).__MAHJONG_TEST_GET_STATE__();
+      const { state } = game;
+      game.setState({
+        ...state,
+        hands: { ...state.hands, 0: dealt },
+        rules: { ...state.rules, faanMin: minimum },
+      });
+    },
+    { dealt: hand, minimum },
+  );
   const tiles = page.getByTestId('own-hand-tile');
   await expect(tiles).toHaveCount(14);
   await expect(tiles.and(page.getByLabel(tileName(hand[13]!, 'en'))).first()).toBeVisible();
@@ -110,6 +117,10 @@ export async function expectCoachBarClear(
       await expect(bar, message).toHaveCount(0);
     } else {
       await expect(bar, message).toBeVisible();
+      const count = bar.getByTestId('coach-count');
+      if ((await count.count()) > 0) {
+        await expect(count, message).toBeInViewport({ ratio: 0.99 });
+      }
       await expect.poll(() => misplaced(page), { message, timeout: 20_000 }).toEqual([]);
     }
   }
@@ -119,4 +130,78 @@ export async function turnOnHints(page: Page) {
   await page.addInitScript(() => {
     localStorage.setItem('mj.settings.v1', JSON.stringify({ practiceHints: true }));
   });
+}
+
+export async function expectCoachExplanation(page: Page, settle = async () => {}) {
+  // Many faces are useful, so the unseen copies outnumber the wall draws.
+  await hold(page, '9m,1p,4p,5p,5p,6p,8p,1s,3s,5s,7s,E,F,9s');
+  await settle();
+  const bar = page.getByTestId('coaching-hint-bar');
+  const explain = bar.getByRole('button', { name: 'Explain this hint' });
+  const snapshot = () =>
+    page.evaluate(() => {
+      const { state } = (
+        globalThis as unknown as {
+          __MAHJONG_TEST_GET_STATE__: () => { state: GameState };
+        }
+      ).__MAHJONG_TEST_GET_STATE__();
+      return { hand: state.hands[0], wall: state.wall.length, discards: state.discards[0] };
+    });
+  const before = await snapshot();
+  const badge = bar.getByTestId('coach-count');
+  await expect(badge).toContainText('unseen');
+  await expect(badge).toBeInViewport({ ratio: 0.99 });
+  await expect(explain).toBeInViewport({ ratio: 1 });
+  const helpBox = await explain.boundingBox();
+  const closeBox = await bar.getByTestId('dismiss-coaching-hint').boundingBox();
+  expect(helpBox!.width).toBeGreaterThanOrEqual(40);
+  expect(helpBox!.x + helpBox!.width).toBeLessThan(closeBox!.x);
+  await explain.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Explain this hint' });
+  await expect(dialog).toBeInViewport({ ratio: 0.99 });
+  await expect(dialog.getByTestId('coach-wall')).toContainText(`${before.wall} left in the wall`);
+  const draws = await dialog.getByTestId('coach-useful-tiles').innerText();
+  const count = Array.from(draws.matchAll(/×(\d+)/g)).reduce(
+    (sum, match) => sum + Number(match[1]),
+    0,
+  );
+  expect(count).toBeGreaterThan(before.wall);
+  await expect(dialog.getByTestId('coach-unseen')).toContainText(`${count} useful copies unseen`);
+  await page.keyboard.press('h');
+  await page.keyboard.press('1');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(explain).toBeFocused();
+  expect(await snapshot()).toEqual(before);
+
+  // These tied discards leave different waits. Inspect both without touching a tile.
+  await hold(page, '1m,2m,3m,4m,5m,6m,7m,8m,9m,2p,2p,2p,5p,5s');
+  await settle();
+  const tied = await snapshot();
+  await explain.click();
+  const options = dialog.getByRole('radiogroup', { name: 'Compare discards' });
+  await expect(options.getByRole('radio', { name: '5 pin' })).toBeChecked();
+  const useful = dialog.getByTestId('coach-useful-tiles');
+  await expect(useful.getByRole('img', { name: '5 sou × 3' })).toBeVisible();
+  await options.getByRole('radio', { name: '5 sou' }).click();
+  await expect(options.getByRole('radio', { name: '5 sou' })).toBeChecked();
+  await expect(useful.getByRole('img', { name: '5 pin × 3' })).toBeVisible();
+  await expect(useful.getByRole('img', { name: '5 sou × 3' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  expect(await snapshot()).toEqual(tied);
+
+  await hold(page, '1m,2m,3m,4p,5p,6p,7s,8s,9s,Z,Z,8p,8p,9p', 3);
+  await settle();
+  await explain.click();
+  await expect(dialog.getByTestId('coach-unseen')).toHaveText('4 unseen copies');
+  await expect(dialog.getByTestId('coach-scoring-waits')).toContainText(
+    '2 unseen · Below min faan',
+  );
+  await expect(dialog.getByTestId('coach-scoring-waits')).toContainText(
+    '2 unseen · Self-draw only',
+  );
+  await page.keyboard.press('Escape');
+  await expect(explain).toBeFocused();
 }

@@ -430,7 +430,7 @@ export function extractMatchHighlights(
         seat: bestTenpaiRace.seat,
         importance: bestTenpaiRace.importance,
         headline: `${bestTenpaiRace.tenpaiSeats.length}-way tenpai race`,
-        detail: `${seatList} simultaneously in tenpai (${bestTenpaiRace.totalLiveWaits} combined live winning tiles).`,
+        detail: `${seatList} simultaneously in tenpai (${bestTenpaiRace.totalLiveWaits} unseen winning tiles across their hands).`,
         facts: {
           kind: 'tenpai-race',
           seats: bestTenpaiRace.tenpaiSeats,

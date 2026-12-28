@@ -212,10 +212,10 @@ const EN = {
   /** `kind` is the engine's word for the call, `call` the one on the button. */
   guessCall: (kind: keyof ClaimTerms, _call: string) => `Guess claim ${kind}`,
   yourPick: (pick: string, grade: string) => `Your pick (${pick}): ${grade}`,
-  shantenAndLive: (shanten: number, live: number) => ` · ${shanten}-shanten, ${live} live`,
+  shantenAndLive: (shanten: number, live: number) => ` · ${shanten}-shanten, ${live} unseen`,
   actualPlay: (play: string, grade: string, best: string) =>
     `Actual play: ${play} (${grade}) · Engine best: ${best}`,
-  live: (tiles: number) => ` (${tiles} live)`,
+  live: (tiles: number) => ` (${tiles} unseen)`,
   noDecision: 'No discard decision for this player at the current frame.',
 };
 
@@ -390,9 +390,9 @@ const ZH_HK: ReplayMessages = {
   guessTile: (tile) => `選擇打出 ${tile}`,
   guessCall: (_kind, call) => `選擇「${call}」`,
   yourPick: (pick, grade) => `你的選擇（${pick}）：${grade}`,
-  shantenAndLive: (shanten, live) => ` · ${shanten} 向聽，${live} 隻有效牌`,
+  shantenAndLive: (shanten, live) => ` · ${shanten} 向聽，${live} 隻未見`,
   actualPlay: (play, grade, best) => `實戰選擇：${play}（${grade}）· 最佳選擇：${best}`,
-  live: (tiles) => `（${tiles} 隻有效牌）`,
+  live: (tiles) => `（${tiles} 隻未見）`,
   noDecision: '這位玩家在這一步沒有捨牌決定。',
 };
 
@@ -565,9 +565,9 @@ const ZH_HANS: ReplayMessages = {
   guessTile: (tile) => `选择打出 ${tile}`,
   guessCall: (_kind, call) => `选择“${call}”`,
   yourPick: (pick, grade) => `你的选择（${pick}）：${grade}`,
-  shantenAndLive: (shanten, live) => ` · ${shanten} 向听，${live} 张有效牌`,
+  shantenAndLive: (shanten, live) => ` · ${shanten} 向听，${live} 张未见`,
   actualPlay: (play, grade, best) => `实战选择：${play}（${grade}）· 最佳选择：${best}`,
-  live: (tiles) => `（${tiles} 张有效牌）`,
+  live: (tiles) => `（${tiles} 张未见）`,
   noDecision: '这位玩家在这一步没有舍牌决定。',
 };
 

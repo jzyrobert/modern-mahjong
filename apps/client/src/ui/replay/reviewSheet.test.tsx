@@ -202,7 +202,7 @@ it('renders ClaimComparisonCard with localized Chinese reasons and Cantonese ter
     },
     reasons: [
       'Improves hand speed to 1-shanten (vs 2-shanten).',
-      'Keeps more live accepting tiles (12 vs 8 live copies).',
+      'Leaves more ways to improve (12 vs 8 unseen copies).',
     ],
   };
 
@@ -216,7 +216,7 @@ it('renders ClaimComparisonCard with localized Chinese reasons and Cantonese ter
   const cardText = host.querySelector('[data-testid="claim-card"]')?.textContent ?? '';
   expect(cardText).toContain('· 上');
   expect(cardText).not.toContain('Improves hand speed');
-  expect(cardText).not.toContain('live copies');
+  expect(cardText).not.toContain('unseen copies');
   expect(cardText).toContain('向聽');
 
   await act(async () => {

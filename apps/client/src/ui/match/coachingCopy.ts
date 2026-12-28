@@ -8,6 +8,7 @@ import {
 } from '@mahjong/game-logic';
 import { getMessages, type Locale, type MessageCatalog } from '../../i18n';
 import { tileName } from '../../i18n/tiles';
+import { waitLimitLabel } from './tenpaiPreviewHelpers';
 
 type PlanCopyKind =
   | 'full-flush'
@@ -21,12 +22,13 @@ interface CoachingCopy {
   or: string;
   tsumoBadge: string;
   tenpaiBadge(live: number): string;
+  qualifyingBadge(n: number, total: number): string;
   shantenBadge(shanten: number, live: number): string;
-  /** Absent in English, where the engine's own summary is used. */
-  summary?: {
-    win(tile: string): string;
+  summary: {
+    win(tile: string, faan?: number): string;
     ready(discard: string, waits: string): string;
-    belowMinimum(faanMin: number): string;
+    exhausted(discard: string): string;
+    belowMinimum(discard: string, faanMin: number): string;
     improve(discard: string, shanten: number): string;
   };
   /** `value` is the flush suit or the value honors; other plans ignore it.
@@ -38,9 +40,19 @@ interface CoachingCopy {
 const COPY: Record<Locale, CoachingCopy> = {
   en: {
     or: ' or ',
-    tsumoBadge: 'TSUMO',
-    tenpaiBadge: (live) => `Tenpai · ${live} live`,
-    shantenBadge: (shanten, live) => `${shanten}-shanten · ${live} live`,
+    tsumoBadge: 'Self-draw',
+    tenpaiBadge: (live) => `Ready · ${live} unseen`,
+    qualifyingBadge: (n, total) => `${n} of ${total} qualify`,
+    shantenBadge: (shanten, live) => `${shanten} to ready · ${live} unseen`,
+    summary: {
+      win: (tile, faan) => `Win on ${tile}${faan === undefined ? '' : ` for ${faan} faan`}.`,
+      ready: (discard, waits) => `Discard ${discard}. Wait for ${waits}.`,
+      exhausted: (discard) => `Discard ${discard}. All copies of the tiles you need are visible.`,
+      belowMinimum: (discard, n) =>
+        `After discarding ${discard}, no wait currently reaches ${n} faan.`,
+      improve: (discard, steps) =>
+        `Discard ${discard} to stay ${steps} ${steps === 1 ? 'step' : 'steps'} from ready.`,
+    },
     plans: {
       'full-flush': (faan, suit) =>
         `Or go bigger: full flush in ${suit}, up to about ${faan} faan. Let go of the other suits first.`,
@@ -63,53 +75,61 @@ const COPY: Record<Locale, CoachingCopy> = {
   'zh-HK': {
     or: '或',
     tsumoBadge: '自摸',
-    tenpaiBadge: (live) => `叫糊 · 餘 ${live} 隻`,
-    shantenBadge: (shanten, live) => `${shanten} 向聽 · 有效牌 ${live} 隻`,
+    tenpaiBadge: (live) => `叫糊 · ${live} 隻未見`,
+    qualifyingBadge: (n, total) => `${n}/${total} 隻夠番`,
+    shantenBadge: (shanten, live) => `${shanten} 向聽 · ${live} 隻未見`,
     summary: {
-      win: (tile) => `摸到${tile}，可以食糊！`,
+      win: (tile, faan) => `摸到${tile}，可以食糊${faan === undefined ? '' : `（${faan} 番）`}！`,
       ready: (discard, waits) => `打${discard}即可叫糊，聽${waits}。`,
-      belowMinimum: (faanMin) => `但未夠 ${faanMin} 番起糊。`,
+      exhausted: (discard) => `打${discard}後，所聽的牌已全部見晒。`,
+      belowMinimum: (discard, n) => `打${discard}可叫糊，但未夠 ${n} 番起糊。`,
       improve: (discard, shanten) => `打${discard}，保持 ${shanten} 向聽。`,
     },
     plans: {
-      'full-flush': (faan, suit) => `想做大牌：${suit}清一色，最多約 ${faan} 番。先打其他花色。`,
+      'full-flush': (faan, suit) =>
+        `想做大牌，可試${suit}清一色，最多約 ${faan} 番。先打其他花色。`,
       'half-flush': (faan, suit) =>
-        `想做大牌：${suit}混一色，最多約 ${faan} 番。先打其他花色，留住番子。`,
-      'seven-pairs': (faan) => `開局方向：七對子，最多約 ${faan} 番。留住所有對子，不要吃碰。`,
+        `想做大牌，可試${suit}混一色，最多約 ${faan} 番。先打其他花色，留住字牌。`,
+      'seven-pairs': (faan) =>
+        `開局可考慮七對子，最多約 ${faan} 番。留住所有對子，不要上牌或碰牌。`,
       'yakuhai-speed': (faan, honors) =>
-        `開局方向：靠${honors}快攻，最多約 ${faan} 番。不要拆開，未夠三隻就碰。`,
+        `開局靠${honors}快攻，最多約 ${faan} 番。不要拆開，未夠三隻就碰。`,
       'yakuhai-plus': (faan, honors, faanMin) =>
-        `開局方向：以${honors}做底，最多約 ${faan} 番。單靠番子難夠 ${faanMin} 番，要加埋一色或對對糊。`,
-      'pinfu-flow': (faan) => `開局方向：平糊，最多約 ${faan} 番。先打孤張番子和么九牌。`,
+        `開局以${honors}做底，最多約 ${faan} 番。單靠字牌難夠 ${faanMin} 番，要加埋一色或對對糊。`,
+      'pinfu-flow': (faan) => `開局可考慮平糊，最多約 ${faan} 番。先打孤張字牌和么九牌。`,
       'pinfu-concealed': (faan, _, faanMin) =>
-        `開局方向：平糊，最多約 ${faan} 番。不要吃碰，多數要自摸才夠 ${faanMin} 番。`,
-      'all-triplets': (faan) => `開局方向：對對糊，最多約 ${faan} 番。留住對子，有得碰就碰。`,
+        `開局可考慮平糊，最多約 ${faan} 番。不要上牌或碰牌，多數要自摸才夠 ${faanMin} 番。`,
+      'all-triplets': (faan) => `開局可考慮對對糊，最多約 ${faan} 番。留住對子，有得碰就碰。`,
     },
   },
   'zh-Hans': {
     or: '或',
     tsumoBadge: '自摸',
-    tenpaiBadge: (live) => `听牌 · 剩 ${live} 张`,
-    shantenBadge: (shanten, live) => `${shanten} 向听 · 有效牌 ${live} 张`,
+    tenpaiBadge: (live) => `听牌 · ${live} 张未见`,
+    qualifyingBadge: (n, total) => `${n}/${total} 张够番`,
+    shantenBadge: (shanten, live) => `${shanten} 向听 · ${live} 张未见`,
     summary: {
-      win: (tile) => `摸到${tile}，可以和牌！`,
+      win: (tile, faan) => `摸到${tile}，可以和牌${faan === undefined ? '' : `（${faan} 番）`}！`,
       ready: (discard, waits) => `打${discard}即可听牌，听${waits}。`,
-      belowMinimum: (faanMin) => `但不够 ${faanMin} 番起和。`,
+      exhausted: (discard) => `打${discard}后，所听的牌已全部可见。`,
+      belowMinimum: (discard, n) => `打${discard}可听牌，但不够 ${n} 番起和。`,
       improve: (discard, shanten) => `打${discard}，保持 ${shanten} 向听。`,
     },
     plans: {
-      'full-flush': (faan, suit) => `想做大牌：${suit}清一色，最多约 ${faan} 番。先打其他花色。`,
+      'full-flush': (faan, suit) =>
+        `想做大牌，可试${suit}清一色，最多约 ${faan} 番。先打其他花色。`,
       'half-flush': (faan, suit) =>
-        `想做大牌：${suit}混一色，最多约 ${faan} 番。先打其他花色，留住字牌。`,
-      'seven-pairs': (faan) => `开局方向：七对子，最多约 ${faan} 番。留住所有对子，不要吃碰。`,
+        `想做${suit}混一色，最多约 ${faan} 番。先打其他花色，留住字牌。`,
+      'seven-pairs': (faan) =>
+        `开局可考虑七对子，最多约 ${faan} 番。留住所有对子，不要吃牌或碰牌。`,
       'yakuhai-speed': (faan, honors) =>
-        `开局方向：靠${honors}快攻，最多约 ${faan} 番。不要拆开，不够三张就碰。`,
+        `开局靠${honors}快攻，最多约 ${faan} 番。不要拆开，不够三张就碰。`,
       'yakuhai-plus': (faan, honors, faanMin) =>
-        `开局方向：以${honors}打底，最多约 ${faan} 番。单靠字牌难够 ${faanMin} 番，要加上一色或对对和。`,
-      'pinfu-flow': (faan) => `开局方向：平和，最多约 ${faan} 番。先打孤张字牌和幺九牌。`,
+        `开局以${honors}打底，最多约 ${faan} 番。单靠字牌难够 ${faanMin} 番，要加上一色或对对和。`,
+      'pinfu-flow': (faan) => `开局可考虑平和，最多约 ${faan} 番。先打孤张字牌和幺九牌。`,
       'pinfu-concealed': (faan, _, faanMin) =>
-        `开局方向：平和，最多约 ${faan} 番。不要吃碰，多半要自摸才够 ${faanMin} 番。`,
-      'all-triplets': (faan) => `开局方向：对对和，最多约 ${faan} 番。留住对子，能碰就碰。`,
+        `开局可考虑平和，最多约 ${faan} 番。不要吃牌或碰牌，多半要自摸才够 ${faanMin} 番。`,
+      'all-triplets': (faan) => `开局可考虑对对和，最多约 ${faan} 番。留住对子，能碰就碰。`,
     },
   },
 };
@@ -123,6 +143,10 @@ const SUIT_MESSAGE = {
 export function formatCoachingBadge(hint: TurnCoachingHint, locale: Locale): string {
   const copy = COPY[locale];
   if (hint.kind === 'tsumo') return copy.tsumoBadge;
+  if (hint.kind === 'tenpai') {
+    const eligible = hint.waits.reduce((n, w) => n + (w.meetsFaanMin ? w.remainingCopies : 0), 0);
+    if (eligible < hint.ukeire) return copy.qualifyingBadge(eligible, hint.ukeire);
+  }
   return hint.shanten === 0
     ? copy.tenpaiBadge(hint.ukeire)
     : copy.shantenBadge(hint.shanten, hint.ukeire);
@@ -134,20 +158,28 @@ export function formatCoachingSummary(
   locale: Locale,
 ): string {
   const { summary, or } = COPY[locale];
-  if (!summary) return hint.summary;
   const tile = (t: Tile) => tileName(t, locale);
-  const discard = hint.recommendedTiles.slice(0, 2).map(tile).join(or);
+  // Waits belong to the first discard. A tie on unseen copies can wait on different faces.
+  const discard = hint.recommendedTiles
+    .slice(0, hint.kind === 'tenpai' ? 1 : 2)
+    .map(tile)
+    .join(or);
   switch (hint.kind) {
     case 'tsumo':
-      return summary.win(discard);
+      return summary.win(discard, hint.selfDrawFaan);
     case 'discard':
       return summary.improve(discard, hint.shanten);
     case 'tenpai': {
-      const waits = hint.waits.slice(0, 4).map((wait) => tile(wait.face));
-      const scores = faanMin === 0 || hint.waits.some((wait) => wait.meetsFaanMin);
-      return (
-        summary.ready(discard, waits.join('、')) + (scores ? '' : summary.belowMinimum(faanMin))
-      );
+      const unseen = hint.waits.filter((wait) => wait.remainingCopies > 0);
+      if (!unseen.length) return summary.exhausted(discard);
+      const qualifying = unseen.filter((wait) => faanMin === 0 || wait.meetsFaanMin);
+      if (!qualifying.length) return summary.belowMinimum(discard, faanMin);
+      const names = qualifying.slice(0, 4).map((wait) => tile(wait.face));
+      if (qualifying.length > names.length) names.push(`+${qualifying.length - names.length}`);
+      const waits = names.join(locale === 'en' ? (names.length === 2 ? or : ', ') : '、');
+      const action = summary.ready(discard, waits);
+      const limit = waitLimitLabel(qualifying, faanMin, getMessages(locale));
+      return limit ? action + (locale === 'en' ? ` ${limit}.` : `${limit}。`) : action;
     }
     case 'wait':
       return hint.summary;

@@ -290,7 +290,7 @@ test.describe('Wave 39–42 features: #hash invites, calculator +tile, print CSS
       (metrics.shantenMatches[0]! > metrics.shantenMatches[1]! ||
         metrics.ukeireMatches[0]! <= metrics.ukeireMatches[1]!)
     ) {
-      expect(metrics.text).not.toContain('More live accepting tiles');
+      expect(metrics.text).not.toContain('More unseen improving copies');
     }
 
     expect(consoleErrors).toEqual([]);

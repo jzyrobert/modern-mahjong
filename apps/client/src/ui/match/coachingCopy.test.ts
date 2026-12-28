@@ -6,9 +6,10 @@ import {
   parseHandNotation,
   type RuleConfig,
   reduce,
+  simulateDiscardOutcome,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import { LOCALE_OPTIONS } from '../../i18n';
+import { getMessages, LOCALE_OPTIONS } from '../../i18n';
 import { formatCoachingBadge, formatCoachingSummary, formatOpeningPlan } from './coachingCopy';
 import { buildOpeningPlanLine } from './coachingHelpers';
 
@@ -109,10 +110,80 @@ describe('coaching summary and badge', () => {
   const discard = openingState(HANDS['pinfu-flow']);
   const tenpai = laterState('123m 456p 789s 11s 45m 9p');
 
-  it('keeps the engine sentence in English', () => {
+  it('distinguishes useful unseen copies from wall draws and spells out the honors', () => {
+    const dealt = openingState('9m 145568p 13579s EF');
+    const state = {
+      ...dealt,
+      wall: dealt.wall.slice(0, 68),
+      discards: { ...dealt.discards, 1: tiles('1m') },
+    };
+    const hint = getTurnCoachingHint(state, 0);
+    expect(hint.ukeire).toBe(75);
+    expect(hint.ukeire).toBeGreaterThan(state.wall.length);
+    expect(formatCoachingBadge(hint, 'en')).toBe('4 to ready · 75 unseen');
+    for (const discard of hint.recommendedTiles) {
+      expect(simulateDiscardOutcome(state, 0, discard).totalImprovingCopies).toBe(hint.ukeire);
+    }
+    const honors = { ...hint, recommendedTiles: tiles('FE') };
+    expect(formatCoachingSummary(honors, state.rules, 'en')).toBe(
+      'Discard Green dragon or East wind to stay 4 steps from ready.',
+    );
+  });
+
+  it('names the discard whose waits are shown when different discards tie', () => {
+    const state = openingState('123456789m 2225p 5s');
+    const hint = getTurnCoachingHint(state, 0);
+    expect(hint.recommendedTiles).toHaveLength(2);
+    expect(formatCoachingSummary(hint, state.rules, 'en')).toBe('Discard 5 pin. Wait for 5 sou.');
+    expect(formatCoachingSummary(hint, state.rules, 'zh-HK')).toBe('打五筒即可叫糊，聽五索。');
+  });
+
+  it('excludes exhausted waits and distinguishes the table minimum from hand shape', () => {
+    const hint = getTurnCoachingHint(tenpai, 0);
+    const waits = hint.waits.map((w, i) => ({
+      ...w,
+      meetsFaanMin: i === 1,
+      ronFaan: i === 1 ? 3 : 0,
+      tsumoFaan: i === 1 ? 4 : 1,
+    }));
+    expect(formatCoachingBadge({ ...hint, waits }, 'en')).toBe('3 of 7 qualify');
+    expect(formatCoachingSummary({ ...hint, waits }, { faanMin: 3 }, 'en')).toBe(
+      'Discard 9 pin. Wait for 3 man.',
+    );
+    waits[1]!.remainingCopies = 0;
+    expect(formatCoachingSummary({ ...hint, waits }, { faanMin: 3 }, 'en')).toBe(
+      'After discarding 9 pin, no wait currently reaches 3 faan.',
+    );
+    waits[0]!.remainingCopies = 0;
+    expect(formatCoachingSummary({ ...hint, waits }, { faanMin: 3 }, 'en')).toContain('All copies');
+  });
+
+  it('identifies when the only qualifying waits need a self-draw', () => {
+    const state = openingState('123m456p789sZZ88p9p', { faanMin: 3 });
+    const hint = getTurnCoachingHint(state, 0);
+    expect(formatCoachingBadge(hint, 'en')).toBe('2 of 4 qualify');
+    for (const locale of LOCALES) {
+      expect(formatCoachingSummary(hint, state.rules, locale)).toContain(
+        getMessages(locale).tenpaiSelfDrawOnly,
+      );
+    }
+  });
+
+  it('keeps the self-draw score when localizing the winning tile', () => {
+    const state = openingState('123m 456p 789s 111s FF');
+    const hint = getTurnCoachingHint(state, 0);
+    expect(hint.kind).toBe('tsumo');
+    expect(formatCoachingSummary(hint, state.rules, 'en')).toBe(
+      `Win on Green dragon for ${hint.selfDrawFaan} faan.`,
+    );
+  });
+
+  it('explains how far the discard is from ready and distinguishes unseen copies from the wall', () => {
     const hint = getTurnCoachingHint(discard, 0);
-    expect(formatCoachingSummary(hint, discard.rules, 'en')).toBe(hint.summary);
-    expect(formatCoachingBadge(hint, 'en')).toBe(`${hint.shanten}-shanten · ${hint.ukeire} live`);
+    expect(formatCoachingSummary(hint, discard.rules, 'en')).toContain('from ready');
+    expect(formatCoachingBadge(hint, 'en')).toBe(
+      `${hint.shanten} to ready · ${hint.ukeire} unseen`,
+    );
   });
 
   it('names tiles and waits in Chinese', () => {
@@ -124,7 +195,7 @@ describe('coaching summary and badge', () => {
     expect(formatCoachingSummary(hint, tenpai.rules, 'zh-Hans')).toBe(
       '打九筒即可听牌，听六万、三万。',
     );
-    expect(formatCoachingBadge(hint, 'zh-HK')).toBe(`叫糊 · 餘 ${hint.ukeire} 隻`);
+    expect(formatCoachingBadge(hint, 'zh-HK')).toBe(`叫糊 · ${hint.ukeire} 隻未見`);
   });
 
   it('warns in Chinese when no wait reaches the table minimum', () => {
