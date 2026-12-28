@@ -1006,10 +1006,11 @@ test('the scoring breakdown header names the players, not their seat indices', a
   const card = page.getByTestId('result-veil-card');
   await expect(card).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'View breakdown' }).dispatchEvent('click');
-  const title = page.getByText(/wins — 3 faan/);
+  const dialog = page.getByRole('dialog', { name: /wins — 3 faan/ });
+  const title = dialog.getByRole('heading', { name: /wins — 3 faan/ });
   await expect(title).toBeVisible({ timeout: 10_000 });
   await expect(title).not.toContainText(/Seat \d/);
-  await expect(page.getByText(/Discarded by you/i)).toBeVisible();
+  await expect(dialog.getByText(/Discarded by you/i)).toBeVisible();
   await expect(page.getByText(/by seat \d/i)).toHaveCount(0);
   expect(errors, 'console / page errors').toEqual([]);
 });
