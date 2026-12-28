@@ -30,6 +30,7 @@ export function FilterChip({
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: active, selected: active }}
       aria-checked={active}
+      tabIndex={role === 'checkbox' || active ? 0 : -1}
       style={({ pressed }) => ({
         minHeight: 40,
         minWidth: 40,

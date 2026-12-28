@@ -50,7 +50,19 @@ test.describe('Wave 6 features: daily puzzle, replay review & extended yaku', ()
     await page.getByTestId('puzzle-check-waits').click();
     await expect(result).toBeVisible();
 
-    // Switch to Random Practice (Best Discard) — resets result and deals 14 fresh tiles.
+    // Switch to Practice — auto-selects the matching kind (Find All Waits) and resets the verdict.
+    await page.getByTestId('puzzle-section-practice').click();
+    await expect(page.getByTestId('puzzle-section-practice')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(page.getByTestId('puzzle-mode-random-waits')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(result).not.toBeVisible();
+
+    // Switch to Practice Best Discard — deals 14 fresh tiles.
     await page.getByTestId('puzzle-mode-random-discard').click();
     await expect(page.getByText('Best Discard (14 tiles)', { exact: true })).toBeVisible();
     await expect(result).not.toBeVisible();

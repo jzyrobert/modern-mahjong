@@ -5,7 +5,7 @@ import {
   generateTacticalPuzzle,
 } from '@mahjong/game-logic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { AppState, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import {
@@ -19,13 +19,15 @@ import { LiveRegion } from '../match/TableAnnouncer';
 import { LobbyBackdrop } from '../menu/LobbyBackdrop';
 import { MENU, TYPE, webStyle } from '../menu/theme';
 import { ClaimChallenge } from './ClaimChallenge';
+import { DailyResults } from './DailyResults';
 import { DiscardChallenge } from './DiscardChallenge';
 import { drillSeedKey, formatDrillCategory } from './drillHelpers';
-import { ModeChip, PuzzleModes } from './PuzzleModes';
+import { DrillChip, PuzzleModes } from './PuzzleModes';
 import { PuzzleAnnouncerContext, PuzzleDateContext } from './PuzzleResult';
-import { type Mode, type PuzzleStart, practiceFor } from './puzzleNavigation';
+import { type Mode, nextDailyChallenge, type PuzzleStart, practiceFor } from './puzzleNavigation';
 import { ScoreQuizCard } from './ScoreQuizCard';
 import { buildDailyScoreQuiz, buildPracticeScoreQuiz } from './scoreQuizHelpers';
+import { usePuzzleLayout } from './usePuzzleLayout';
 import { WaitChallenge } from './WaitChallenge';
 
 function deal(
@@ -98,7 +100,8 @@ export function usePuzzleDate() {
 
 export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
   const { t, locale } = useI18n();
-  const compact = useWindowDimensions().width < 840;
+  const { padding, gap, rail, side } = usePuzzleLayout();
+  const focusNext = useRef(false);
   const date = usePuzzleDate();
   const { streak, markDailySolved, markDrillSolved } = usePuzzleStreak();
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -116,8 +119,8 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
     setVerdictAnnouncement((prev) => (prev.text === '' ? prev : { text: '', seq: prev.seq }));
   }, []);
   const announcer = useMemo(() => ({ announceVerdict }), [announceVerdict]);
-  const todaySolvedCount = streak.lastSolvedDate === date ? (streak.solvedModes?.length ?? 0) : 0;
-  const isDailySweep = todaySolvedCount === DAILY_MODES.length;
+  const completed = streak.lastSolvedDate === date ? (streak.solvedModes ?? []) : [];
+  const isDailySweep = completed.length === DAILY_MODES.length;
   const prevSweepDateRef = useRef(date);
   const prevSweepRef = useRef(isDailySweep);
   useEffect(() => {
@@ -135,6 +138,17 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
     }
     prevSweepRef.current = isDailySweep;
   }, [date, isDailySweep, t.puzzleSweep]);
+  // The Next button unmounts with the previous verdict. Keep a keyboard
+  // player in the challenge instead of restarting at the page header.
+  const focusChallenge = useCallback((node: View | null) => {
+    if (!node || !focusNext.current) return;
+    focusNext.current = false;
+    if (typeof HTMLElement !== 'undefined' && node instanceof HTMLElement) {
+      node.focus({ preventScroll: true });
+      node.scrollIntoView({ block: 'start' });
+    }
+  }, []);
+
   const changeMode = (next: Mode) => {
     clearVerdict();
     setMode(next);
@@ -153,7 +167,17 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
   const drill = mode === 'skill-drills';
   const solveKey = `${mode}-${date}-${attempt}-${drillIndex}`;
   const solvedKeyRef = useRef<string | null>(null);
+  const nextDaily = daily ? nextDailyChallenge(mode, completed) : undefined;
   const actions = {
+    dailyStep: nextDaily
+      ? {
+          label: nextDaily === mode ? t.puzzleRetry : t.puzzleNextDaily,
+          onPress: () => {
+            focusNext.current = true;
+            changeMode(nextDaily);
+          },
+        }
+      : undefined,
     daily,
     date,
     onSolve: () => {
@@ -163,6 +187,7 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
       else if (drill) markDrillSolved(category);
     },
     onNext: () => {
+      focusNext.current = true;
       clearVerdict();
       if (drill) setDrillIndex((n) => n + 1);
       else changeMode(daily ? practiceFor[mode] : mode);
@@ -185,18 +210,19 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
           <SafeAreaView style={{ flex: 1 }}>
             <ScrollView
               contentContainerStyle={{
-                padding: compact ? 14 : 28,
-                paddingBottom: 44,
-                gap: compact ? 14 : 22,
+                padding,
+                paddingBottom: side ? 12 : 40,
+                flexDirection: side ? 'row' : 'column',
+                gap,
                 width: '100%',
                 maxWidth: 1000,
                 alignSelf: 'center',
               }}
             >
-              <View role="banner" style={{ gap: compact ? 14 : 22 }}>
+              <View style={{ gap: side ? 8 : gap, ...(side ? { width: rail } : {}) }}>
                 <PuzzleModes dateKey={date} mode={mode} onChange={changeMode} />
               </View>
-              <Main style={{ gap: compact ? 14 : 22 }}>
+              <Main style={{ gap, ...(side ? { flex: 1, minWidth: 0 } : {}) }}>
                 {drill ? (
                   <View testID="drill-category-picker" style={{ gap: 8 }}>
                     <View
@@ -205,13 +231,14 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
                       style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
                     >
                       {DRILL_CATEGORIES.map((cat) => (
-                        <ModeChip
+                        <DrillChip
                           key={cat.id}
                           active={category === cat.id}
                           testID={`drill-category-${cat.id}`}
                           label={formatDrillCategory(cat.id, locale).title}
                           count={drillSolvedCount(streak, cat.id)}
                           onPress={() => {
+                            if (category === cat.id) return;
                             clearVerdict();
                             setCategory(cat.id);
                             setDrillIndex(1);
@@ -227,6 +254,10 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
                 ) : null}
                 <View
                   key={`${date}-${attempt}-${drillIndex}`}
+                  tabIndex={-1}
+                  role="group"
+                  aria-labelledby="puzzle-question"
+                  ref={focusChallenge}
                   testID={
                     drill
                       ? 'drill-card'
@@ -246,6 +277,14 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
                     <DiscardChallenge puzzle={puzzle} {...actions} />
                   )}
                 </View>
+                {daily && completed.length > 0 && (
+                  <DailyResults
+                    key={date + completed.length}
+                    dateKey={date}
+                    completed={completed}
+                    streak={streak.currentStreak}
+                  />
+                )}
               </Main>
             </ScrollView>
           </SafeAreaView>

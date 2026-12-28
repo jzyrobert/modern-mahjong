@@ -7,7 +7,8 @@ import { expect, pinPuzzleDate, test } from './_helpers';
  *      `aria-checked="true"` & `score-quiz-winning-tile`), picks a
  *      `score-quiz-choice-*` button, asserts graded breakdown + tap-to-expand
  *      `score-entry-explanation` + `puzzle-open-calculator` render cleanly,
- *      then switches to `puzzle-mode-practice-score` with zero console/page errors.
+ *      then switches to `puzzle-section-practice` (auto-selecting
+ *      `puzzle-mode-practice-score`) with zero console/page errors.
  *   2. Corrupt `delta-v1` Replay File Graceful Rejection:
  *      opens `/replays` Import modal, supplies a corrupt `delta-v1` JSON via
  *      `import-local-replay-file` (`filechooser`), and verifies the modal stays
@@ -59,11 +60,16 @@ test.describe('Wave 25 features: /puzzle Score the Hand quiz & corrupt delta-v1 
     await expect(firstEntry).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByTestId('score-entry-explanation')).toHaveCount(0);
 
-    // Switch to Practice: Score the Hand — resets verdict and renders 4 fresh choices.
+    // Switch to Practice — auto-selects Score the Hand, resets verdict, and renders 4 fresh choices.
+    await page.getByTestId('puzzle-section-practice').click();
+    await expect(page.getByTestId('puzzle-section-practice')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(page.getByTestId('puzzle-section-daily')).toHaveAttribute('aria-checked', 'false');
     const practiceScoreTab = page.getByTestId('puzzle-mode-practice-score');
-    await practiceScoreTab.click();
     await expect(practiceScoreTab).toHaveAttribute('aria-checked', 'true');
-    await expect(dailyScoreTab).toHaveAttribute('aria-checked', 'false');
+    await expect(dailyScoreTab).toHaveCount(0);
     await expect(result).not.toBeVisible();
     await expect(page.locator('[data-testid^="score-quiz-choice-"]')).toHaveCount(4);
 

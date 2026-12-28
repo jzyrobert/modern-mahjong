@@ -23,6 +23,7 @@ export function ClaimChallenge({
   daily,
   date,
   onNext,
+  dailyStep,
   onSolve,
 }: ChallengeActions & { puzzle: ClaimOrPassPuzzle | YakuhaiTimingDrill }) {
   const melds = ('melds' in puzzle && puzzle.melds) || [];
@@ -142,6 +143,7 @@ export function ClaimChallenge({
           date={date}
           drill={drill}
           onNext={onNext}
+          dailyStep={dailyStep}
         >
           <Text style={TYPE.body}>
             {locale === 'en'

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildReplayFixture } from '../../replay/fixture';
 import { PlaybackProvider, usePlayback } from '../../replay/playback';
 import { useGame } from '../../state/game';
+import { useControlKeys } from '../controlKeys';
 import { useChapters } from './chapters';
 import { GlassScrubber } from './GlassScrubber';
 import { mistakesAround } from './heatmapHelpers';
@@ -49,6 +50,7 @@ let decisions: Decisions;
 
 type TimelineLayout = 'stack' | 'row' | 'two-rows';
 function Player({ layout, mistakes }: { layout: TimelineLayout; mistakes: readonly number[] }) {
+  useControlKeys();
   playback = usePlayback();
   const chapters = useChapters();
   const real = useDecisions();
@@ -137,6 +139,28 @@ it('chooses a focused option on Space instead of starting playback', async () =>
   await press(' ', byLabel('Speed 2x'));
   expect(playback.speed).toBe(2);
   expect(playback.isPlaying).toBe(false);
+});
+
+it('keeps the timeline still while changing speed and POV with the keyboard', async () => {
+  await show('row', [], 6);
+  const position = playback.cursor;
+  const speeds = byLabel('Speed 1x').closest('[role="radiogroup"]')!;
+  expect(speeds.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+  await press('ArrowRight', byLabel('Speed 1x'));
+  expect(document.activeElement).toBe(byLabel('Speed 2x'));
+  expect(playback.speed).toBe(2);
+  await press('End', byLabel('Speed 2x'));
+  expect(playback.cursor).toBe(position);
+  const all = byLabel('POV All');
+  await press('End', all);
+  expect(playback.pov).toBe(3);
+  expect(playback.cursor).toBe(position);
+  await press('ArrowRight', document.activeElement!);
+  expect(document.activeElement).toBe(all);
+  expect(playback.pov).toBe('all');
+  expect(playback.cursor).toBe(position);
+  await press('Home', all);
+  expect(playback.cursor).toBe(position);
 });
 
 it('leaves Space to a focused button, and every key to an open dialog', async () => {

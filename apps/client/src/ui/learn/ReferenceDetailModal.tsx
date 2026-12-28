@@ -121,6 +121,7 @@ export function ReferenceDetailModal({
   useEffect(() => {
     if (!face || Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         goPrev();
@@ -129,8 +130,8 @@ export function ReferenceDetailModal({
         goNext();
       }
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   });
 
   if (!face) return null;

@@ -445,6 +445,7 @@ function Segment<T extends string>({
       accessibilityLabel={m.labelled(groupLabel, o.label)}
       accessibilityState={{ selected, checked: selected }}
       aria-checked={selected}
+      tabIndex={selected ? 0 : -1}
       testID={testID}
       {...hoverProps}
       style={({ pressed }) => ({
@@ -500,6 +501,7 @@ function SkinChip({
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected, checked: selected }}
       aria-checked={selected}
+      tabIndex={selected ? 0 : -1}
       testID={testID}
       {...hoverProps}
       style={({ pressed }) => ({

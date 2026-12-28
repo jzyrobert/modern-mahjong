@@ -1,6 +1,6 @@
 import { type Tile as MTile, type PatternQuiz, sameTile, tileId } from '@mahjong/game-logic';
 import { useState } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { patternLabel } from '../../i18n/patterns';
 import { formatDecomposedGroupLabel } from '../calculator/calculatorHelpers';
@@ -15,12 +15,14 @@ import {
   buildScoreQuizContextBadges,
   gradeScoreQuizChoice,
 } from './scoreQuizHelpers';
+import { usePuzzleLayout } from './usePuzzleLayout';
 
 export function ScoreQuizCard({
   quiz,
   daily,
   onSolve,
   onNext,
+  dailyStep,
 }: ChallengeActions & { quiz: PatternQuiz }) {
   const { t, m, locale } = useI18n();
   const [pickedFaan, setPicked] = useState<number | null>(null);
@@ -30,7 +32,7 @@ export function ScoreQuizCard({
   const limitNote = faanLimitNote(quiz.correctFaan, quiz.breakdown, locale);
   const badges = buildScoreQuizContextBadges(quiz, locale);
   if (quiz.lastTile) badges.push(`${t.puzzleWall} · 0`);
-  const { width } = useWindowDimensions();
+  const { tableWidth: width } = usePuzzleLayout();
   const qTileW = width < 390 ? 27 : width < 560 ? 30 : 40;
   const qTileH = Math.round((qTileW * 50) / 36);
   const renderTile = (tile: MTile) => {
@@ -211,6 +213,7 @@ export function ScoreQuizCard({
           daily={daily}
           calculatorPath={buildScoreQuizCalculatorPath(quiz)}
           onNext={onNext}
+          dailyStep={dailyStep}
         >
           <View style={{ gap: 6 }}>
             {quiz.breakdown.map((entry, idx) => {

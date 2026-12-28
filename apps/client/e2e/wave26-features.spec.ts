@@ -13,7 +13,8 @@ import { expect, pinPuzzleDate, test } from './_helpers';
  *      carrying `&last=1&kong=2` and `&selfDraw=0&rob=1` to confirm state
  *      hydrates cleanly across reloads.
  *   3. `/puzzle` → `/calculator` Situational Deep-Link Parity: opens `/puzzle`
- *      `"Score the Hand!"` practice mode (`puzzle-mode-practice-score`), grades
+ *      `"Score the Hand!"` practice mode (`puzzle-section-practice` →
+ *      `puzzle-mode-practice-score`), grades
  *      the quiz, clicks `"Explore in Calculator"` (`puzzle-open-calculator`),
  *      and verifies `/calculator` opens with the exact matching faan total.
  *   4. `/tiles` → `/calculator` rule examples: "Try in Calculator" on a scoring
@@ -163,6 +164,11 @@ test.describe('Wave 26 features: /calculator hand upgrades, situational win togg
     await page.goto('/puzzle');
     await expect(page.getByTestId('puzzle-screen')).toBeVisible({ timeout: 15_000 });
 
+    await page.getByTestId('puzzle-section-practice').click();
+    await expect(page.getByTestId('puzzle-section-practice')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     const practiceScoreTab = page.getByTestId('puzzle-mode-practice-score');
     await practiceScoreTab.click();
     await expect(practiceScoreTab).toHaveAttribute('aria-checked', 'true');

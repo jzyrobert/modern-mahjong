@@ -1018,6 +1018,7 @@ export function CalculatorScreen() {
                       .join(' · ')}
                     accessibilityState={{ checked: isSelected, selected: isSelected }}
                     aria-checked={isSelected}
+                    tabIndex={isSelected ? 0 : -1}
                     onPress={() => setSelectedDiscardFace(fk)}
                     style={({ pressed }) => ({
                       flexDirection: 'row',
@@ -1495,6 +1496,7 @@ function ChipRadios<T extends string | number | boolean | null>({
               accessibilityRole="radio"
               accessibilityState={{ checked: active, selected: active, disabled }}
               aria-checked={active}
+              tabIndex={active && !disabled ? 0 : -1}
               aria-disabled={disabled || undefined}
               disabled={disabled}
               onPress={() => onSelect(opt.value)}

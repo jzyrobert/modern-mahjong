@@ -163,6 +163,7 @@ function ExplanationBody({ state, hint }: Pick<ExplanationProps, 'state' | 'hint
                   accessibilityLabel={tileName(tile, locale)}
                   accessibilityState={{ checked: selected }}
                   aria-checked={selected}
+                  tabIndex={selected ? 0 : -1}
                   onPress={() => setIndex(i)}
                   style={({ pressed }) => ({
                     minHeight: 44,

@@ -8,6 +8,7 @@ import { Main } from '../Main';
 import { filterScoringRulesByCategory } from '../match/scoringRulesFilter';
 import { BackButton } from '../menu/BackButton';
 import { GlassButton } from '../menu/MenuButtons';
+import { SegmentedControl } from '../menu/SegmentedControl';
 import { CONTROL_WEIGHT, glass, heading, MENU, TYPE } from '../menu/theme';
 import { useBackButton } from '../useGoBack';
 import { FAMILIES, type Face } from './faces';
@@ -125,40 +126,6 @@ export function ReferenceScreen() {
     </Pressable>
   );
 
-  const renderSegment = (segMode: ReferenceMode, label: string, testID: string) => {
-    const selected = mode === segMode;
-    return (
-      <Pressable
-        testID={testID}
-        onPress={() => setMode(segMode)}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ selected }}
-        aria-pressed={selected}
-        style={({ pressed }) => ({
-          ...(compactHeader ? { flex: 1 } : { minWidth: 108, flexShrink: 0 }),
-          minHeight: 44,
-          paddingHorizontal: 14,
-          borderRadius: 10,
-          backgroundColor: selected ? MENU.gold : pressed ? MENU.fillHi : 'transparent',
-          alignItems: 'center',
-          justifyContent: 'center',
-        })}
-      >
-        <Text
-          numberOfLines={1}
-          style={{
-            fontSize: 13,
-            fontWeight: selected ? '700' : CONTROL_WEIGHT,
-            color: selected ? MENU.goldInk : MENU.text,
-          }}
-        >
-          {label}
-        </Text>
-      </Pressable>
-    );
-  };
-
   return (
     <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
       <SafeAreaView style={{ flex: 1, backgroundColor: MENU.void0 }}>
@@ -202,20 +169,16 @@ export function ReferenceScreen() {
                   </Text>
                 </View>
 
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    padding: 3,
-                    borderRadius: 12,
-                    borderWidth: 1,
-                    borderColor: MENU.hairline,
-                    backgroundColor: MENU.fill,
-                    gap: 4,
-                  }}
-                >
-                  {renderSegment('lookup', t.tilesLookup, 'lookup-mode')}
-                  {renderSegment('pocket', t.tilesPocketCard, 'pocket-mode')}
-                </View>
+                <SegmentedControl<ReferenceMode>
+                  name={t.tileReference}
+                  stretch={compactHeader}
+                  selected={mode}
+                  onSelect={setMode}
+                  options={[
+                    { value: 'lookup', label: t.tilesLookup, testID: 'lookup-mode' },
+                    { value: 'pocket', label: t.tilesPocketCard, testID: 'pocket-mode' },
+                  ]}
+                />
               </View>
 
               {mode === 'lookup' && (

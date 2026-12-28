@@ -353,6 +353,7 @@ export function ReplayLibrary() {
                       accessibilityRole="tab"
                       accessibilityState={{ selected: active }}
                       aria-selected={active}
+                      tabIndex={active ? 0 : -1}
                       onPress={() => setTab(item.id)}
                       style={({ pressed }) => ({
                         ...CHIP,
@@ -1519,6 +1520,7 @@ function FilterBar({
               accessibilityLabel={r.filterBy(r.filter[opt])}
               accessibilityState={{ selected: active, checked: active }}
               aria-checked={active}
+              tabIndex={active ? 0 : -1}
               style={({ pressed }) => ({
                 ...CHIP,
                 paddingHorizontal: 11,
@@ -1670,6 +1672,7 @@ function CommunityControls({
                 accessibilityRole="radio"
                 accessibilityState={{ selected: active, checked: active }}
                 aria-checked={active}
+                tabIndex={active ? 0 : -1}
                 style={({ pressed }) => ({
                   ...communityChip,
                   paddingHorizontal: chipPadX,
@@ -1744,6 +1747,7 @@ function CommunityControls({
                   accessibilityRole="radio"
                   accessibilityState={{ selected: active, checked: active }}
                   aria-checked={active}
+                  tabIndex={active ? 0 : -1}
                   style={({ pressed }) => ({
                     ...communityChip,
                     paddingHorizontal: chipPadX,
@@ -1786,6 +1790,7 @@ function CommunityControls({
                   accessibilityRole="radio"
                   accessibilityState={{ selected: active, checked: active }}
                   aria-checked={active}
+                  tabIndex={active ? 0 : -1}
                   style={({ pressed }) => ({
                     ...communityChip,
                     borderRadius: 10,

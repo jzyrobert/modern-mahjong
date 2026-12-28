@@ -557,6 +557,7 @@ function Segment({
       accessibilityLabel={label}
       accessibilityState={{ checked: active }}
       aria-checked={active}
+      tabIndex={active ? 0 : -1}
       style={({ pressed }) => ({
         minWidth: narrow ? 24 : 30,
         height: 32,

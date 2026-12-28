@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from 'react';
-import { Text, useWindowDimensions, View } from 'react-native';
+import { Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { copyText } from '../../copyText';
 import { useI18n } from '../../i18n';
@@ -10,6 +10,7 @@ import { GlassButton } from '../menu/MenuButtons';
 import { heading, MENU, TYPE, webStyle } from '../menu/theme';
 import { type DailyProgress, dailySummary } from './dailySummary';
 import { PuzzleAnnouncerContext } from './PuzzleResult';
+import { usePuzzleLayout } from './usePuzzleLayout';
 
 function ShareIcon() {
   return (
@@ -28,7 +29,7 @@ function ShareIcon() {
 export function DailyResults(progress: DailyProgress) {
   const { t } = useI18n();
   const hasScreenAnnouncer = useContext(PuzzleAnnouncerContext) !== null;
-  const compact = useWindowDimensions().width < 540;
+  const compact = usePuzzleLayout().tableWidth < 540;
   const sweep = progress.completed.length === DAILY_MODES.length;
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'manual'>('idle');
   const sweepText = sweep ? `${t.puzzleSweep} · 4/4` : '';
@@ -124,7 +125,7 @@ export function DailyResults(progress: DailyProgress) {
             size="sm"
             style={{
               minWidth: 210,
-              minHeight: 40,
+              minHeight: 44,
               borderColor: MENU.goldEdge,
               backgroundColor: '#162b22',
             }}
