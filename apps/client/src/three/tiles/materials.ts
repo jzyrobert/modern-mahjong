@@ -28,15 +28,11 @@ export interface TileMaterialUniforms {
   uBackColor2: { value: Color };
   uHighlightColor: { value: Color };
   /**
-   * Back-face finish. The printed back of a real tile is a matte inlay,
-   * not lacquered ivory, and under a bright key + env the glossy default
-   * washes the skin colour toward white. `uBackClearcoat` scales the
-   * material's clearcoat *and* sheen on the −Z face (1 = same as the body);
-   * `uBackRoughness` is the absolute roughness there (defaults to the
-   * body roughness, so stock behaviour is unchanged until a caller
-   * opts in — see `setTileBackFinish`).
+   * Absolute roughness of the printed back. Defaults to the body
+   * roughness until a caller opts in (see `setTileBackFinish`). The back
+   * keeps the body's clearcoat and sheen, which the skin colours and
+   * preview lights are tuned against.
    */
-  uBackClearcoat: { value: number };
   uBackRoughness: { value: number };
   /**
    * Second back colour, selected per instance by `aBackVariant` (1):
@@ -156,7 +152,6 @@ export function createTileMaterial(
     // A saturated lacquer gold: the cue rim must read *gold* on an
     // ivory face under the bright key + ACES, not a whiter white.
     uHighlightColor: { value: new Color('#f3b74a') },
-    uBackClearcoat: { value: 1 },
     uBackRoughness: { value: TILE_BODY_ROUGHNESS },
     uDeadBack: { value: dead.top },
     uDeadBack2: { value: dead.bottom },
@@ -168,10 +163,9 @@ export function createTileMaterial(
     color: 0xffffff,
     roughness: TILE_BODY_ROUGHNESS,
     metalness: 0.0,
-    // Satin face, polished bevels: clearcoat is scaled down on the
-    // flat +Z face in the fragment shader so the key light doesn't wash
-    // out the row (even face luminance across the held hand), while
-    // bevels and edges keep the coat for thin polished bevel glints.
+    // Satin ivory, matte ink, polished bevels: the fragment shader
+    // scales these down on the flat +Z face and removes every reflection
+    // over the ink, so the key light can't wash out the held hand.
     clearcoat: 0.45,
     clearcoatRoughness: 0.35,
     sheen: 0.12,
@@ -239,7 +233,6 @@ export function createTileMaterial(
         uniform vec3 uBackColor;
         uniform vec3 uBackColor2;
         uniform vec3 uHighlightColor;
-        uniform float uBackClearcoat;
         uniform float uBackRoughness;
         uniform float uBackGradAmount;
         uniform vec3 uDeadBack;
@@ -359,12 +352,22 @@ export function createTileMaterial(
         roughnessFactor = mix(roughnessFactor, uBackRoughness, showBack);`,
       )
       .replace(
-        'material.clearcoat = clearcoat;',
-        'material.clearcoat = clearcoat * mix(mix(1.0, 0.25, showFace), uBackClearcoat, showBack);',
-      )
-      .replace(
-        'material.sheenColor = sheenColor;',
-        'material.sheenColor = sheenColor * mix(1.0, uBackClearcoat, showBack);',
+        '#include <lights_physical_fragment>',
+        `#include <lights_physical_fragment>
+        // Chunks are still unexpanded in onBeforeCompile, so scale the
+        // material here instead of replacing lines inside the chunk.
+        // Printed ink is matte (inkMask 0): any reflection over dark
+        // paint reads as haze. Ivory keeps a satin coat, bevels and
+        // backs the full one.
+        material.specularColor *= inkMask;
+        material.specularColorBlended *= inkMask;
+        material.specularF90 *= inkMask;
+        #ifdef USE_CLEARCOAT
+          material.clearcoat *= inkMask * mix(1.0, 0.25, showFace);
+        #endif
+        #ifdef USE_SHEEN
+          material.sheenColor *= inkMask;
+        #endif`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -377,7 +380,7 @@ export function createTileMaterial(
   };
   // Distinct cache key so three doesn't share the program with a stock
   // MeshPhysicalMaterial.
-  mat.customProgramCacheKey = () => 'mahjong-tile-v13';
+  mat.customProgramCacheKey = () => 'mahjong-tile-v15';
   return mat;
 }
 
@@ -394,15 +397,13 @@ export function setTileBackSkin(
 }
 
 /**
- * Matte finish for the tile back (−Z face). `clearcoat` scales the
- * body clearcoat (0 = none), `roughness` is absolute. Uniform writes —
- * no recompile.
+ * Rougher finish for the tile back (−Z face). `roughness` is absolute.
+ * A uniform write, no recompile.
  */
 export function setTileBackFinish(
   mat: MeshPhysicalMaterial & { tileUniforms: TileMaterialUniforms },
-  finish: { clearcoat: number; roughness: number },
+  finish: { roughness: number },
 ): void {
-  mat.tileUniforms.uBackClearcoat.value = finish.clearcoat;
   mat.tileUniforms.uBackRoughness.value = finish.roughness;
 }
 

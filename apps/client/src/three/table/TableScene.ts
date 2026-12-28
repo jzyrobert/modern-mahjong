@@ -241,12 +241,12 @@ export interface TableSceneOptions {
 /** `SceneHost` pool shared by the waiting table and the match table. */
 export const TABLE_POOL_KEY = 'table';
 /**
- * Tile-back finish: a matte inlay (clearcoat almost off, rough) so the
+ * Tile-back finish: rougher than the ivory body so the
  * blue / plum skin reads as its swatch colour under the bright key and
  * env instead of washing to near-white at the gradient's light end
  * (round-2: opponents' racks looked like white sticks).
  */
-export const TABLE_BACK_FINISH = { clearcoat: 0.12, roughness: 0.72 } as const;
+export const TABLE_BACK_FINISH = { roughness: 0.72 } as const;
 /**
  * Back gradient range on the table (`materials.setTileBackGradient`):
  * 0.55 keeps a wall stack's light end a readable blue instead of washing

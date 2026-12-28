@@ -1014,67 +1014,95 @@ test('the scoring breakdown header names the players, not their seat indices', a
   expect(errors, 'console / page errors').toEqual([]);
 });
 
-test('phone hand row: tile faces and glyph ink stay even across the row (no specular wash)', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 412, height: 700 });
-  const errors: string[] = [];
-  await startSolo(page, errors);
-  await waitForDealSettled(page);
-  await page.waitForTimeout(600);
-  // Near (front) row of the two-row held hand: the tiles the steep phone
-  // camera looks at almost face-on, where the key light's specular lobe
-  // used to wash the right-hand faces and grey their ink (round-FB3
-  // feedback: "the hand tiles fade in colour towards the right").
-  const boxes = await handTileBoxes(page);
-  const rowY = Math.max(...boxes.map((b) => b.y));
-  const near = boxes.filter((b) => Math.abs(b.y - rowY) < 8).sort((a, b) => a.x - b.x);
-  expect(near.length).toBeGreaterThanOrEqual(5);
-  const shot = await page.screenshot({ fullPage: false });
-  const dpr = 2.625;
-  const stats = await page.evaluate(
-    async ({ png, rects, scale }) => {
-      const img = new Image();
-      img.src = `data:image/png;base64,${png}`;
-      await img.decode();
-      const c = document.createElement('canvas');
-      c.width = img.width;
-      c.height = img.height;
-      const ctx = c.getContext('2d');
-      if (!ctx) throw new Error('no 2d context');
-      ctx.drawImage(img, 0, 0);
-      return rects.map((r) => {
-        // Inner face: skip the bevel and the ring/lift margins.
-        const x = Math.round((r.x + r.width * 0.2) * scale);
-        const w = Math.round(r.width * 0.6 * scale);
-        const y = Math.round((r.y + r.height * 0.25) * scale);
-        const h = Math.round(r.height * 0.55 * scale);
-        const d = ctx.getImageData(x, y, w, h).data;
-        const lum: number[] = [];
-        for (let i = 0; i < d.length; i += 4)
-          lum.push(0.2126 * (d[i] ?? 0) + 0.7152 * (d[i + 1] ?? 0) + 0.0722 * (d[i + 2] ?? 0));
-        lum.sort((a, b) => a - b);
-        return {
-          face: lum[Math.floor(lum.length * 0.85)] ?? 0,
-          ink: lum[Math.floor(lum.length * 0.05)] ?? 0,
+test.describe('phone hand ink', () => {
+  // The scene caps its pixel ratio at 2, so at 2 the screenshot holds the
+  // canvas pixels unscaled. At 1 the thin strokes blur into the face.
+  test.use({ deviceScaleFactor: 2 });
+
+  test('phone hand row: tile faces and glyph ink stay even across the row (no specular wash)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 412, height: 700 });
+    const errors: string[] = [];
+    await startSolo(page, errors);
+    await waitForDealSettled(page);
+    await page.waitForTimeout(600);
+    // Both rows of the held hand: the steep phone camera looks at them
+    // almost face-on, where the key light's specular lobe can wash the
+    // faces and grey their ink, worst towards the right.
+    const tiles = await page.getByTestId('own-hand-tile').evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        const label = (el.getAttribute('aria-label') ?? '?').split(',')[0] ?? '?';
+        return { label, x: r.left, y: r.top, width: r.width, height: r.height };
+      }),
+    );
+    const rowY = Math.max(...tiles.map((t) => t.y));
+    const near = tiles.filter((t) => rowY - t.y < t.height / 2);
+    expect(near.length, 'front row').toBeGreaterThanOrEqual(5);
+    expect(tiles.length - near.length, 'back row').toBeGreaterThanOrEqual(5);
+    const shot = await page.screenshot({ fullPage: false });
+    const stats = await page.evaluate(
+      async ({ png, rects }) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${png}`;
+        await img.decode();
+        const scale = img.width / window.innerWidth;
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        const ctx = c.getContext('2d');
+        if (!ctx) throw new Error('no 2d context');
+        ctx.drawImage(img, 0, 0);
+        const linear = (v: number) => {
+          const u = v / 255;
+          return u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4;
         };
-      });
-    },
-    { png: shot.toString('base64'), rects: near, scale: dpr },
-  );
-  const faces = stats.map((s) => s.face);
-  expect(
-    Math.max(...faces) - Math.min(...faces),
-    `face luminance ${faces.join(' ')}`,
-  ).toBeLessThanOrEqual(12);
-  // Ink darkness depends on the glyph colour (bamboo green vs. black
-  // winds), so compare the darkest three tiles — the black-ink ones — to
-  // each other: a specular wash lifts the right-most well above the rest.
-  const inks = stats.map((s) => s.ink).sort((a, b) => a - b);
-  expect((inks[2] ?? 0) - (inks[0] ?? 0), `ink luminance ${inks.join(' ')}`).toBeLessThanOrEqual(
-    28,
-  );
-  expect(errors, 'console / page errors').toEqual([]);
+        const at = (sorted: number[], q: number) => sorted[Math.floor(sorted.length * q)] ?? 0;
+        return rects.map((r) => {
+          // Inner face: skip the bevel and the ring/lift margins.
+          const x = Math.round((r.x + r.width * 0.2) * scale);
+          const w = Math.round(r.width * 0.6 * scale);
+          const y = Math.round((r.y + r.height * 0.25) * scale);
+          const h = Math.round(r.height * 0.55 * scale);
+          const d = ctx.getImageData(x, y, w, h).data;
+          const luma: number[] = [];
+          const luminance: number[] = [];
+          for (let i = 0; i < d.length; i += 4) {
+            const [red, green, blue] = [d[i] ?? 0, d[i + 1] ?? 0, d[i + 2] ?? 0];
+            luma.push(0.2126 * red + 0.7152 * green + 0.0722 * blue);
+            luminance.push(0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue));
+          }
+          luma.sort((a, b) => a - b);
+          luminance.sort((a, b) => a - b);
+          return {
+            label: r.label,
+            face: at(luma, 0.85),
+            // WCAG contrast of the glyph's solid ink on its own face.
+            contrast: (at(luminance, 0.85) + 0.05) / (at(luminance, 0.02) + 0.05),
+          };
+        });
+      },
+      { png: shot.toString('base64'), rects: tiles },
+    );
+    const report = stats
+      .map((s) => `${s.label}: face ${s.face.toFixed(0)}, contrast ${s.contrast.toFixed(2)}`)
+      .join('\n');
+    const faces = stats.map((s) => s.face);
+    expect(Math.min(...faces), `faces are lit\n${report}`).toBeGreaterThan(180);
+    expect(
+      Math.max(...faces) - Math.min(...faces),
+      `face luminance spread\n${report}`,
+    ).toBeLessThanOrEqual(12);
+    // An absolute floor for every tile: comparing tiles with each other
+    // misses a wash that greys them all. Washed hands fell to about 1.8 on
+    // the right; clean green ink, the palest on these tiles, is above 6.
+    expect(
+      Math.min(...stats.map((s) => s.contrast)),
+      `weakest ink contrast\n${report}`,
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(errors, 'console / page errors').toEqual([]);
+  });
 });
 
 /**

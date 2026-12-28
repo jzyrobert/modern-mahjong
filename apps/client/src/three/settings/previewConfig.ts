@@ -130,11 +130,11 @@ export const PREVIEW_LIGHTS = {
   envIntensity: 0.3,
 } as const;
 
-/** Matte back inlay: no lacquer, cloth-like roughness. (0.8 was tried
+/** Back inlay: cloth-like roughness under the body's coat. (0.8 was tried
  *  for the far-edge lift: it spread the specular over the whole back
  *  and lifted plum's green by ~10 sRGB units — the lift is the bevel
  *  catching the key, not the roughness.) */
-export const PREVIEW_BACK_FINISH = { clearcoat: 0.12, roughness: 0.72 } as const;
+export const PREVIEW_BACK_FINISH = { roughness: 0.72 } as const;
 
 /**
  * Tile-back albedo compensation. Under the preview's lighting a mid-tone

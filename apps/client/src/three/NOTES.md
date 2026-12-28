@@ -179,14 +179,18 @@ before touching anything under `apps/client/src/three/`.
   pixel-identical. A 1.25-texel step at depth 0.9 was invisible on the
   phone (two texels per device px); judge any retune on a ≥ 3× crop of
   `match-my-turn` at phone and desktop against `dist-before`, and keep
-  the phone luminance guard in `three-table.spec.ts` green.
-- **Tile finish is satin, not lacquer** (`src/three/tiles/materials.ts`:
-  body roughness 0.5, clearcoat 0.3 / 0.45). The steep phone camera
-  looks at the held hand almost face-on, so a glossy body put the key
-  light's specular lobe across the right-hand faces and greyed their
-  ink (round-FB3 "tiles fade toward the right"). Moving the light only
-  moves the wash; keep the finish and the e2e luminance guard in
-  `three-table.spec.ts` (face spread ≤ 12, darkest-ink spread ≤ 28).
+  the phone luminance guard in
+  [`three-table-layout.spec.ts`](../../e2e/three-table-layout.spec.ts) green.
+- **Ivory is satin, ink is matte** (`src/three/tiles/materials.ts`).
+  Body roughness is 0.52. Clearcoat is 0.45 on the bevels and a quarter
+  of that on the printed face. Ink takes no specular, clearcoat or sheen.
+  The scaling sits after `#include <lights_physical_fragment>` because
+  `onBeforeCompile` sees unexpanded includes, where replacing a line
+  inside a chunk silently does nothing. The steep phone camera looks at
+  the held hand almost face-on, so reflections greyed the ink toward the
+  right of both rows. Moving the light only moves the wash. Keep the
+  finish and the "phone hand row" luminance guard in
+  [`three-table-layout.spec.ts`](../../e2e/three-table-layout.spec.ts).
 - **Walls are a yawed pinwheel** (`layout.WALL_STAGGER` + `WALL_YAW`,
   round-4 feedback): every 17-stack run is shifted 2.0 units along its
   own axis toward its owner's right and turned 2.5° about its centre
