@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../../state/game';
 import { ClaimAnnouncementToast } from './ClaimAnnouncementToast';
 
+// Both board views give players the same time to read each call.
+const DISPLAY_MS = 2_800;
+
 interface FakeTimingRecord {
   toValue: number;
   duration: number;
@@ -140,7 +143,7 @@ describe('ClaimAnnouncementToast reduced motion', () => {
     await act(async () => animMock.timings[0]?.finish());
 
     await act(async () => {
-      vi.advanceTimersByTime(2_200);
+      vi.advanceTimersByTime(DISPLAY_MS);
     });
     expect(animMock.timings).toHaveLength(2);
     expect(animMock.timings[1]).toMatchObject({ toValue: 0, duration: 220 });
@@ -164,7 +167,7 @@ describe('ClaimAnnouncementToast reduced motion', () => {
 
     // Still visible before the auto-dismiss timeout expires.
     await act(async () => {
-      vi.advanceTimersByTime(2_199);
+      vi.advanceTimersByTime(DISPLAY_MS - 1);
     });
     expect(host.querySelector('[data-testid="toast-card"]')).not.toBeNull();
 
@@ -194,7 +197,7 @@ describe('ClaimAnnouncementToast reduced motion', () => {
     expect(animMock.setValueCalls).toEqual([1]);
 
     await act(async () => {
-      vi.advanceTimersByTime(2_200);
+      vi.advanceTimersByTime(DISPLAY_MS);
     });
     expect(animMock.setValueCalls).toEqual([1, 0]);
     expect(host.querySelector('[data-testid="toast-card"]')).toBeNull();
@@ -209,7 +212,7 @@ describe('ClaimAnnouncementToast reduced motion', () => {
     });
     await act(async () => animMock.timings[0]?.finish());
     await act(async () => {
-      vi.advanceTimersByTime(2_200);
+      vi.advanceTimersByTime(DISPLAY_MS);
     });
     const oldFadeOut = animMock.timings[1];
     expect(oldFadeOut).toMatchObject({ toValue: 0, duration: 220 });
@@ -232,7 +235,7 @@ describe('ClaimAnnouncementToast reduced motion', () => {
     // New toast finishes its full fade-in + duration + fade-out cycle cleanly.
     await act(async () => animMock.timings[2]?.finish());
     await act(async () => {
-      vi.advanceTimersByTime(2_200);
+      vi.advanceTimersByTime(DISPLAY_MS);
     });
     await act(async () => animMock.timings[3]?.forceFinish(undefined));
     expect(host.querySelector('[data-testid="toast-card"]')).toBeNull();

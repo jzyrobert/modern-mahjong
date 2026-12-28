@@ -1,6 +1,6 @@
 import { TOTAL_TILES } from '@mahjong/game-logic';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { TILE_D, TILE_H } from '../../tiles/geometry';
 import {
   computeLayout,
@@ -23,6 +23,9 @@ import {
   lobbyCameraFor,
   waitingTableState,
 } from './LobbyTableBackdrop';
+
+// Use the browser platform for the renderer's WebGL failure handler.
+vi.mock('react-native', () => ({ Platform: { OS: 'web' } }));
 
 const OPTS = { sortMode: 'suit' as const, manualOrder: [], drawnTileId: null, reveal: false };
 

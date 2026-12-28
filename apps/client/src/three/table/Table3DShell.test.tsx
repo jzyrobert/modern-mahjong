@@ -21,7 +21,8 @@ vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => safeAreaInsets,
 }));
 
-// Stub heavy classic HUD modals/overlays and SVG glyph wrappers not under test.
+// The HUD buttons still mount. The glyphs themselves need the native SVG runtime.
+vi.mock('../../ui/menu/icons', () => ({ MenuIcon: () => null, SettingsIcon: () => null }));
 vi.mock('../../ui/TileGlyph', () => ({ TileGlyph: () => null }));
 vi.mock('../../ui/match/ReadyHandBadge', () => ({ ReadyHandBadge: () => null }));
 vi.mock('../../ui/match/GameStatusBar', () => ({ WALL_LOW_THRESHOLD: 20 }));
