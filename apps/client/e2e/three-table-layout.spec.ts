@@ -795,14 +795,13 @@ test('landscape opening rolls sit in one row clear of the chrome', async ({ page
   expect(box.height).toBeLessThanOrEqual(160);
   expect(box.width).toBeGreaterThan(480);
   await expect(page.getByTestId('own-hand-tile').first()).toBeAttached();
-  // Hidden hit-targets (tiles still in flight) report an empty box — skip them.
-  const handTop = await page.getByTestId('own-hand-tile').evaluateAll((els) => {
-    const tops = els
-      .map((el) => el.getBoundingClientRect())
-      .filter((r) => r.height > 0)
-      .map((r) => r.top);
-    return tops.length ? Math.min(...tops) : Number.POSITIVE_INFINITY;
-  });
+  // Measure the hand row after the deal. A moving tile can cross the
+  // overlay on its way to its slot, and an empty row cannot prove clearance.
+  await waitForDealSettled(page);
+  const hand = await handTileBoxes(page);
+  expect(hand.length).toBeGreaterThanOrEqual(13);
+  expect(hand.every((tile) => tile.height > 0)).toBe(true);
+  const handTop = Math.min(...hand.map((tile) => tile.y));
   expect(box.y + box.height).toBeLessThanOrEqual(handTop - 12);
   // The dismiss hint is its own exact text node (recipes tap it).
   await expect(glass.getByText('Tap anywhere to dismiss', { exact: true })).toBeVisible();

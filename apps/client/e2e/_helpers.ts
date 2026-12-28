@@ -125,6 +125,17 @@ export const hermeticTest = base.extend({
   },
 });
 
+/** Exercise the automatic table view on a low-power device. The lobby
+ * background stays flat, leaving the live settings preview as the only
+ * WebGL canvas and the only source of performance samples. */
+export async function visitPreviewLobby(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'hardwareConcurrency', { value: 4, configurable: true });
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('lobby-settings-button')).toBeVisible({ timeout: 15_000 });
+}
+
 export const test = hermeticTest.extend({
   // Wrap `browser.newContext` so the multi-context online specs
   // (`online-*`, `lobby-browser`) inherit the same init script as the
