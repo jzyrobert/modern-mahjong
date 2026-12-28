@@ -129,21 +129,41 @@ for (const [name, viewport, locale] of [
       await page.evaluate(async () => {
         await document.fonts.ready;
       });
-      const clipped = await page
-        .locator('button[data-testid^="lesson-"]')
-        .evaluateAll((buttons) =>
-          buttons
-            .filter((button) =>
-              Array.from(button.querySelectorAll<HTMLElement>('*')).some(
-                (text) =>
-                  text.childElementCount === 0 &&
-                  text.textContent?.trim() &&
-                  text.scrollHeight > text.clientHeight + 1,
-              ),
-            )
-            .map((button) => button.getAttribute('data-testid')),
-        );
-      expect(clipped).toEqual([]);
+      const clipped = () =>
+        page
+          .locator('button[data-testid^="lesson-"]')
+          .evaluateAll((buttons) =>
+            buttons
+              .filter((button) =>
+                Array.from(button.querySelectorAll<HTMLElement>('*')).some(
+                  (text) =>
+                    text.childElementCount === 0 &&
+                    text.textContent?.trim() &&
+                    (text.scrollHeight > text.clientHeight + 1 ||
+                      text.scrollWidth > text.clientWidth + 1),
+                ),
+              )
+              .map((button) => button.getAttribute('data-testid')),
+          );
+      expect(await clipped()).toEqual([]);
+      if (name === 'small phone') {
+        // Wider text must increase the row height even with a compact system font.
+        const spacing = await page.addStyleTag({
+          content:
+            '[data-testid="lesson-rail"] button * { letter-spacing: 0.12em !important; word-spacing: 0.16em !important; }',
+        });
+        expect(await clipped()).toEqual([]);
+        // The scroller must also leave the 4px keyboard outline visible.
+        const clearance = await page.getByTestId('lesson-rail').evaluate((rail) => {
+          const bounds = rail.getBoundingClientRect();
+          const card = rail.querySelector('button')!.getBoundingClientRect();
+          return Math.min(card.top - bounds.top, bounds.bottom - card.bottom);
+        });
+        expect(clearance).toBeGreaterThanOrEqual(4);
+        await spacing.evaluate((style) => {
+          style.parentNode?.removeChild(style);
+        });
+      }
     }
     await check(page, 'tutorial lessons', true);
 

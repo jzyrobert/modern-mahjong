@@ -87,7 +87,8 @@ function useLessonA11y(item: LessonItem, showBlurb = false) {
   };
 }
 
-/** Rail card (phone): index + tick, title, two-line blurb. */
+/** The tallest lesson sizes the phone rail. Font metrics and text spacing
+ * vary by browser, so both the title and description need to wrap freely. */
 export function LessonCard({
   item,
   onPress,
@@ -124,13 +125,10 @@ export function LessonCard({
       </View>
       <Text
         style={[TYPE.sans, { fontSize: 13, lineHeight: 17, fontWeight: '700', color: MENU.text }]}
-        numberOfLines={2}
       >
         {item.title}{' '}
       </Text>
-      <Text style={[TYPE.small, { lineHeight: 15 }]} numberOfLines={2}>
-        {item.blurb}
-      </Text>
+      <Text style={[TYPE.small, { lineHeight: 15 }]}>{item.blurb}</Text>
     </Pressable>
   );
 }
@@ -204,6 +202,10 @@ interface PickerProps {
 /** Trailing fade of the lesson rail, CSS px past the gutter. */
 export const LESSON_RAIL_FADE_PX = 36;
 
+// The horizontal scroller clips at both vertical edges. Allow the 5px
+// focus ring and 2px hover lift inside it, preserving the surrounding gap.
+const RAIL_CLEARANCE = 7;
+
 /**
  * Horizontal card row — phone. Bleeds to the card edge with `gutter`
  * px of side padding on both ends (symmetric inset), and on web the
@@ -220,13 +222,18 @@ export function LessonRail({ items, onStart, gutter = 12 }: PickerProps & { gutt
       testID="lesson-rail"
       style={{
         marginHorizontal: -gutter,
+        marginVertical: -RAIL_CLEARANCE,
         ...webStyle({ maskImage: fade, WebkitMaskImage: fade }),
       }}
     >
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: gutter, gap: 8 }}
+        contentContainerStyle={{
+          paddingHorizontal: gutter,
+          paddingVertical: RAIL_CLEARANCE,
+          gap: 8,
+        }}
       >
         {items.map((item) => (
           <LessonCard key={item.id} item={item} onPress={() => onStart(item.id)} />
