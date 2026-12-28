@@ -59,7 +59,7 @@ const EN = {
       : 'Off — save matches manually from the in-match menu.',
   emptyTitle: 'Nothing on the shelf yet',
   emptyBody:
-    'Hit "Save this match" from the in-match menu, or flip auto-record on so every match records automatically. Replays can also be pasted in from another device.',
+    'Hit "Save replay" from the in-match menu, or flip auto-record on so every match records automatically. Replays can also be pasted in from another device.',
   pasteReplay: 'Paste a replay',
   storageUsed: (replays: number, size: string) => `${replays} saved · ${size} used`,
   filterReplays: 'Filter replays',
@@ -127,8 +127,6 @@ const EN = {
   notFoundBody:
     "The replay link points at an id that's no longer in your library — it may have been deleted or pruned past your quota.",
   reviewDecisions: 'Review decisions',
-  tableFallback: (name: string) =>
-    `The graphics context could not start. Showing ${name}'s hand for this frame.`,
   hand: (hand: number) => `Hand ${hand}`,
   handShort: (hand: number) => `H${hand}`,
   roundAndHand: (wind: Wind, hand: number) =>
@@ -265,7 +263,7 @@ const ZH_HK: ReplayMessages = {
       : '已關閉 — 可在對局選單手動儲存。',
   emptyTitle: '回放庫還是空的',
   emptyBody:
-    '在對局選單按「儲存這場對局」，或開啟自動儲存，以後每場對局都會自動記錄。你也可以貼上從其他裝置匯出的回放。',
+    '在對局選單按「儲存回放」，或開啟自動儲存，以後每場對局都會自動記錄。你也可以貼上從其他裝置匯出的回放。',
   pasteReplay: '貼上回放',
   storageUsed: (replays, size) => `已儲存 ${replays} 場 · 佔用 ${size}`,
   filterReplays: '篩選回放',
@@ -325,7 +323,6 @@ const ZH_HK: ReplayMessages = {
   notFound: '找不到回放',
   notFoundBody: '這條連結指向的回放已不在你的回放庫，可能已被刪除，或因超出儲存上限而自動移除。',
   reviewDecisions: '對局覆盤',
-  tableFallback: (name) => `未能啟動 3D 畫面，改為顯示 ${name} 在這一步的手牌。`,
   hand: (hand) => `第 ${hand} 局`,
   handShort: (hand) => `第 ${hand} 局`,
   roundAndHand: (wind, hand) => `${HK.windRound(wind)} · 第 ${hand} 局`,
@@ -441,7 +438,7 @@ const ZH_HANS: ReplayMessages = {
       : '已关闭 — 可在对局菜单中手动保存。',
   emptyTitle: '回放库还是空的',
   emptyBody:
-    '在对局菜单中点击“保存这场对局”，或开启自动保存，以后每场对局都会自动记录。你也可以粘贴从其他设备导出的回放。',
+    '在对局菜单中点击“保存回放”，或开启自动保存，以后每场对局都会自动记录。你也可以粘贴从其他设备导出的回放。',
   pasteReplay: '粘贴回放',
   storageUsed: (replays, size) => `已保存 ${replays} 场 · 占用 ${size}`,
   filterReplays: '筛选回放',
@@ -501,7 +498,6 @@ const ZH_HANS: ReplayMessages = {
   notFound: '找不到回放',
   notFoundBody: '这个链接指向的回放已不在你的回放库，可能已被删除，或因超出保存上限而自动移除。',
   reviewDecisions: '对局复盘',
-  tableFallback: (name) => `无法启动 3D 画面，改为显示 ${name} 在这一步的手牌。`,
   hand: (hand) => `第 ${hand} 局`,
   handShort: (hand) => `第 ${hand} 局`,
   roundAndHand: (wind, hand) => `${HANS.windRound(wind)} · 第 ${hand} 局`,

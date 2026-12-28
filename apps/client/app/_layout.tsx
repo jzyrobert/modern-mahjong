@@ -10,18 +10,17 @@ import { useI18n } from '@/src/i18n';
 import { shouldHideFullscreenPrompt } from '@/src/net/match-route';
 import { TransportProvider } from '@/src/net/transport-context';
 import { registerServiceWorker } from '@/src/pwa/registerSw';
+import { useGame } from '@/src/state/game';
 import { DiceCeremony } from '@/src/ui/DiceCeremony';
 import { ErrorRecoveryView } from '@/src/ui/ErrorBoundary';
 import { FlipBagProvider } from '@/src/ui/FlipBag';
 import { FullscreenPrompt } from '@/src/ui/FullscreenPrompt';
 import { MENU } from '@/src/ui/menu/theme';
 import { pageTitle } from '@/src/ui/pageTitle';
-import { ShuffleOverlay } from '@/src/ui/ShuffleOverlay';
 import { useSpaceActivation } from '@/src/ui/spaceActivation';
 import { TargetRegistryProvider } from '@/src/ui/tutorial/TargetRegistry';
 import { TutorialOverlay } from '@/src/ui/tutorial/TutorialOverlay';
 import { useIsHydrated } from '@/src/ui/useIsHydrated';
-import { WinCelebration } from '@/src/ui/WinCelebration';
 
 /**
  * Root layout. Mounts the providers every screen needs:
@@ -31,9 +30,9 @@ import { WinCelebration } from '@/src/ui/WinCelebration';
  *   reinstalls. On web, no-ops.
  * - `SafeAreaProvider`: shared safe-area insets for all screens.
  * - A light status bar over the same dark ground on every page.
- * - Match-flow overlays (DiceCeremony, ShuffleOverlay, WinCelebration) —
+ * - The opening roll and shuffle indicator (DiceCeremony) —
  *   absolute-positioned, gated on engine state slices, animated with
- *   RN core `Animated` so they work in Expo Go without reanimated.
+ *   RN core `Animated`.
  *   Mounted at root so they layer over both `/` (lobby) and `/match`.
  * - `FlipBagProvider` — the shared rect cache used by `<FlipView>`-
  *   wrapped tiles for layoutId-style FLIP transitions (wall→hand on
@@ -115,8 +114,10 @@ function DocumentHead() {
 function RouteTree() {
   const hydrated = useIsHydrated();
   const pathname = usePathname();
+  const showingResult = useGame((s) => s.you !== 'spectator' && !!s.state?.lastResult);
   if (!hydrated) return <View style={{ flex: 1, backgroundColor: MENU.void0 }} />;
-  const hideFullscreenPrompt = shouldHideFullscreenPrompt(pathname);
+  const hideFullscreenPrompt =
+    shouldHideFullscreenPrompt(pathname) || (pathname === '/match' && showingResult);
   return (
     <>
       <Stack
@@ -125,9 +126,7 @@ function RouteTree() {
           contentStyle: { backgroundColor: MENU.void0 },
         }}
       />
-      <ShuffleOverlay />
       <DiceCeremony />
-      <WinCelebration />
       <TutorialOverlay />
       {hideFullscreenPrompt ? null : <FullscreenPrompt />}
     </>

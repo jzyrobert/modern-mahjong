@@ -53,8 +53,10 @@ const threeMock = vi.hoisted(() => ({
 }));
 
 vi.mock('../../three/renderer', () => ({
-  hasWebGL2: () => threeMock.hasWebGL2,
-  resolveRenderer: (setting: string) => (setting === 'classic' ? 'classic' : '3d'),
+  useRenderer: () => {
+    const setting = useGame((s) => s.settings.renderer);
+    return threeMock.hasWebGL2 && setting !== 'classic' ? '3d' : 'classic';
+  },
 }));
 
 vi.mock('../../three/entry', () => ({

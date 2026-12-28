@@ -414,12 +414,7 @@ export const scoringIntroLesson: Lesson = {
   // and we never reach a bot turn (every step stages a resolved
   // state and ends the lesson on a caption tap).
   botScripts: {},
-  // Suppress the full-screen 和 celebration on every example step.
-  // Each step stages `phase: 'resolved'` + a synthetic `lastResult`
-  // to drive the score panel; without this flag the celebration would
-  // fire six times in a row. See WinCelebration's `tutorialSuppresses`
-  // gate. The lesson's pedagogical surface is the ResultPanel
-  // breakdown next to the caption, not the celebration.
+  // Each example stages a win. Reserve the seal for games and interactive win lessons.
   suppressWinCelebration: true,
   steps: [
     {

@@ -106,6 +106,41 @@ describe('a match that ends with no room for its replay', () => {
     leaveRoomFor(1000);
   });
 
+  it.each([false, true])(
+    'reports a failed hand update and clears it on retry (automatic %s)',
+    async (auto) => {
+      localStorage.removeItem('other');
+      const { onDelta, saveHand, saveExplicit } = useRecorder.getState();
+      if (!auto) expect(saveExplicit(50)).toBe(true);
+      leaveRoomFor(1000);
+      const addHand = async () => {
+        for (const { events, state } of fixture.frames) {
+          onDelta(events, state);
+          if (events.some((event) => event.t === 'won' || event.t === 'drawn-game')) break;
+        }
+        saveHand(auto, 50);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      };
+      await addHand();
+      expect(useRecorder.getState().saveFailed).toBe(true);
+      expect(useRecorder.getState().savedThisMatch).toBe(!auto);
+      expect(listHeaders().map((h) => loadRecord(h.id)?.frames.length)).toEqual(auto ? [] : [1]);
+
+      localStorage.removeItem('other');
+      await addHand();
+      const draft = useRecorder.getState().draft!;
+      expect(useRecorder.getState().saveFailed).toBe(false);
+      expect(loadRecord(draft.header.id)?.frames).toHaveLength(draft.frames.length);
+    },
+  );
+
+  it('resets failed manual save feedback for the next match', () => {
+    expect(useRecorder.getState().saveExplicit(50)).toBe(false);
+    expect(useRecorder.getState().saveFailed).toBe(true);
+    startMatch();
+    expect(useRecorder.getState().saveFailed).toBe(false);
+  });
+
   it('says so in the lobby', async () => {
     useRecorder.getState().finalizeMatch(true, 50);
     await Promise.resolve();

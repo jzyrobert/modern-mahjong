@@ -1,5 +1,6 @@
 import { ScrollViewStyleReset } from 'expo-router/html';
 import type { PropsWithChildren } from 'react';
+import { HUD_CSS } from '@/src/ui/match/tableGlass';
 import { MENU } from '@/src/ui/menu/palette';
 
 /**
@@ -88,6 +89,7 @@ const JSON_LD = JSON.stringify({
 }).replace(/</g, '\\u003c');
 
 const backgroundCss = `
+${HUD_CSS}
 html, body { background-color: ${MENU.void0}; }
 /* A light ring with an ink edge stays visible over felt, ivory tiles and gold actions. */
 :is(button, a, input, textarea, [role="button"], [role="radio"], [role="checkbox"], [role="switch"], [role="tab"]):focus-visible {

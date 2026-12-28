@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { TransportStatus } from '../../net/transport';
 import type { LobbyState } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
+import { desktopResultTileWidth } from '../handFit';
 import { MENU } from '../menu/theme';
 import { ResultPanel } from '../ResultPanel';
 import { Scoreboard } from '../Scoreboard';
@@ -166,6 +167,7 @@ export function DesktopShell(props: DesktopShellProps) {
   } = props;
 
   const { width } = useWindowDimensions();
+  const resultWidth = Math.max(480, Math.min(720, (width - 32) * 0.6));
   const resolved = Boolean(state.lastResult);
 
   // The desktop center HUD only shows the tsumo button (when winning)
@@ -396,7 +398,7 @@ export function DesktopShell(props: DesktopShellProps) {
                 wide monitors; `minWidth` keeps the 13-tile winning
                 hand row from wrapping on narrow desktops near the
                 768-px breakpoint. */}
-            <View style={{ width: '60%', minWidth: 480, maxWidth: 720 }}>
+            <View style={{ width: resultWidth }}>
               {/* Wrap in TutorialTarget so the `scoring-intro` /
                   `yaku-gallery` lessons can anchor their captions to
                   the panel rect rather than overlapping it with a
@@ -404,7 +406,13 @@ export function DesktopShell(props: DesktopShellProps) {
                   (this branch's gate), so the rect cleanly tracks
                   the panel's presence. */}
               <TutorialTarget id="result-panel">
-                <ResultPanel onAction={onAction} mySeat={seat} isHost={isHost} onLeave={onLeave} />
+                <ResultPanel
+                  handTileWidth={desktopResultTileWidth(resultWidth - 2 * (18 + 1))}
+                  onAction={onAction}
+                  mySeat={seat}
+                  isHost={isHost}
+                  onLeave={onLeave}
+                />
               </TutorialTarget>
             </View>
           </ScrollView>

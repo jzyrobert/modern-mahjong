@@ -8,13 +8,12 @@ import {
 import { GLASS_SWITCH } from '../src/ui/match/sheetTheme';
 import { TILE_BACK_SKINS } from '../src/ui/match/skins';
 import { MENU } from '../src/ui/menu/palette';
-import { expect, test } from './_helpers';
+import { expect, hermeticTest, test, visitPreviewLobby } from './_helpers';
 
 /**
  * Settings subsystem (3D render layer): glass panel + live WebGL
- * preview. Runs on the classic shells (pinned by `_helpers`) so the
- * preview is the only canvas on the page and `__MAHJONG_PERF__` is
- * unambiguously its telemetry.
+ * preview. Test the preview in the automatic lobby so its canvas owns
+ * the performance samples. Check static controls separately in a 2D match.
  *
  * Budget (ARCHITECTURE.md §4, settings preview): ≤ 8 draw calls; the
  * verifier's SwiftShader frame time is not gated here.
@@ -170,13 +169,13 @@ function collectErrors(page: import('@playwright/test').Page) {
 }
 
 test.describe('3D settings panel', () => {
-  test('phone: panel controls, live preview and perf budget', async ({ page }) => {
+  hermeticTest('phone: panel controls, live preview and perf budget', async ({ page }) => {
     // ~40 clip screenshots of colour sampling on SwiftShader.
     test.setTimeout(120_000);
     const errors = collectErrors(page);
     await page.setViewportSize({ width: 412, height: 915 });
-    await startSolo(page);
-    await openSettings(page);
+    await visitPreviewLobby(page);
+    await page.getByTestId('lobby-settings-button').click();
 
     // Live preview canvas is mounted inside the panel.
     const preview = page.getByTestId('settings-preview-3d');
@@ -319,8 +318,16 @@ test.describe('3D settings panel', () => {
       // chips took a fixed share of the row regardless of their label.
       const errors = collectErrors(page);
       await page.setViewportSize({ width, height: width === 360 ? 640 : 915 });
+      const scenes: string[] = [];
+      page.on('request', (req) => {
+        if (/\/scenes-[^/]+\.js/.test(req.url())) scenes.push(req.url());
+      });
       await startSolo(page);
       await openSettings(page);
+      await expect(page.getByTestId('settings-preview-static')).toBeVisible();
+      await expect(page.getByTestId('settings-preview-3d')).toHaveCount(0);
+      await expect(page.getByTestId('quality-auto')).toHaveCount(0);
+      expect(scenes).toEqual([]);
       const ids = [
         ...Object.keys(TILE_BACK_SKINS).map((k) => `tileback-${k}`),
         'felt-sage',
@@ -353,14 +360,14 @@ test.describe('3D settings panel', () => {
     });
   }
 
-  test('desktop: right-hand sheet, open/close ×5 leaks nothing', async ({ page }) => {
+  hermeticTest('desktop: right-hand sheet, open/close ×5 leaks nothing', async ({ page }) => {
     test.setTimeout(120_000);
     const errors = collectErrors(page);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await startSolo(page);
+    await visitPreviewLobby(page);
 
     for (let i = 0; i < 5; i++) {
-      await openSettings(page);
+      await page.getByTestId('lobby-settings-button').click();
       const preview = page.getByTestId('settings-preview-3d');
       await expect(preview.locator('canvas')).toBeVisible();
       if (i === 0) {
@@ -400,12 +407,12 @@ test.describe('3D settings panel', () => {
     expect(errors).toEqual([]);
   });
 
-  test('phone landscape: letterbox preview keeps both rails in frame', async ({ page }) => {
+  hermeticTest('phone landscape: letterbox preview keeps both rails in frame', async ({ page }) => {
     test.setTimeout(60_000);
     const errors = collectErrors(page);
     await page.setViewportSize({ width: 915, height: 412 });
-    await startSolo(page);
-    await openSettings(page);
+    await visitPreviewLobby(page);
+    await page.getByTestId('lobby-settings-button').click();
     const preview = page.getByTestId('settings-preview-3d');
     await expect(preview.locator('canvas')).toBeVisible();
     await waitForPerfSample(page, 2);
@@ -444,7 +451,7 @@ test.describe('3D settings panel', () => {
     expect(errors).toEqual([]);
   });
 
-  test('reduced motion: preview goes render-on-demand idle', async ({ page }) => {
+  hermeticTest('reduced motion: preview goes render-on-demand idle', async ({ page }) => {
     const errors = collectErrors(page);
     await page.setViewportSize({ width: 412, height: 915 });
     await page.addInitScript(() => {
@@ -456,8 +463,8 @@ test.describe('3D settings panel', () => {
         /* private mode */
       }
     });
-    await startSolo(page);
-    await openSettings(page);
+    await visitPreviewLobby(page);
+    await page.getByTestId('lobby-settings-button').click();
     await expect(page.getByTestId('settings-preview-3d').locator('canvas')).toBeVisible();
     // With animations off nothing sways, so after the first sample the
     // loop must report idle with zero renders in the last second.

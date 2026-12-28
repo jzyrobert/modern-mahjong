@@ -44,8 +44,8 @@ export async function buildOneReplay(page: Page, turns = 1): Promise<void> {
   }
 
   await page.getByLabel('Open menu').click();
-  await page.getByRole('button', { name: /^Save this match$/ }).click();
-  await expect(page.getByRole('button', { name: /^Saved · tap to discard$/ })).toBeVisible();
+  await page.getByRole('button', { name: /^Save replay$/ }).click();
+  await expect(page.getByRole('button', { name: /^Stop saving$/ })).toBeVisible();
   await page.getByRole('button', { name: 'Leave match' }).click();
   await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible({
     timeout: 10_000,

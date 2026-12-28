@@ -27,7 +27,7 @@ interface UsePulseOptions {
   /**
    * When false, the pulse stops and the value snaps back to 0.
    * Defaults to true (always-on pulse — used by transient overlays
-   * like the wall halo, the WinCelebration emblem, the draw-cue
+   * like the wall halo, the draw-cue
    * ghost slot). Set this for conditional pulses keyed on state
    * (e.g. `isActive` for the active-turn glow on PlayerBadge /
    * OppHandStrip, `recommended` for the discard-hint halo on
@@ -45,10 +45,9 @@ interface UsePulseOptions {
 }
 
 /**
- * Looping 0 → 1 → 0 pulse driven on the native thread. Six UI
+ * Looping 0 → 1 → 0 pulse driven on the native thread. Five UI
  * surfaces (the wall next-draw halo, the hand draw-cue ghost slot,
- * the discard-hint tile halo on HandTile, the WinCelebration
- * emblem, the active-turn pulse on PlayerBadge, and the same
+ * the discard-hint tile halo on HandTile, the active-turn pulse on PlayerBadge, and the same
  * active-turn pulse on OppHandStrip) all shared an identical
  * `Animated.loop(Animated.sequence([up, down]))` block with
  * `Easing.inOut(Easing.ease)` and `useNativeDriver: true`. This
@@ -111,12 +110,8 @@ interface UseFadeInOutOptions {
 /**
  * Fade-in on visibility, manual fade-out for dismissal.
  *
- * Both `<DiceCeremony>` and `<WinCelebration>` repeated the same
- * Animated.timing(fade, { toValue: 0/1, duration: 250 }) plumbing
- * three times each — fade-in on `visible`, fade-out from the
- * auto-dismiss timer, fade-out from the tap-dismiss handler. This
- * hook returns the value and a single `fadeOut(onComplete)` helper
- * that runs the right Animated path or snaps under reduced motion.
+ * Timed overlays share a fade and a manual dismissal path. Reduced
+ * motion skips the transition without changing dismissal behavior.
  *
  * Caller still owns the `dismissed` state + the auto-dismiss
  * `setTimeout` because the lifecycle (fade-in then wait then

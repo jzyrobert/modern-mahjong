@@ -5,9 +5,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { type LobbyState, useGame } from '../state/game';
 import { DiceCeremony } from './DiceCeremony';
 import { ClaimAnnouncementToast } from './match/ClaimAnnouncementToast';
-import { WinCelebration } from './WinCelebration';
 
 const renderer = vi.hoisted(() => ({ value: 'classic' }));
+vi.mock('../sound', () => ({ startShuffle: () => () => {} }));
 vi.mock('../three/renderer', () => ({ useRenderer: () => renderer.value }));
 vi.mock('./animations', () => ({
   PULSE_TEMPO: {},
@@ -84,34 +84,6 @@ test.each(['classic', '3d'])('the %s dice card shows this hand’s winds', async
   const text = await read(<DiceCeremony />);
   for (const label of ['東 Cat', '南 Dan', '西 Ann', '北 Ben']) expect(text).toContain(label);
   expect(text).toContain('Dealer 東 Cat');
-});
-
-test('the win card names the player who threw the winning tile', async () => {
-  renderer.value = 'classic';
-  const { state } = reduce(emptyState(), { t: 'startHand', seed: 42 });
-  const wonOff = (from: Seat) =>
-    useGame.setState({
-      you: 1,
-      lobby,
-      state: {
-        ...state,
-        phase: 'resolved',
-        lastResult: {
-          kind: 'win',
-          winner: 0,
-          from,
-          tile: state.hands[0][0]!,
-          selfDraw: false,
-          faan: 3,
-          breakdown: [],
-        },
-      },
-    });
-
-  wonOff(3);
-  expect(await read(<WinCelebration />)).toContain('Discarded by Dan');
-  wonOff(1);
-  expect(await read(<WinCelebration />)).toContain('Discarded by you');
 });
 
 test.each([

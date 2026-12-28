@@ -8,7 +8,7 @@ import { fetchCloudReplay, parseShareParam } from '@/src/replay/cloud';
 import { saveRecord } from '@/src/replay/storage';
 import type { ReplayRecord } from '@/src/replay/types';
 import { useGame } from '@/src/state/game';
-import { hasWebGL2, resolveRenderer } from '@/src/three/renderer';
+import { useRenderer } from '@/src/three/renderer';
 import { PageStatus } from '@/src/ui/menu/PageStatus';
 import { ReplayLibrary } from '@/src/ui/replay/ReplayLibrary';
 import { ReplayPlayer } from '@/src/ui/replay/ReplayPlayer';
@@ -46,9 +46,9 @@ export default function ReplaysIndex() {
 function SharedReplayView({ shareId }: { shareId: string }) {
   const { r, locale } = useI18n();
   const backToLibrary = useGoBack('/replays');
-  const rendererSetting = useGame((s) => s.settings.renderer);
+  const renderer = useRenderer();
   const quota = useGame((s) => s.settings.replayQuota);
-  const use3D = Platform.OS === 'web' && resolveRenderer(rendererSetting) === '3d' && hasWebGL2();
+  const use3D = Platform.OS === 'web' && renderer === '3d';
 
   const [state, setState] = useState<
     | { status: 'loading' }

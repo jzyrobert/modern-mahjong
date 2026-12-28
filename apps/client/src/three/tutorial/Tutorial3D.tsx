@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useGame } from '../../state/game';
 import { useActiveTutorialStep } from '../../state/tutorial';
 import { SPOTLIGHT_LEVEL_BACK } from '../core/spotlight';
-import { resolveRenderer } from '../renderer';
+import { useRenderer } from '../renderer';
 import { clearSpotlightTiles, setSpotlightTiles, tilesForTarget } from './targets';
 
 /**
@@ -23,7 +23,7 @@ export function Tutorial3D() {
   const targetId = active?.step.targetId;
   const state = useGame((s) => s.state);
   const you = useGame((s) => s.you);
-  const is3d = resolveRenderer(useGame((s) => s.settings.renderer)) === '3d';
+  const is3d = useRenderer() === '3d';
   // Lessons always seat the user at 0; spectators / pre-join fall back
   // to the same seat so the mapping still resolves.
   const seat = typeof you === 'number' ? you : 0;

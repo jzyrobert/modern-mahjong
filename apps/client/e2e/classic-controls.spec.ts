@@ -50,7 +50,7 @@ test('2D desktop keeps lobby controls pinned and draws menu icons without emoji 
     'Tile reference',
     'Scoring rules',
     'Keyboard shortcuts',
-    'Save this match',
+    'Save replay',
     'Leave match',
   ]) {
     const row = page.getByRole('button', { name, exact: true });

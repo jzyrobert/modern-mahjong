@@ -1,6 +1,6 @@
 import { expect, test } from './_helpers';
 
-// Regression for full-screen overlays (DiceCeremony, WinCelebration)
+// Regression for the full-screen dice ceremony
 // at portrait-mobile widths. Both used a `minWidth: 320` / `minWidth:
 // 340` pattern with no surrounding gutter, which made the dialog sit
 // edge-to-edge on a 320 px iPhone SE-class viewport (rounded corners

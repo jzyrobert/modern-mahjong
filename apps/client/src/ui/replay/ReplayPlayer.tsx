@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PlaybackProvider } from '../../replay/playback';
 import type { ReplayRecord } from '../../replay/types';
+import { ReplayTable3D } from '../../three/entry';
 import { Main } from '../Main';
 import { LobbyBackdrop } from '../menu/LobbyBackdrop';
 import { MENU } from '../menu/theme';
@@ -23,16 +24,25 @@ export function ReplayPlayer({
   initialCursor?: number | undefined;
   children?: ReactNode;
 }) {
+  const [failedRecordId, setFailedRecordId] = useState<string | null>(null);
+  const show3D = use3D && ReplayTable3D !== null && failedRecordId !== record.header.id;
   return (
     <SafeAreaView
-      testID={use3D ? 'replay-route-glass' : undefined}
-      edges={use3D ? [] : ['top', 'left', 'right', 'bottom']}
+      testID={show3D ? 'replay-route-glass' : undefined}
+      edges={show3D ? [] : ['top', 'left', 'right', 'bottom']}
       style={{ flex: 1, backgroundColor: MENU.void0 }}
     >
       <LobbyBackdrop scene={false} backs={false} glow={{ x: 0.5, y: 0.4 }} />
       <PlaybackProvider key={record.header.id} record={record} initialCursor={initialCursor}>
         <Main style={{ flex: 1 }}>
-          {use3D ? <GlassReplayPlayer actions={actions} /> : <ReplayBoard2D actions={actions} />}
+          {show3D ? (
+            <GlassReplayPlayer
+              actions={actions}
+              onTableFailure={() => setFailedRecordId(record.header.id)}
+            />
+          ) : (
+            <ReplayBoard2D actions={actions} />
+          )}
         </Main>
       </PlaybackProvider>
       {children}

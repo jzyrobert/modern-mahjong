@@ -25,7 +25,7 @@ const SECOND_SEED = 9;
 interface TestHooks {
   __MAHJONG_TEST_SEED__?: number;
   __MAHJONG_TEST_SHUFFLE_MS__?: number;
-  __MAHJONG_TEST_GET_STATE__?: () => { state: { seed: number } | null };
+  __MAHJONG_TEST_GET_STATE__?: () => { state: { seed: number } | null; shuffling?: boolean };
 }
 
 /** Deal a solo match from `seed`; returns the seed the overlay reads. */
@@ -64,5 +64,9 @@ test('solo: leaving and starting a fresh match does not play the shuffle ceremon
   // Match 2.
   const secondSeed = await startMatch(page, SECOND_SEED);
   expect(secondSeed).not.toBe(firstSeed);
-  await expect(page.getByText('Shuffling…')).toHaveCount(0);
+  await expect(page.getByTestId('shuffle-pill')).toHaveCount(0);
+  await expect(page.getByText('Shuffling', { exact: true })).toHaveCount(0);
+  expect(
+    await page.evaluate(() => (globalThis as TestHooks).__MAHJONG_TEST_GET_STATE__?.().shuffling),
+  ).toBe(false);
 });

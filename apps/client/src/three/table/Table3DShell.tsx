@@ -19,7 +19,7 @@ import type { SortMode } from '../../ui/match/SortPicker';
 import { type Position, SEAT_COLOR } from '../../ui/match/seatColor';
 import { layoutFor } from '../../ui/match/seatPlacement';
 import { computeStripToastLayout } from '../../ui/match/stripToastLayout';
-import { GLASS, GlassButton, HUD_CSS } from '../../ui/match/tableGlass';
+import { GLASS, GlassButton } from '../../ui/match/tableGlass';
 import { TutorialTarget } from '../../ui/tutorial/TargetRegistry';
 import { useReducedMotion } from '../../ui/tutorial/useReducedMotion';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
@@ -1480,7 +1480,6 @@ export function Table3DShell(props: Table3DShellProps) {
         fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
       }}
     >
-      <style>{HUD_CSS}</style>
       {walnutRack ? (
         <div
           data-testid="mobile-walnut-rack"

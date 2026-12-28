@@ -15,6 +15,7 @@ import {
 import { useRenderer } from '../three/renderer';
 import { useFadeInOut } from './animations';
 import { glass, MENU, webStyle } from './menu/theme';
+import { ShufflePill, useShuffle } from './ShuffleOverlay';
 import { DISMISS_MS } from './timing';
 import { IGNORE_TUTORIAL_CHROME } from './tutorial/chromeRects';
 import { useTargetRegistry } from './tutorial/TargetRegistry';
@@ -96,6 +97,7 @@ function writeDismissedSeed(seed: number): void {
  * (no reanimated) so it works in Expo Go.
  */
 export function DiceCeremony() {
+  const shuffle = useShuffle();
   const seed = useGame((s) => s.state?.seed);
   const { m } = useI18n();
   const rolls = useGame((s) => s.state?.openingRolls);
@@ -307,7 +309,27 @@ export function DiceCeremony() {
       h: t.height,
     });
   }, [registry, visible, lessonTop]);
-  if (!visible) return null;
+  if (!visible) {
+    // After early dismissal the empty centre of the table stays clear of
+    // seat labels and controls, including on the shortest phones.
+    return shuffle ? (
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: scrimPadTop,
+          bottom: scrimPadBottom,
+          left: 0,
+          right: 0,
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 90,
+        }}
+      >
+        <ShufflePill fade={shuffle} />
+      </View>
+    ) : null;
+  }
   const rolling = SEATS.filter((s) => rolls.dice[s]);
   const title = rolls.fullRoll ? m.openingRolls : m.dealerRolls;
   const labelFor = (seat: Seat) =>
@@ -389,19 +411,32 @@ export function DiceCeremony() {
           maxWidth: wide ? (short ? 600 : 620) : 400,
         }}
       >
-        <Text
+        <View
           style={{
-            fontSize: 11,
-            fontWeight: '700',
-            letterSpacing: 2,
-            textTransform: 'uppercase',
-            color: MENU.text2,
-            fontFamily: DICE_ART.font,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
             marginBottom: short ? 8 : 16,
+            minHeight: rolls.fullRoll ? undefined : 26,
           }}
         >
-          {title}
-        </Text>
+          <Text
+            style={{
+              flexShrink: 1,
+              textAlign: 'center',
+              fontSize: 11,
+              fontWeight: '700',
+              letterSpacing: 2,
+              textTransform: 'uppercase',
+              color: MENU.text2,
+              fontFamily: DICE_ART.font,
+            }}
+          >
+            {title}
+          </Text>
+          {shuffle ? <ShufflePill fade={shuffle} inline /> : null}
+        </View>
         <View
           style={{
             flexDirection: 'row',

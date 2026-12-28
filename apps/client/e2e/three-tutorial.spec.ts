@@ -1649,7 +1649,8 @@ for (const [label, viewport] of [
         await page.goto('/');
         await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
         // Sampler: from the first sample with the card visible, record its
-        // box every 50 ms for 1.5 s.
+        // box for at least 1.5 s and 21 samples. A busy software renderer
+        // can delay a timer past its requested 50 ms.
         const samples = await page.evaluate(async (id) => {
           const g = globalThis as {
             __MAHJONG_TEST_START_TUTORIAL__?: (id: string) => void;
@@ -1664,15 +1665,17 @@ for (const [label, viewport] of [
             if (card && wrap && Number(getComputedStyle(wrap).opacity) > 0.05) {
               const b = card.getBoundingClientRect();
               if (visibleAt === null) visibleAt = performance.now();
-              out.push({ t: performance.now() - visibleAt, top: b.top, height: b.height });
-              if (performance.now() - visibleAt >= 1500) break;
+              const t = performance.now() - visibleAt;
+              out.push({ t, top: b.top, height: b.height });
+              if (t >= 1500 && out.length > 20) break;
             }
             await new Promise((r) => setTimeout(r, 50));
           }
           return out;
         }, lesson);
         await expect(page.getByText(title)).toBeVisible();
-        expect(samples.length, 'card never became visible').toBeGreaterThan(20);
+        expect(samples.length, 'too few samples of the visible card').toBeGreaterThan(20);
+        expect(samples.at(-1)?.t).toBeGreaterThanOrEqual(1500);
         const first = samples[0]!;
         const drift = samples.map((s) =>
           Math.max(Math.abs(s.top - first.top), Math.abs(s.height - first.height)),

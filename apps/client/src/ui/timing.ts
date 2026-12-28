@@ -8,7 +8,6 @@
  * How long a transient overlay stays on screen before auto-dismissing.
  * Used by:
  *   - `<DiceCeremony>` — opening rolls dialog after `startHand`.
- *   - `<WinCelebration>` — celebratory 和 emblem after a win.
  *   - `<ChatBubbles>` — per-bubble lifetime for emote / chat
  *     messages floating over the felt.
  *

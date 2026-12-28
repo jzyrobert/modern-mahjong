@@ -150,7 +150,7 @@ export function GlassButton({
   );
 }
 
-/** Injected once — hover / press affordances for `.mj-glass-btn`. */
+/** Shared by the room, table and results. Installed once by the web document. */
 export const HUD_CSS = `
 .mj-glass-btn:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.05)}
 .mj-glass-btn:active:not(:disabled){transform:scale(0.97)}
@@ -161,7 +161,7 @@ export const HUD_CSS = `
 .mj-pulse{animation:mjPulse 1.6s ease-in-out infinite}
 @keyframes mjPulse{0%,100%{opacity:.55}50%{opacity:1}}
 .mj-win-stamp{animation:mjStamp 520ms cubic-bezier(.2,.8,.2,1) both}
-@keyframes mjStamp{0%{transform:rotate(-8deg) scale(1.7)}60%{transform:rotate(-8deg) scale(.94)}100%{transform:rotate(-8deg) scale(1)}}
+@keyframes mjStamp{0%{transform:rotate(-8deg) scale(1.24)}60%{transform:rotate(-8deg) scale(.94)}100%{transform:rotate(-8deg) scale(1)}}
 @media (prefers-reduced-motion: reduce){.mj-hud-fade,.mj-pulse,.mj-win-stamp{animation:none;transition:none}}
 [data-reduced-motion="true"] .mj-hud-fade,[data-reduced-motion="true"] .mj-pulse,[data-reduced-motion="true"] .mj-win-stamp{animation:none;transition:none}
 @media (prefers-reduced-motion: reduce){.mj-glass-btn{transition:none !important;transform:none !important}}

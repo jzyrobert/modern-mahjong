@@ -7,7 +7,7 @@ import type { TransportStatus } from '../../net/transport';
 import type { LobbyState } from '../../state/game';
 import { nameForSeat, useGame } from '../../state/game';
 import { ReplayTable3D } from '../../three/entry';
-import { hasWebGL2, resolveRenderer } from '../../three/renderer';
+import { useRenderer } from '../../three/renderer';
 import { FullscreenPrompt } from '../FullscreenPrompt';
 import { glass, MENU } from '../menu/theme';
 import { Scoreboard } from '../Scoreboard';
@@ -67,7 +67,7 @@ export function SpectatorView({
   onLeave,
 }: SpectatorViewProps) {
   const feltSkin = useGame((s) => s.settings.felt);
-  const rendererSetting = useGame((s) => s.settings.renderer);
+  const renderer = useRenderer();
   const recentFrames = useGame((s) => s.spectatorRecentFrames);
   const { t, m } = useI18n();
   const felt = FELT_SKINS[feltSkin];
@@ -98,11 +98,7 @@ export function SpectatorView({
   const viewState = dvrView.state;
 
   const can3D =
-    Platform.OS === 'web' &&
-    resolveRenderer(rendererSetting) === '3d' &&
-    hasWebGL2() &&
-    ReplayTable3D !== null &&
-    !webglFailed;
+    Platform.OS === 'web' && renderer === '3d' && ReplayTable3D !== null && !webglFailed;
   const show3D = can3D && !preferClassic;
 
   // POV seat — dealer anchors the four strips so the layout has a

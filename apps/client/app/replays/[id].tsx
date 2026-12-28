@@ -4,8 +4,7 @@ import { Platform } from 'react-native';
 import { useI18n } from '@/src/i18n';
 import { deleteRecord, loadRecord } from '@/src/replay/storage';
 import type { ReplayRecord } from '@/src/replay/types';
-import { useGame } from '@/src/state/game';
-import { hasWebGL2, resolveRenderer } from '@/src/three/renderer';
+import { useRenderer } from '@/src/three/renderer';
 import { PageStatus } from '@/src/ui/menu/PageStatus';
 import { ConfirmDeleteSheet } from '@/src/ui/replay/ConfirmDeleteSheet';
 import { ReplayPlayer } from '@/src/ui/replay/ReplayPlayer';
@@ -21,8 +20,8 @@ export default function ReplayDetail() {
   const record = useMemo<ReplayRecord | null>(() => (id ? loadRecord(id) : null), [id]);
   const initialCursor = useMemo(() => parseFrameParam(params.frame), [params.frame]);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const rendererSetting = useGame((s) => s.settings.renderer);
-  const use3D = Platform.OS === 'web' && resolveRenderer(rendererSetting) === '3d' && hasWebGL2();
+  const renderer = useRenderer();
+  const use3D = Platform.OS === 'web' && renderer === '3d';
 
   const { copyJson, share, downloadLocal, feedbackLayer } = useReplayTransfer();
   if (!record) {

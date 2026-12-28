@@ -526,3 +526,57 @@ test('a shared replay offers to save a copy, and puts it in the library', async 
   await page.goto('/');
   await expect(page.getByText(/^1 saved/)).toBeVisible();
 });
+
+test('repeated WebGL context loss falls back to the full 2D replay board without losing playback or settings', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const errors = collectErrors(page);
+  await seedLibrary(page, { online: true });
+  await openPlayer(page, `?frame=${MID_FRAME}`);
+
+  const rendererSetting = () =>
+    page.evaluate(
+      () =>
+        (
+          globalThis as {
+            __MAHJONG_TEST_GET_STATE__?: () => { settings: { renderer: string } };
+          }
+        ).__MAHJONG_TEST_GET_STATE__?.().settings.renderer ?? null,
+    );
+  const savedBefore = await rendererSetting();
+
+  const player = page.getByTestId('replay-player');
+  await page.getByLabel('Step forward').click();
+  await expect(player).toHaveAttribute('data-cursor', String(MID_CURSOR + 1));
+  await page.getByLabel('POV W').click();
+  await expect(player).toHaveAttribute('data-pov', '2');
+  await waitSettled(page);
+
+  await page.locator('[data-testid="replay-table-3d"] canvas').evaluate((canvas) => {
+    for (let i = 0; i < 3; i++) {
+      canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    }
+  });
+
+  await expect(page.getByTestId('replay-table-3d')).toHaveCount(0);
+  await expect(page.getByTestId('replay-route-glass')).toHaveCount(0);
+  await expect(page.getByTestId('replay-discard-well')).toBeVisible();
+  await expect(player).toHaveAttribute('data-theme', 'glass');
+  await expect(player).toHaveAttribute('data-cursor', String(MID_CURSOR + 1));
+  await expect(player).toHaveAttribute('data-pov', '2');
+  // Hidden online hand stays concealed after switching to the 2D board.
+  await expect(page.getByTestId('replay-bottom-hand')).toHaveCount(0);
+
+  await page.getByLabel('POV E').click();
+  await expect(player).toHaveAttribute('data-pov', '0');
+  await expect(page.getByTestId('replay-bottom-hand')).toBeVisible();
+
+  await page.getByLabel('Step forward').click();
+  await expect(player).toHaveAttribute('data-cursor', String(MID_CURSOR + 2));
+  expect(await rendererSetting()).toBe(savedBefore);
+
+  // Fresh open still tries 3D because fallback stayed local to the failed mount.
+  await openPlayer(page, `?frame=${MID_FRAME}`);
+  expect(errors, 'console / page errors').toEqual([]);
+});

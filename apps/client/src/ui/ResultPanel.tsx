@@ -3,11 +3,10 @@ import { nextDealer, sameTile, seatWindFor, tileId } from '@mahjong/game-logic';
 import { isMatchComplete } from '@mahjong/match-session';
 import { type Href, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Platform, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { buildRematchAction } from '../net/rematch';
 import { useTransport } from '../net/transport-context';
-import { useRecorder } from '../replay/recorder';
 import { nameForSeat, useGame } from '../state/game';
 import { useTutorial } from '../state/tutorial';
 import { randomSeed } from '../util';
@@ -15,6 +14,8 @@ import { buildCalculatorPathFromState } from './calculator/calculatorHelpers';
 import { MatchSummaryModal } from './match/MatchSummaryModal';
 import { MeldStrip } from './match/MeldStrip';
 import { GLASS_SHEET } from './match/sheetTheme';
+import { useReplaySave } from './match/useReplaySave';
+import { GlassButton, GoldButton } from './menu/MenuButtons';
 import { MENU, webStyle } from './menu/theme';
 import { focusPanel } from './modalFocus';
 import { RulePanel } from './RulePanel';
@@ -22,6 +23,7 @@ import { groupWinningConcealedTiles } from './resultGrouping';
 import { ScoringBreakdownModal } from './ScoringBreakdownModal';
 import { Tile } from './Tile';
 import { DISMISS_MS } from './timing';
+import { WinStamp } from './WinStamp';
 
 interface ResultPanelProps {
   onAction: (a: Action) => void;
@@ -35,8 +37,6 @@ interface ResultPanelProps {
   /** Paints the dark jade lacquer card around the panel (default `true`).
    *  Pass `false` when the host already supplies a glass frame (`ResultVeil`). */
   card?: boolean;
-  /** Reserve the corner only while the host is showing its gold win seal. */
-  winStamp?: boolean;
   /** Tighter spacing + smaller winning-hand tiles. */
   compact?: boolean;
   /** Override the winning-hand tile width (height follows at 36/26);
@@ -58,10 +58,26 @@ export function ResultPanel({
   isHost,
   onLeave,
   card = true,
-  winStamp = false,
   compact = false,
   handTileWidth,
 }: ResultPanelProps) {
+  const replay = useReplaySave();
+  const { height } = useWindowDimensions();
+  const short = compact && height < 400;
+  const actionStyle = compact
+    ? { flexGrow: 1, flexBasis: 96, minHeight: 44, paddingHorizontal: 8 }
+    : { minHeight: 44 };
+  const saveAction =
+    replay && !replay.autoRecord ? (
+      <GlassButton
+        size="sm"
+        testID="result-save-replay"
+        onPress={replay.toggle}
+        style={actionStyle}
+      >
+        {replay.label}
+      </GlassButton>
+    ) : null;
   const state = useGame((s) => s.state);
   const lobby = useGame((s) => s.lobby);
   const matchSummary = useGame((s) => s.matchSummary);
@@ -127,7 +143,8 @@ export function ResultPanel({
       {...panelProps}
       style={{
         padding: card ? (compact ? 14 : 18) : compact ? 10 : 14,
-        gap: compact ? 10 : 12,
+        ...(short ? { paddingVertical: card ? 8 : 6 } : null),
+        gap: short ? 6 : compact ? 10 : 12,
         ...(card
           ? {
               borderRadius: 20,
@@ -146,29 +163,38 @@ export function ResultPanel({
     >
       {r.kind === 'win' ? (
         <View style={{ gap: 6 }}>
-          <Text
-            style={{
-              fontSize: 11,
-              fontWeight: '800',
-              letterSpacing: 2,
-              textTransform: 'uppercase',
-              color: GLASS_SHEET.gold,
-            }}
-          >
-            {wonBy}
-          </Text>
-          <Text
-            testID="winner-heading"
-            style={{
-              fontSize: compact ? 24 : 28,
-              fontWeight: '800',
-              letterSpacing: -0.5,
-              color: GLASS_SHEET.text,
-              paddingRight: winStamp ? 72 : 0,
-            }}
-          >
-            {winnerTitle}
-          </Text>
+          <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+            <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: '800',
+                  letterSpacing: 2,
+                  textTransform: 'uppercase',
+                  color: GLASS_SHEET.gold,
+                }}
+              >
+                {wonBy}
+              </Text>
+              <Text
+                testID="winner-heading"
+                style={{
+                  fontSize: compact ? 24 : 28,
+                  fontWeight: '800',
+                  letterSpacing: -0.5,
+                  color: GLASS_SHEET.text,
+                }}
+              >
+                {winnerTitle}
+              </Text>
+            </View>
+            {Platform.OS === 'web' ? (
+              <WinStamp
+                key={`${r.winner}-${r.from}-${tileId(r.tile)}-${r.faan}`}
+                compact={compact}
+              />
+            ) : null}
+          </View>
           <WinningHand
             winner={r.winner}
             winningTile={r.tile}
@@ -177,22 +203,25 @@ export function ResultPanel({
             tileWidth={handTileWidth}
           />
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 2, flexWrap: 'wrap' }}>
-            <GlassChip
+            <GlassButton
+              size="sm"
+              style={actionStyle}
               testID="view-breakdown"
               onPress={() => setBreakdownOpen(true)}
-              label={t.viewBreakdown}
-            />
+            >
+              {t.viewBreakdown}
+            </GlassButton>
             {openWinInCalculator ? (
-              <GlassChip
+              <GlassButton
+                size="sm"
+                style={actionStyle}
                 testID="open-in-calculator"
                 onPress={openWinInCalculator}
-                label={t.openInCalculator}
-              />
+              >
+                {t.openInCalculator}
+              </GlassButton>
             ) : null}
-            {/* Inline, not the card's corner: the gold 和 seal owns that
-                corner in the win veil (round-FB3 feedback: the seal sat
-                on top of the SAVE control). */}
-            <SaveReplayButton />
+            {saveAction}
           </View>
         </View>
       ) : (
@@ -218,20 +247,40 @@ export function ResultPanel({
           >
             {m.drawnGame}
           </Text>
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
-            <SaveReplayButton />
-          </View>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>{saveAction}</View>
         </View>
       )}
 
-      <RulePanel rules={state.rules} isHost={isHost} onAction={onAction} collapsible />
+      {replay?.feedback ? (
+        <Text
+          testID="result-save-feedback"
+          accessibilityLiveRegion="polite"
+          style={{ color: replay.failed ? MENU.redHi : MENU.text2, fontSize: 13, lineHeight: 18 }}
+        >
+          {replay.feedback}
+        </Text>
+      ) : null}
+      <View style={short ? { marginVertical: -6 } : undefined}>
+        <RulePanel rules={state.rules} isHost={isHost} onAction={onAction} collapsible />
+      </View>
 
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <GlassCta disabled={!isHost} onPress={primary.onPress} label={primary.label} />
+        <GoldButton
+          size="sm"
+          style={{ ...actionStyle, ...(compact ? { flexBasis: 118 } : null) }}
+          disabled={!isHost}
+          onPress={primary.onPress}
+        >
+          {primary.label}
+        </GoldButton>
         {matchSummary ? (
-          <GlassChip onPress={() => setSummary('open')} label={t.matchSummaryTitle} />
+          <GlassButton size="sm" style={actionStyle} onPress={() => setSummary('open')}>
+            {t.matchSummaryTitle}
+          </GlassButton>
         ) : null}
-        <GlassChip onPress={onLeave} label={t.menuLeaveMatch} />
+        <GlassButton size="sm" style={actionStyle} onPress={onLeave}>
+          {t.menuLeaveMatch}
+        </GlassButton>
         {matchOver ? null : (
           <Text
             style={{
@@ -241,6 +290,8 @@ export function ResultPanel({
               textTransform: 'uppercase',
               color: GLASS_SHEET.text2,
               marginLeft: 'auto',
+              flexShrink: 1,
+              maxWidth: '100%',
             }}
           >
             {m.nextDealer(nameOf(dealerForNext))}
@@ -362,151 +413,5 @@ function WinningHand({
         })}
       </View>
     </View>
-  );
-}
-
-/**
- * Small "save replay" pill anchored in the top-right corner of the
- * ResultPanel. The save action used to live inside the ☰ menu sheet,
- * but the mobile shell renders the post-hand panel as a full-screen
- * dim overlay that covers the ☰ pill, so between hands the user had
- * no way to reach Save. Surfacing it on the panel itself fixes that
- * without re-exposing the entire menu.
- *
- * Hidden when:
- *   - There's no active draft (no match in progress; tutorials +
- *     spectator views never start one).
- *   - `settings.autoRecordReplays` is on. Manual save is redundant
- *     when finalize will auto-persist on teardown, and surfacing it
- *     implies the save is opt-in when it's actually automatic — users
- *     opt out via Settings → Auto-record to regain manual control.
- */
-function SaveReplayButton() {
-  const { m } = useI18n();
-  const draftActive = useRecorder((s) => s.draft !== null);
-  const savedThisMatch = useRecorder((s) => s.savedThisMatch);
-  const saveExplicit = useRecorder((s) => s.saveExplicit);
-  const discardThisMatch = useRecorder((s) => s.discardThisMatch);
-  const replayQuota = useGame((s) => s.settings.replayQuota);
-  const autoRecord = useGame((s) => s.settings.autoRecordReplays);
-  const [saveFailed, setSaveFailed] = useState(false);
-  if (!draftActive || autoRecord) return null;
-  const onPress = () => {
-    if (savedThisMatch) {
-      setSaveFailed(false);
-      discardThisMatch();
-    } else {
-      const ok = saveExplicit(replayQuota);
-      setSaveFailed(!ok);
-    }
-  };
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={
-        saveFailed ? m.storageFullHint : savedThisMatch ? m.replaySavedHint : m.saveReplay
-      }
-      style={({ pressed }) => ({
-        minHeight: 44,
-        paddingHorizontal: 16,
-        borderRadius: 12,
-        justifyContent: 'center',
-        backgroundColor: pressed ? 'rgba(216,168,90,0.22)' : GLASS_SHEET.surface,
-        borderColor: saveFailed ? GLASS_SHEET.redBorder : GLASS_SHEET.goldBorder,
-        borderWidth: 1,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-      })}
-    >
-      <Text
-        style={{
-          fontSize: 13,
-          fontWeight: '800',
-          color: saveFailed ? GLASS_SHEET.red : GLASS_SHEET.text,
-          letterSpacing: 0.3,
-        }}
-      >
-        {saveFailed ? m.storageFull : savedThisMatch ? m.replaySaved : m.saveReplay}
-      </Text>
-    </Pressable>
-  );
-}
-
-/** Gold primary CTA in the glass theme (44 px min height, ink text). */
-function GlassCta({
-  label,
-  onPress,
-  disabled = false,
-}: {
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <Pressable
-      onPress={disabled ? undefined : onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      style={({ pressed }) => ({
-        minHeight: 44,
-        paddingHorizontal: 18,
-        borderRadius: 12,
-        justifyContent: 'center',
-        backgroundColor: disabled
-          ? 'rgba(216,168,90,0.35)'
-          : pressed
-            ? MENU.goldPressed
-            : GLASS_SHEET.gold,
-        borderWidth: 1,
-        borderColor: 'rgba(255,235,190,0.55)',
-        boxShadow: disabled ? undefined : '0 8px 24px rgba(216,168,90,0.28)',
-        opacity: disabled ? 0.7 : 1,
-        transform: [{ scale: pressed && !disabled ? 0.97 : 1 }],
-      })}
-    >
-      <Text
-        style={{ color: GLASS_SHEET.goldInk, fontWeight: '800', fontSize: 13, letterSpacing: 0.3 }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-/** Glass secondary button (translucent fill, gold-tinted hairline). */
-function GlassChip({
-  label,
-  onPress,
-  testID,
-}: {
-  label: string;
-  onPress: () => void;
-  testID?: string;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      testID={testID}
-      accessibilityRole="button"
-      style={({ pressed }) => ({
-        minHeight: 44,
-        paddingHorizontal: 16,
-        borderRadius: 12,
-        justifyContent: 'center',
-        backgroundColor: pressed ? 'rgba(216,168,90,0.22)' : GLASS_SHEET.surface,
-        borderWidth: 1,
-        borderColor: GLASS_SHEET.goldBorder,
-        transform: [{ scale: pressed ? 0.97 : 1 }],
-      })}
-    >
-      <Text
-        style={{ color: GLASS_SHEET.text, fontWeight: '800', fontSize: 13, letterSpacing: 0.3 }}
-      >
-        {label}
-      </Text>
-    </Pressable>
   );
 }

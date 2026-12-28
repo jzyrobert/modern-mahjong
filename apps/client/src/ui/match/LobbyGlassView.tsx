@@ -26,7 +26,7 @@ import { SEAT_WIND_GLYPH } from '../winds';
 import { BOT_KINDS } from './botOptions';
 import { useLobbyCopy } from './LobbyCopy';
 import type { LobbyGlassViewProps } from './lobbyViewProps';
-import { GLASS, GlassButton, GlassPanel, glassStyle, HUD_CSS, labelStyle } from './tableGlass';
+import { GLASS, GlassButton, GlassPanel, glassStyle, labelStyle } from './tableGlass';
 
 /** Deep jade void gradient built on `MENU.void0`. */
 const VOID_BG =
@@ -737,7 +737,6 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
         boxSizing: 'border-box',
       }}
     >
-      <style>{HUD_CSS}</style>
       {backdrop ? (
         <div
           data-testid="lobby-3d-backdrop"

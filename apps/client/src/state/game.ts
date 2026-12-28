@@ -72,7 +72,7 @@ export interface UserSettings {
   botSkills: [SessionBotKind, SessionBotKind, SessionBotKind];
   /** When true, every match auto-saves to the replay library on
    *  teardown. Default off — the user opts in either by flipping this
-   *  setting once, or by hitting "Save this match" from the in-match
+   *  setting once, or by hitting "Save replay" from the in-match
    *  menu (per-match opt-in). */
   autoRecordReplays: boolean;
   /** Maximum number of replays kept on disk. Oldest entries prune on
@@ -105,9 +105,10 @@ export interface UserSettings {
   lobbyAccordionOpen: ReadonlyArray<'bots' | 'rules' | 'invite'>;
 }
 
-function defaultSkins(renderer?: RendererChoice): { felt: FeltSkin; tileBack: TileBackSkin } {
+// The web table keeps its colors when the renderer changes or WebGL becomes unavailable.
+function defaultSkins(): { felt: FeltSkin; tileBack: TileBackSkin } {
   const isWeb = typeof document !== 'undefined';
-  if (!isWeb || renderer === 'classic') {
+  if (!isWeb) {
     return { felt: 'sage', tileBack: 'blue' };
   }
   return { felt: 'jade', tileBack: 'mint' };
@@ -190,7 +191,7 @@ export function loadSettings(): UserSettings {
     const raw = safeStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return fallback();
     const parsed = JSON.parse(raw) as Partial<UserSettings>;
-    const skins = defaultSkins(parsed.renderer);
+    const skins = defaultSkins();
     const locale: Locale = sanitizeLocale(parsed.locale);
     const defaultTerminology = defaultTerminologyForLocale(locale);
     const hasExplicitOverride =

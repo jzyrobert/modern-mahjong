@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, pinPuzzleDate, test } from './_helpers';
+import { expect, hermeticTest, pinPuzzleDate, test, visitPreviewLobby } from './_helpers';
 import { seedReplay } from './_helpers-replay';
 
 /**
@@ -19,7 +19,7 @@ import { seedReplay } from './_helpers-replay';
  *      tripping the root `ErrorBoundary` or throwing uncaught page errors;
  *      un-aborting and reopening recovers the live 3D preview with no reload.
  *
- * All tests use the hermetic `test` fixture from `./_helpers` with local
+ * All tests use hermetic fixtures from `./_helpers` with local
  * route/WebSocket stubs so zero live network requests leave Chromium.
  */
 
@@ -230,9 +230,7 @@ test.describe('Wave 37–38 features: /match spectate switch, FullscreenPrompt, 
     expect(pageErrors).toEqual([]);
   });
 
-  test('lazy3D chunk failure falls back to 2D preview cleanly and recovers on reopen without reload (#663)', async ({
-    page,
-  }) => {
+  hermeticTest('3D preview retries a failed chunk on reopen (#663)', async ({ page }) => {
     const { consoleErrors, pageErrors } = trackErrors(page);
     let blockScenes = true;
     let abortedScenesRequests = 0;
@@ -247,8 +245,8 @@ test.describe('Wave 37–38 features: /match spectate switch, FullscreenPrompt, 
     });
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/');
-    await expect(page.getByTestId('lobby-settings-button')).toBeVisible({ timeout: 15_000 });
+    await visitPreviewLobby(page);
+    expect(abortedScenesRequests).toBe(0);
     await page.evaluate(() => {
       (globalThis as { __W40_NO_RELOAD__?: boolean }).__W40_NO_RELOAD__ = true;
     });
@@ -272,7 +270,9 @@ test.describe('Wave 37–38 features: /match spectate switch, FullscreenPrompt, 
     blockScenes = false;
     await page.getByTestId('lobby-settings-button').click();
     await expect(settingsPanel).toBeVisible({ timeout: 10_000 });
-    await expect(settingsPanel.getByTestId('settings-preview-3d')).toBeVisible({ timeout: 15_000 });
+    await expect(settingsPanel.getByTestId('settings-preview-3d')).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(settingsPanel.getByTestId('settings-preview-3d').locator('canvas')).toHaveCount(1);
     await expect(settingsPanel.getByTestId('settings-preview-static')).toHaveCount(0);
     await expect(page.getByTestId('error-boundary-fallback')).toHaveCount(0);

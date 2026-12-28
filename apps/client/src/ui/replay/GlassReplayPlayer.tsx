@@ -1,14 +1,11 @@
 import { SEATS, type Seat, seatWindFor, tileId } from '@mahjong/game-logic';
-import { Component, type ErrorInfo, type ReactNode, useMemo, useState } from 'react';
+import { Component, type ErrorInfo, type ReactNode, useMemo, useRef, useState } from 'react';
 import { Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useI18n } from '../../i18n';
 import { usePlayback } from '../../replay/playback';
 import { ReplayTable3D, replayHudLayout } from '../../three/entry';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
-import { GlassCard } from '../menu/GlassCard';
-import { MENU, TYPE, webStyle } from '../menu/theme';
-import { Tile } from '../Tile';
+import { MENU, webStyle } from '../menu/theme';
 import { useChapters, useHandNumber } from './chapters';
 import { playerName } from './events';
 import { GlassScrubber } from './GlassScrubber';
@@ -52,9 +49,17 @@ import { useReplayKeys } from './useReplayKeys';
  *     glass footer panel over the void band under the hand.
  *
  * The page behind is `LobbyBackdrop scene={false}` (the route paints
- * it), so a WebGL failure falls back to a glass card over the void.
+ * it). If the WebGL scene fails or loses its context repeatedly,
+ * `onTableFailure` hands control to the full 2D board under the same
+ * `PlaybackProvider`.
  */
-export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions | undefined }) {
+export function GlassReplayPlayer({
+  actions,
+  onTableFailure,
+}: {
+  actions?: ReplayPlayerActions | undefined;
+  onTableFailure: () => void;
+}) {
   const playback = usePlayback();
   const { state, shownSeats, header, pov, cursor, totalFrames, events } = playback;
   const decisions = useDecisions();
@@ -77,7 +82,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
     () => replayHudLayout?.apron(width, height, insets) ?? null,
     [width, height, insets],
   );
-  const [tableFailed, setTableFailed] = useState(false);
+  const failedRef = useRef(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [dangerOpen, setDangerOpen] = useState(false);
   const me = povSeat(pov, header.localSeat);
@@ -141,26 +146,27 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
       : buttonRowBottom;
   const buttonSize = landscape ? chrome.chromeH : 44;
 
-  const tableFallback = <TableFallback me={me} />;
-  const table =
-    ReplayTable3D && !tableFailed ? (
-      <ReplayTable3DErrorBoundary fallback={tableFallback} onError={() => setTableFailed(true)}>
-        <ReplayTable3D
-          state={state}
-          me={me}
-          revealAll={revealAll}
-          concealOwn={!meShown}
-          drawnTileId={drawnTileId}
-          latestDiscardId={latestDiscardId}
-          topInset={insets.top}
-          insetLeft={insets.left}
-          insetRight={insets.right}
-          onFatal={() => setTableFailed(true)}
-        />
-      </ReplayTable3DErrorBoundary>
-    ) : (
-      tableFallback
-    );
+  const handleTableFailure = () => {
+    if (failedRef.current) return;
+    failedRef.current = true;
+    onTableFailure();
+  };
+  const table = ReplayTable3D ? (
+    <ReplayTable3DErrorBoundary fallback={null} onError={handleTableFailure}>
+      <ReplayTable3D
+        state={state}
+        me={me}
+        revealAll={revealAll}
+        concealOwn={!meShown}
+        drawnTileId={drawnTileId}
+        latestDiscardId={latestDiscardId}
+        topInset={insets.top}
+        insetLeft={insets.left}
+        insetRight={insets.right}
+        onFatal={handleTableFailure}
+      />
+    </ReplayTable3DErrorBoundary>
+  ) : null;
 
   const chromeButtons = (
     <>
@@ -473,47 +479,4 @@ class ReplayTable3DErrorBoundary extends Component<
     if (this.state.hasError) return this.props.fallback;
     return this.props.children;
   }
-}
-
-/**
- * WebGL gave up (or the three entry is unavailable): keep the replay
- * usable — the point-of-view hand as DOM tiles on a glass card over the
- * void, with the same chrome around it.
- */
-function TableFallback({ me }: { me: Seat }) {
-  const { m, r } = useI18n();
-  const { state, shownSeats, header } = usePlayback();
-  const name = playerName(header, me);
-  return (
-    <View
-      testID="replay-table-fallback"
-      style={{
-        position: 'absolute',
-        inset: 0,
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 24,
-      }}
-    >
-      <GlassCard
-        hover={false}
-        style={{ padding: 20, gap: 12, alignItems: 'center', maxWidth: 520 }}
-      >
-        <Text style={[TYPE.label, { color: MENU.gold }]}>{m.crash.sceneTitle}</Text>
-        <Text style={[TYPE.body, { textAlign: 'center' }]}>{r.tableFallback(name)}</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
-          {state.hands[me].map((t, i) => (
-            <Tile
-              // biome-ignore lint/suspicious/noArrayIndexKey: hidden replay tiles share placeholder ids
-              key={`${tileId(t)}-${i}`}
-              tile={t}
-              faceDown={!shownSeats.includes(me)}
-              width={30}
-              height={42}
-            />
-          ))}
-        </View>
-      </GlassCard>
-    </View>
-  );
 }
