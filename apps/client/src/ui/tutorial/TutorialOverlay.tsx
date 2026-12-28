@@ -773,14 +773,21 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   const safe = safeInset(window.width);
   const dockLine = Math.min(CARD_MAX_WIDTH, window.width - safe * 2) < 260 ? 17 : 21;
   let slotBodyCap = Number.POSITIVE_INFINITY;
-  /** Room the docked card has in its vertical slot (see `slotRoom`). */
-  let dockRoom = Number.POSITIVE_INFINITY;
-  if (cardHalo && chromeKnown && noSideSlot(cardHalo, window)) {
-    const room = slotRoom(cardHalo, window);
-    const lines = Math.floor((room - chromeRef.current.chrome - BODY_CUE_H) / dockLine);
-    if (lines >= MIN_SCROLL_LINES) {
-      dockRoom = room;
-      slotBodyCap = room - chromeRef.current.chrome;
+  const verticalSlot =
+    cardHalo && noSideSlot(cardHalo, window)
+      ? slotRoom(cardHalo, window)
+      : Number.POSITIVE_INFINITY;
+  // Measure score captions against the space beside the highlighted hand
+  // even before the first body measurement. After rotating a phone the
+  // regular frame can leave fewer than three lines. Waiting for them to
+  // fit before reporting the slot would prevent the switch to a dense frame.
+  const scoreStep = targetId === 'result-panel';
+  let dockRoom = scoreStep ? verticalSlot : Number.POSITIVE_INFINITY;
+  if (chromeKnown && Number.isFinite(verticalSlot)) {
+    const available = verticalSlot - chromeRef.current.chrome;
+    if (available >= MIN_SCROLL_LINES * dockLine + BODY_CUE_H) {
+      dockRoom = verticalSlot;
+      slotBodyCap = available;
     }
   }
   const capped = (height?: number) =>
@@ -896,7 +903,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
       current: frame,
       width: placement.width,
       contentHeight,
-      lessonFrame,
+      lessonFrame: scoreStep && lessonFrame === 'regular' ? null : lessonFrame,
     });
     if (chosenFrame === 'regular' && frame === 'dense' && returns >= 1) chosenFrame = 'dense';
   }
@@ -1310,6 +1317,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                 {title}
               </Text>
               <ScrollBody
+                key={scoreStep ? measureKey : undefined}
                 text={body}
                 maxHeight={bodyMaxHeight}
                 fontSize={compact ? 12.5 : 14}

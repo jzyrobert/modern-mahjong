@@ -443,7 +443,7 @@ export const scoringIntroLesson: Lesson = {
           'zh-Hans': '1 / 6 — 平和（全部顺子）',
         },
         body: {
-          en: 'The discarded 5 pin completes four runs and a pair. That earns 1 faan for 平和. The pair cannot be a dragon, your seat wind or the round wind. Keeping all sets concealed adds 1 faan for 門前清.',
+          en: 'The discarded 5 pin completes four runs. For 平和 (1 faan), the pair can’t be a dragon, your seat wind or the round wind. With no open sets, you also earn 門前清 (1 faan).',
           'zh-HK':
             '對手打出的五筒湊成四組順子加一對眼，計「平糊」1 番。那對眼不能是三元牌、門風或圈風，其他風牌就可以。沒有上、碰、明槓或加槓，再加「門前清」1 番，合共 2 番。',
           'zh-Hans':
