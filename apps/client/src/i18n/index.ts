@@ -622,7 +622,7 @@ const EN: MessageCatalog = {
     'Host from this device and share the address and match code with friends on your Wi-Fi.',
   lanIntroGuest:
     'Enter the host’s address and match code. To host in a browser, create an online match.',
-  lanOfflineHint: 'Works offline. No accounts. Use the same Wi-Fi as the host.',
+  lanOfflineHint: 'Works offline. No accounts. Use the same Wi‑Fi as the host.',
   startingHost: 'Starting host…',
   lanNoAddress: 'No LAN address found — are you on Wi-Fi?',
   lanStartFailed: (reason) => `Couldn't start the embedded server: ${reason}`,

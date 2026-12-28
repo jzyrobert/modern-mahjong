@@ -63,10 +63,9 @@ import { useResumeMatch } from './useResumeMatch';
  * (`LobbyBackdrop` → `Menu3DBackdrop` when the renderer resolves to
  * `'3d'`), then glass mode cards in independent columns.
  *
- * Every accessible name the legacy Playwright suite relies on is kept:
- * heading "Modern Mahjong", "Match code" field, "Join match" / "Create
- * new match" / "Browse open lobbies", "Play vs bots", "Join LAN match",
- * "Open library", and the `Start|Replay <lesson>` lesson buttons.
+ * LessonPicker supplies the same numbered Start and Replay actions
+ * on both layouts. The mobile lesson rail also names the description
+ * printed on each card.
  */
 export function Lobby() {
   // Keep drafts, invites and open dialogs alive across the phone/tablet breakpoint.

@@ -533,7 +533,7 @@ function SecondaryRow({
         </View>
       </Pressable>
       {expanded ? (
-        <View style={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 12, gap: 12 }}>
+        <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12, gap: 12 }}>
           {children}
         </View>
       ) : null}
