@@ -4,7 +4,6 @@ import { useI18n } from '../i18n';
 import { useTutorial } from '../state/tutorial';
 import { FullscreenIcon } from './menu/icons';
 import { MENU } from './menu/palette';
-import { TouchTarget } from './TouchTarget';
 import { useIsLandscape } from './useOrientation';
 
 /**
@@ -84,7 +83,8 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean | 'table
   const [inFullscreen, setInFullscreen] = useState(false);
   const dismissed = useSyncExternalStore(subscribeClaims, readDismissed, readNoClaims);
   const tutorialShowing = useTutorial((s) => s.active !== null || s.justCompleted !== null);
-  const compact = inline === 'table';
+  // Keep the top-right offer within the same space as the compact table controls.
+  const compact = inline !== true;
   const claimed = useSyncExternalStore(subscribeClaims, readClaims, readNoClaims);
   // An inline host owns the prompt while mounted (see `claimInlinePrompt`).
   useEffect(() => (inline ? claimInlinePrompt() : undefined), [inline]);
@@ -124,13 +124,12 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean | 'table
     <View
       pointerEvents="box-none"
       testID="fullscreen-prompt"
-      style={
-        inline
-          ? // In a header row: the two pills side by side, scrolling with
-            // the page, so no card ever passes under them.
-            { flexDirection: 'row', alignItems: 'center', gap: 4 }
-          : { position: 'absolute', top: 8, right: 8, zIndex: 1000, alignItems: 'flex-end' }
-      }
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        ...(!inline && { position: 'absolute', top: 8, right: 8, zIndex: 1000 }),
+      }}
     >
       <Pressable
         onPress={requestWebFullscreen}
@@ -141,18 +140,16 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean | 'table
           alignItems: 'center',
           justifyContent: 'center',
           gap: 6,
-          paddingHorizontal: compact ? 0 : inline ? 9 : 12,
-          paddingVertical: compact ? 0 : 7,
-          borderRadius: inline ? 12 : 999,
-          ...(inline ? { minHeight: 44 } : {}),
-          ...(compact ? { width: 44 } : {}),
+          minHeight: 44,
+          borderRadius: 12,
+          ...(compact ? { width: 44 } : { paddingHorizontal: 9, paddingVertical: 7 }),
           backgroundColor: pressed ? MENU.jade : MENU.glassBg,
           borderWidth: 1,
           borderColor: MENU.goldEdge,
           boxShadow: MENU.shadowSoft,
         })}
       >
-        <FullscreenIcon size={compact ? 21 : inline ? 16 : 14} color={MENU.goldHi} />
+        <FullscreenIcon size={compact ? 21 : 16} color={MENU.goldHi} />
         {!compact && (
           <Text
             style={{
@@ -167,47 +164,28 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean | 'table
           </Text>
         )}
       </Pressable>
-      <TouchTarget
-        // Stacked, it borrows the edge of the taller button above: the match has
-        // controls of its own right below.
-        slop={inline ? {} : { top: 8, bottom: 2, left: 8 }}
+      <Pressable
         onPress={() => setDismissed(true)}
         accessibilityRole="button"
         accessibilityLabel={m.dismissFullscreen}
         style={({ pressed }) => ({
-          marginTop: inline ? 0 : 4,
-          alignSelf: inline ? 'center' : 'flex-end',
-          paddingHorizontal: 9,
-          paddingVertical: 3,
-          opacity: pressed ? 0.55 : 1,
-          backgroundColor: MENU.glassSolid,
+          width: 44,
+          height: 44,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: pressed ? MENU.jade : MENU.glassSolid,
           borderWidth: 1,
           borderColor: MENU.hairline,
-          borderRadius: 999,
-          ...(inline
-            ? {
-                width: 44,
-                height: 44,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: 12,
-              }
-            : {}),
+          borderRadius: 12,
         })}
       >
         <Text
-          style={{
-            fontSize: inline ? 16 : 10,
-            lineHeight: inline ? 20 : 14,
-            fontWeight: '800',
-            color: MENU.text2,
-            letterSpacing: 1.2,
-            textTransform: 'uppercase',
-          }}
+          aria-hidden
+          style={{ fontSize: 20, lineHeight: 24, fontWeight: '700', color: MENU.text2 }}
         >
-          {inline ? '×' : m.dismiss}
+          ×
         </Text>
-      </TouchTarget>
+      </Pressable>
     </View>
   );
 }

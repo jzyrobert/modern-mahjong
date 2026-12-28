@@ -77,10 +77,15 @@ test('one set of choices follows the active section and the keyboard', async ({ 
   await pinPuzzleDate(page, day);
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/puzzle?mode=random-waits');
-  const practice = page.getByTestId('puzzle-section-practice');
-  const daily = page.getByTestId('puzzle-section-daily');
-  const drills = page.getByTestId('puzzle-mode-skill-drills');
-  await expect(page.getByTestId('puzzle-title')).toHaveText('Random Practice');
+  const header = page.getByRole('banner');
+  const choices = page.getByRole('region', { name: 'Choose a challenge' });
+  const practice = choices.getByTestId('puzzle-section-practice');
+  const daily = choices.getByTestId('puzzle-section-daily');
+  const drills = choices.getByTestId('puzzle-mode-skill-drills');
+  await expect(header.getByTestId('puzzle-title')).toHaveText('Random Practice');
+  await expect(header.getByTestId('puzzle-streak')).toBeVisible();
+  await expect(header.getByTestId('puzzle-best')).toBeVisible();
+  await expect(header.getByRole('radiogroup')).toHaveCount(0);
   await expect(practice).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('puzzle-mode-random-waits')).toHaveAttribute(
     'aria-checked',
@@ -88,12 +93,13 @@ test('one set of choices follows the active section and the keyboard', async ({ 
   );
   await expect(page.getByTestId('puzzle-mode-daily-waits')).toHaveCount(0);
   await expect(
-    page.getByRole('radiogroup', { name: 'Practice challenges' }).getByRole('radio'),
+    choices.getByRole('radiogroup', { name: 'Practice challenges' }).getByRole('radio'),
   ).toHaveCount(4);
   await practice.focus();
   await page.keyboard.press('ArrowRight');
   await expect(drills).toBeFocused();
-  await expect(page.getByTestId('drill-category-picker')).toBeVisible();
+  await expect(choices.getByRole('radiogroup')).toHaveCount(1);
+  await expect(page.getByRole('main').getByTestId('drill-category-picker')).toBeVisible();
   await expect(page.getByTestId('puzzle-mode-random-waits')).toHaveCount(0);
   await page.keyboard.press('Home');
   await expect(daily).toBeFocused();
@@ -105,7 +111,9 @@ test('one set of choices follows the active section and the keyboard', async ({ 
   const first = page.getByTestId('puzzle-mode-daily-discard');
   await expect(first).toBeFocused();
   await expect(first).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByTestId('puzzle-hand').getByRole('button')).toHaveCount(14);
+  await expect(page.getByRole('main').getByTestId('puzzle-hand').getByRole('button')).toHaveCount(
+    14,
+  );
   await page.setViewportSize({ width: 740, height: 360 });
   await expect(page.getByTestId('puzzle-hand')).toBeInViewport({ ratio: 0.98 });
   for (const control of [practice, daily, drills, first, waits]) {

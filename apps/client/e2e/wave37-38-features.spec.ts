@@ -45,12 +45,38 @@ test.describe('Wave 37–38 features: /match spectate switch, FullscreenPrompt, 
     await pinPuzzleDate(page);
     const { consoleErrors, pageErrors } = trackErrors(page);
     // Landscape phone viewport (`height < 600`) activates `FullscreenPrompt`.
-    await page.setViewportSize({ width: 844, height: 390 });
+    await page.setViewportSize({ width: 568, height: 320 });
 
     const promptBtn = page.getByRole('button', { name: 'Enter fullscreen' });
 
     await page.goto('/replays');
     await expect(page.getByRole('heading', { name: 'Replays' })).toBeVisible({ timeout: 15_000 });
+    await expect(promptBtn).toBeVisible();
+    // The narrow header previously split the single word into “Rep” and “lays”.
+    const banner = page.getByRole('banner');
+    const heading = banner.getByRole('heading', { name: 'Replays' });
+    const lines = await heading.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return new Set(Array.from(range.getClientRects(), (rect) => rect.top)).size;
+    });
+    expect(lines).toBe(1);
+    const dismiss = page.getByRole('button', { name: 'Dismiss fullscreen prompt' });
+    await expect(dismiss).toBeVisible();
+    for (const control of [promptBtn, dismiss]) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+      const box = await control.boundingBox();
+      expect(box?.width).toBeGreaterThanOrEqual(44);
+      expect(box?.height).toBeGreaterThanOrEqual(44);
+      await control.click({ trial: true });
+    }
+    await dismiss.click();
+    await expect(page.getByTestId('fullscreen-prompt')).toHaveCount(0);
+    // A fresh landscape turn restores the offer before testing route suppression.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(banner).toHaveCSS('flex-direction', 'column');
+    await expect(page.getByTestId('fullscreen-prompt')).toHaveCount(0);
+    await page.setViewportSize({ width: 844, height: 390 });
     await expect(promptBtn).toBeVisible();
 
     await page.goto('/calculator');
