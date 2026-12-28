@@ -1,18 +1,44 @@
 #!/usr/bin/env node
 /**
- * Tell the exported service worker which files make up this build. Metro names
- * them by content hash, so the list only exists once `expo export` has run;
- * `pnpm export-web` calls this right after it.
+ * Tell the exported service worker which files make up this build. Their names
+ * carry content hashes, so the list only exists once `expo export` has run;
+ * `pnpm export-web` calls this right after it. It first corrects the one name
+ * Metro gets wrong, the `entry` script's.
  *
  *   node scripts/build-sw.mjs [dist]
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const clientRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.resolve(clientRoot, process.argv[2] ?? 'dist');
+
+// Metro names `entry` before it writes in the names of the lazy scripts it loads.
+// After a change to a lazy script alone, a different `entry` ships under the old
+// name, and devices and browser caches that hold the old one keep it. Name it by
+// the bytes that ship.
+const scriptDir = path.join(dist, '_expo/static/js/web');
+for (const script of readdirSync(scriptDir)) {
+  if (!/^entry-[0-9a-f]{32}\.js$/.test(script)) continue;
+  const hash = createHash('sha256').update(readFileSync(path.join(scriptDir, script)));
+  const named = `entry-${hash.digest('hex').slice(0, 32)}.js`;
+  if (named === script) continue;
+  renameSync(path.join(scriptDir, script), path.join(scriptDir, named));
+  for (const page of readdirSync(dist, { recursive: true })) {
+    if (!page.endsWith('.html')) continue;
+    const html = readFileSync(path.join(dist, page), 'utf8');
+    if (html.includes(script)) writeFileSync(path.join(dist, page), html.replaceAll(script, named));
+  }
+}
 
 const hashedFiles = ['_expo/static', 'assets']
   .flatMap((dir) =>
