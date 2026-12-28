@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { expect, test } from './_helpers';
 
 /**
@@ -17,9 +17,13 @@ const EXPORTED_TITLES = {
   '+not-found.html': ['Page not found · Modern Mahjong'],
   [join('replays', 'index.html')]: ['Replays · Modern Mahjong'],
   [join('replays', '[id].html')]: ['Replays · Modern Mahjong'],
-  // Static SEO pages copied verbatim from `public/`.
+  // The guide export writes a separate document for each language.
   [join('how-to-play', 'index.html')]: ['How to Play Hong Kong Mahjong | Modern Mahjong'],
-  [join('scoring', 'index.html')]: ['Hong Kong Mahjong Scoring: Faan Table | Modern Mahjong'],
+  [join('scoring', 'index.html')]: ['Hong Kong Mahjong Scoring and Faan Table | Modern Mahjong'],
+  [join('zh-HK', 'how-to-play', 'index.html')]: ['港式麻雀玩法入門 | Modern Mahjong'],
+  [join('zh-HK', 'scoring', 'index.html')]: ['港式麻雀計番表 | Modern Mahjong'],
+  [join('zh-Hans', 'how-to-play', 'index.html')]: ['港式麻将玩法指南 | Modern Mahjong'],
+  [join('zh-Hans', 'scoring', 'index.html')]: ['港式麻将计番与番数表 | Modern Mahjong'],
 };
 
 // The production host serves each route's own file. The test server answers
@@ -31,6 +35,8 @@ test('each exported page has one title before any script runs', () => {
     // expo-router renders this one outside the app's layout.
     if (!file.endsWith('.html') || file.startsWith('_sitemap')) continue;
     const html = readFileSync(join(dist, file), 'utf8');
+    const language = file.startsWith('zh-') ? file.split(sep)[0] : 'en';
+    expect(html.match(/<html\b[^>]*\slang="([^"]+)"/)?.[1], file).toBe(language);
     titles[file] = [...html.matchAll(/<title[^>]*>([^<]*)<\/title>/g)].map((m) => m[1]!);
   }
   expect(titles).toEqual(EXPORTED_TITLES);

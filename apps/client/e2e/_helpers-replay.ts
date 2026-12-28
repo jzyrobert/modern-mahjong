@@ -52,12 +52,9 @@ export async function buildOneReplay(page: Page, turns = 1): Promise<void> {
   });
 }
 
-/** Opens the replay library from the main menu. Phone-class
- *  viewports route to `MobileLobby` (Replays as a SecondaryRow);
- *  desktop keeps the "Open library" CTA. The OR locator works at
- *  both sizes. */
+/** On phones the button includes the library summary in its accessible name. */
 export async function openReplayLibrary(page: Page): Promise<void> {
-  await page.getByRole('button', { name: /^(Open library|Replays)$/ }).click();
+  await page.getByRole('button', { name: /^(Open library|Replays · .+)$/ }).click();
   await expect(page.getByRole('heading', { name: 'Replays' })).toBeVisible();
 }
 
