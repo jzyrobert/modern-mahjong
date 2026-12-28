@@ -4,9 +4,9 @@ import { useI18n } from '../../../i18n';
 import { type LobbyState, nameForSeat } from '../../../state/game';
 import { oppIdentity } from '../../../ui/match/oppIdentity';
 import { type Position, SEAT_COLOR } from '../../../ui/match/seatColor';
+import { GLASS, glassStyle } from '../../../ui/match/tableGlass';
 import { WIND_GLYPH } from '../../../ui/winds';
 import { computeInitials } from '../../../util';
-import { GLASS, glassStyle } from './glass';
 
 export interface SeatBadgeModel {
   seat: Seat;
@@ -127,7 +127,7 @@ export function SeatBadge({
           borderRadius: 999,
           background: colour,
           filter: 'saturate(0.68)',
-          color: 'white',
+          color: GLASS.goldInk,
           fontFamily: glyphOnly ? GLASS.serif : GLASS.font,
           fontWeight: 700,
           fontSize: discFontSize,

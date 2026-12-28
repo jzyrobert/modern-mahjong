@@ -16,6 +16,7 @@ import { useRenderer } from '../three/renderer';
 import { useFadeInOut } from './animations';
 import { glass, MENU, webStyle } from './menu/theme';
 import { DISMISS_MS } from './timing';
+import { IGNORE_TUTORIAL_CHROME } from './tutorial/chromeRects';
 import { useTargetRegistry } from './tutorial/TargetRegistry';
 import { useReducedMotion } from './tutorial/useReducedMotion';
 import { WIND_GLYPH } from './winds';
@@ -71,9 +72,6 @@ const DICE_ART = {
 // triggers the ceremony — only the exact seed the user dismissed is
 // suppressed.
 const DISMISSED_STORAGE_KEY = 'mj.dismissedDiceSeed.v1';
-
-/** Tags the fading-out panel for the tutorial chrome scan (`IGNORE_ATTR`). */
-const IGNORE_PROPS: Record<string, unknown> = { dataSet: { tutorialIgnore: '1' } };
 
 declare global {
   // eslint-disable-next-line no-var
@@ -313,7 +311,7 @@ export function DiceCeremony() {
       testID="dice-ceremony"
       // `dataSet` is a react-native-web extension (renders `data-*`),
       // absent from Pressable's cross-platform prop types.
-      {...(dismissingSeed === seed ? IGNORE_PROPS : null)}
+      {...(dismissingSeed === seed ? IGNORE_TUTORIAL_CHROME : null)}
       style={{
         position: 'absolute',
         left: 0,

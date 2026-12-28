@@ -378,10 +378,11 @@ export function HandTile({
     Platform.OS === 'web' && interactive
       ? ({
           tabIndex: 0,
-          onKeyDown: (e: { key: string; preventDefault: () => void }) => {
+          onKeyDown: (e: { key: string; repeat: boolean; preventDefault: () => void }) => {
             if ((e.key === 'Enter' || e.key === ' ') && onTapRef.current) {
               e.preventDefault();
-              onTapRef.current();
+              // A held key is one tap, including when a second tap confirms a discard.
+              if (!e.repeat) onTapRef.current();
             }
           },
         } as Record<string, unknown>)
@@ -393,7 +394,8 @@ export function HandTile({
       {...webKeyboardProps}
       accessible={interactive}
       accessibilityRole={interactive ? 'button' : undefined}
-      accessibilityState={selected ? { selected: true } : undefined}
+      aria-pressed={selected || undefined}
+      accessibilityState={Platform.OS !== 'web' && selected ? { selected: true } : undefined}
       accessibilityLabel={
         interactive
           ? m.handTile(tileName(tile, locale), {

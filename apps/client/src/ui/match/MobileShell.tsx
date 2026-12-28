@@ -1,8 +1,9 @@
 import type { Action, GameState, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { Platform, ScrollView, View } from 'react-native';
+import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { TransportStatus } from '../../net/transport';
 import type { FeltSkin, LobbyState } from '../../state/game';
+import { compactResultTileWidth } from '../handFit';
 import { ResultPanel } from '../ResultPanel';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { ChatBubbles } from './ChatBubbles';
@@ -116,6 +117,7 @@ interface MobileShellProps {
  * safe-area inset, including the extra space when the URL bar retracts.
  */
 export function MobileShell(props: MobileShellProps) {
+  const { width } = useWindowDimensions();
   const {
     state,
     seat,
@@ -326,7 +328,15 @@ export function MobileShell(props: MobileShellProps) {
               style={isLandscape ? { alignSelf: 'center', maxWidth: 440, width: '100%' } : null}
             >
               <TutorialTarget id="result-panel">
-                <ResultPanel onAction={onAction} mySeat={seat} isHost={isHost} onLeave={onLeave} />
+                {/* Outer gutter, compact panel padding and border on both sides. */}
+                <ResultPanel
+                  compact
+                  handTileWidth={compactResultTileWidth(width - 2 * (16 + 14 + 1))}
+                  onAction={onAction}
+                  mySeat={seat}
+                  isHost={isHost}
+                  onLeave={onLeave}
+                />
               </TutorialTarget>
             </View>
           </ScrollView>

@@ -19,6 +19,7 @@ import type { SortMode } from '../../ui/match/SortPicker';
 import { type Position, SEAT_COLOR } from '../../ui/match/seatColor';
 import { layoutFor } from '../../ui/match/seatPlacement';
 import { computeStripToastLayout } from '../../ui/match/stripToastLayout';
+import { GLASS, GlassButton, HUD_CSS } from '../../ui/match/tableGlass';
 import { TutorialTarget } from '../../ui/tutorial/TargetRegistry';
 import { useReducedMotion } from '../../ui/tutorial/useReducedMotion';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
@@ -62,7 +63,6 @@ import {
   hasActionCtas,
   ReadyBadgeCta,
 } from './hud/ActionRow';
-import { GLASS, GlassButton, HUD_CSS } from './hud/glass';
 import { DrawPill, HandRail } from './hud/HandRail';
 import { HitTargets, type HitTargetsHandle, type HudRects } from './hud/HitTargets';
 import { MenuButtons } from './hud/MenuButtons';

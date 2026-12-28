@@ -1,6 +1,7 @@
 import { act, createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { useDismissLayer } from './useDismissLayer';
+import { enterDialog } from './modalFocus';
+import { isDialogOpen, useDismissLayer } from './useDismissLayer';
 
 const native = vi.hoisted(() => ({
   Platform: { OS: 'web' },
@@ -55,6 +56,25 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   vi.unstubAllGlobals();
+});
+
+test('table shortcuts wait for the closing scrim but Escape only dismisses once', async () => {
+  const portal = document.createElement('div');
+  portal.setAttribute('aria-modal', 'true');
+  document.body.append(portal);
+  const leave = enterDialog(portal);
+  try {
+    await act(async () => render(['sheet']));
+    await pressEscape();
+    expect(closed).toEqual(['sheet']);
+    await pressEscape();
+    expect(closed).toEqual(['sheet']);
+    expect(isDialogOpen()).toBe(true);
+  } finally {
+    portal.remove();
+    leave();
+  }
+  expect(isDialogOpen()).toBe(false);
 });
 
 test('each Escape press closes only the dialog in front', async () => {

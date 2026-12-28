@@ -7,7 +7,15 @@ import { useGame } from '../../../state/game';
 import { LobbyGlass } from './LobbyGlass';
 
 vi.mock('expo-clipboard', () => ({ setStringAsync: vi.fn(() => Promise.resolve()) }));
-vi.mock('react-native', () => ({
+vi.mock('react-native-svg', () => ({
+  default: 'svg',
+  Circle: 'circle',
+  Line: 'line',
+  Path: 'path',
+  Rect: 'rect',
+}));
+vi.mock('react-native', async () => ({
+  ...(await vi.importActual<Record<string, unknown>>('react-native-web')),
   AccessibilityInfo: {
     isReduceMotionEnabled: () => Promise.resolve(false),
     addEventListener: () => ({ remove: () => {} }),
@@ -18,6 +26,7 @@ vi.mock('react-native', () => ({
 vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
+vi.mock('../../../ui/useOrientation', () => ({ useIsLandscape: () => true }));
 vi.mock('../../../ui/RulePanel', () => ({ RulePanel: () => null }));
 vi.mock('./LobbyTableBackdrop', () => ({
   LOBBY_LANDSCAPE_FELT_BAND: 80,

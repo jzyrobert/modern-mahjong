@@ -1,4 +1,4 @@
-import { SEATS, type Seat, seatWindFor, type Wind } from '@mahjong/game-logic';
+import { type GameState, SEATS, type Seat, seatWindFor, type Wind } from '@mahjong/game-logic';
 import type { BotKind } from '@mahjong/protocol';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
@@ -7,7 +7,7 @@ import { computeInitials } from '../../util';
 import { Modal } from '../Modal';
 import { WIND_GLYPH } from '../winds';
 import { SheetBody } from './SheetBody';
-import { GLASS_SHEET, microLabel } from './sheetTheme';
+import { GLASS_SHEET, microLabel, seatColorFrom } from './sheetTheme';
 import { useSheetPlacement } from './useSheetPlacement';
 
 const G = GLASS_SHEET;
@@ -19,23 +19,13 @@ interface PlayersSheetProps {
    *  picks up the bottom-seat colour. Spectators / pre-seat callers
    *  pass `null`. */
   mySeat: Seat | null;
+  /** A spectator may be inspecting an earlier turn. */
+  frame?: GameState;
 }
-
-// Seat colours mirror the perimeter layout (`PlayerBadge.SEAT_COLOR`):
-// the player at the bottom of the table is red-orange, opponents
-// rotate through jade / lavender / blue. The mapping here is by
-// *relative* seat (you / next / across / prev) so swapping host /
-// guest seats still surfaces the right colour for each badge.
-const RELATIVE_COLOR: Record<'you' | 'next' | 'across' | 'prev', string> = {
-  you: '#de7660',
-  next: '#5db698',
-  across: '#c581b7',
-  prev: '#729fc6',
-};
 
 /**
  * Bottom-sheet roster of every seat in the current match. Opens from
- * the match `TopBar`'s 📋 button. Each row carries the seat's
+ * the match or spectator status bar. Each row carries the seat's
  * coloured avatar, display name, seat-wind glyph + name, dealer
  * badge, cumulative points, and a soft "your turn" highlight
  * for the seat the engine's currently waiting on. Mirrors the
@@ -43,9 +33,9 @@ const RELATIVE_COLOR: Record<'you' | 'next' | 'across' | 'prev', string> = {
  * so on a portrait phone every player is visible at once without
  * the player needing to interpret the perimeter layout.
  */
-export function PlayersSheet({ open, onClose, mySeat }: PlayersSheetProps) {
+export function PlayersSheet({ open, onClose, mySeat, frame }: PlayersSheetProps) {
   const { m } = useI18n();
-  const state = useGame((s) => s.state);
+  const state = useGame((s) => frame ?? s.state);
   const lobby = useGame((s) => s.lobby);
   // Bottom sheet on phones, centred panel on desktop.
   const placement = useSheetPlacement();
@@ -68,7 +58,7 @@ export function PlayersSheet({ open, onClose, mySeat }: PlayersSheetProps) {
                 isActive={state.phase === 'turn' && state.turn === seat}
                 isMe={mySeat === seat}
                 seatWind={seatWindFor(state.dealer, seat)}
-                relativeKey={relativeKey(mySeat, seat)}
+                seatColor={seatColorFrom(mySeat ?? state.dealer, seat)}
               />
             ))}
           </View>
@@ -96,7 +86,7 @@ interface PlayerRowProps {
   isActive: boolean;
   isMe: boolean;
   seatWind: Wind;
-  relativeKey: 'you' | 'next' | 'across' | 'prev';
+  seatColor: string;
 }
 
 function PlayerRow({
@@ -107,7 +97,7 @@ function PlayerRow({
   isActive,
   isMe,
   seatWind,
-  relativeKey,
+  seatColor,
 }: PlayerRowProps) {
   const { m } = useI18n();
   const name = nameForSeat(lobby, seat, m.seat);
@@ -115,7 +105,6 @@ function PlayerRow({
   const player = playerForSeat(lobby, seat);
   const botKind = (player?.isBot ? (player.botKind ?? null) : null) as BotKind | null;
   const botStatus = player?.isBot ? m.botLabel(botKind) : null;
-  const seatColor = RELATIVE_COLOR[relativeKey];
   return (
     <View
       style={{
@@ -143,17 +132,17 @@ function PlayerRow({
           boxShadow: '0 4px 12px rgba(0,0,0,0.35)',
         }}
       >
-        <Text style={{ color: 'white', fontWeight: '800', fontSize: 13 }}>{initials}</Text>
+        <Text style={{ color: G.goldInk, fontWeight: '800', fontSize: 13 }}>{initials}</Text>
       </View>
-      <View style={{ flex: 1, gap: 5 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
           <Text
-            numberOfLines={1}
             style={{
               fontSize: 14,
               fontWeight: '800',
               color: G.text,
-              maxWidth: 200,
+              maxWidth: '100%',
+              flexShrink: 1,
             }}
           >
             {name}
@@ -216,7 +205,7 @@ function PlayerRow({
               {WIND_GLYPH[seatWind]}
             </Text>
           </View>
-          <Text style={{ ...microLabel(G.text2), letterSpacing: 1.2 }}>
+          <Text style={{ ...microLabel(G.text2), letterSpacing: 1, flexShrink: 1 }}>
             {m.windSeat(seatWind, seat)}
           </Text>
         </View>
@@ -260,14 +249,4 @@ function PlayerRow({
       ) : null}
     </View>
   );
-}
-
-function relativeKey(mySeat: Seat | null, seat: Seat): 'you' | 'next' | 'across' | 'prev' {
-  if (mySeat === null)
-    return seat === 0 ? 'you' : seat === 1 ? 'next' : seat === 2 ? 'across' : 'prev';
-  const offset = (seat - mySeat + 4) % 4;
-  if (offset === 0) return 'you';
-  if (offset === 1) return 'next';
-  if (offset === 2) return 'across';
-  return 'prev';
 }

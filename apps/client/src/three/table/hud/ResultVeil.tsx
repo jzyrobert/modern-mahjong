@@ -4,10 +4,11 @@ import { useWindowDimensions } from 'react-native';
 import { useI18n } from '../../../i18n';
 import { useGame } from '../../../state/game';
 import { LESSONS, useTutorial } from '../../../state/tutorial';
+import { compactResultTileWidth } from '../../../ui/handFit';
+import { GLASS, glassStyle } from '../../../ui/match/tableGlass';
 import { ResultPanel } from '../../../ui/ResultPanel';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
 import { resultPanelPinsTop, type ViewportClass } from '../cameraPresets';
-import { GLASS, glassStyle } from './glass';
 
 interface ResultVeilProps {
   onAction: (a: Action) => void;
@@ -39,19 +40,6 @@ interface ResultVeilProps {
  * every example step (`Lesson.suppressWinCelebration`) skip the stamp,
  * the same rule the classic celebration follows.
  */
-/**
- * Winning-hand tile width (CSS px) that fits 14 concealed tiles on one
- * row of the compact glass card: the card's width less its 6 px
- * padding, the panel's 10 px padding, 13 two-px gaps and the winning
- * tile's 6 px frame, over 14 — clamped to the 22 px compact default
- * (412 px phones) and a 16 px floor. A 360 px phone lands at 19 × 26
- * instead of wrapping the row 12 + 2 (round-6).
- */
-export function resultHandTileWidth(cardWidth: number): number {
-  const room = cardWidth - 2 * 6 - 2 * 10 - 13 * 2 - 6;
-  return Math.max(16, Math.min(22, Math.floor(room / 14)));
-}
-
 export function ResultVeil({ onAction, seat, isHost, onLeave, vpClass }: ResultVeilProps) {
   const portrait = vpClass === 'phone-portrait';
   const result = useGame((s) => s.state?.lastResult);
@@ -131,8 +119,13 @@ export function ResultVeil({ onAction, seat, isHost, onLeave, vpClass }: ResultV
             isHost={isHost}
             onLeave={onLeave}
             card={false}
+            winStamp={win}
             compact={compact}
-            handTileWidth={compact ? resultHandTileWidth(panelW ?? Math.min(width - 24, 560)) : 40}
+            handTileWidth={
+              compact
+                ? compactResultTileWidth((panelW ?? Math.min(width - 24, 560)) - 2 * (6 + 10 + 1))
+                : 40
+            }
           />
         </TutorialTarget>
       </div>

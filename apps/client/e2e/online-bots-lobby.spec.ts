@@ -1,5 +1,4 @@
 import { botDisplayName } from '@mahjong/protocol';
-import type { BrowserContext } from '@playwright/test';
 import { expect, test } from './_helpers';
 import { startTestServer, type TestServerHandle } from './test-server/server.js';
 
@@ -85,6 +84,22 @@ test('host can fill empty seats with bots and start the hand', async ({ browser 
 
     // Engine has dealt — wall-count HUD appears.
     await expect(page.getByText(/\d+ left/)).toBeVisible({ timeout: 10_000 });
+
+    // Holding all seats, a spectator count and a running clock must leave
+    // enough space to read the host's identity on a narrow landscape phone.
+    await page.setViewportSize({ width: 568, height: 320 });
+    await page.evaluate(() => {
+      const game = globalThis.__MAHJONG_TEST_GET_STATE__!();
+      game.setLobby({ ...game.lobby!, viewers: 12 });
+      game.setState({ ...game.state!, turn: 0, turnDeadlineMs: Date.now() + 30_000 });
+    });
+    const player = page.getByTestId('landscape-player');
+    const name = player.getByTestId('landscape-player-name');
+    await expect(name).toBeVisible();
+    await expect(player.getByText('12', { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(player.getByText(`#${MATCH_CODE}`)).toBeInViewport({ ratio: 1 });
+    expect(await name.evaluate((el) => el.clientWidth)).toBeGreaterThan(60);
+    expect(await player.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   } finally {
     await ctx.close();
   }

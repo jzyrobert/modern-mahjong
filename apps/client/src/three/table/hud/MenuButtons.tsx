@@ -1,8 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
+import { GLASS, glassStyle } from '../../../ui/match/tableGlass';
 import { MenuIcon, SettingsIcon } from '../../../ui/menu/icons';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
-import { GLASS, glassStyle } from './glass';
 
 interface MenuButtonsProps {
   onOpenSettings: () => void;

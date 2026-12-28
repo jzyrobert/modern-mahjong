@@ -49,7 +49,7 @@ describe('lobby-filters', () => {
         },
         en,
       ),
-    ).toEqual(['East', 'HK doubling', 'Extra patterns']);
+    ).toEqual(['East', 'HK doubling', 'Extended patterns']);
 
     expect(
       lobbyRuleBadges(

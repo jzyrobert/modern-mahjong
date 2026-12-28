@@ -602,7 +602,7 @@ test('phone landscape lobby: three columns above a felt band, bot skill controls
   const botsBox = (await bots.boundingBox())!;
   const rules = (await page.getByText('Rules', { exact: true }).first().boundingBox())!;
   expect(botsBox.x).toBeGreaterThan(rules.x + 40);
-  const controls = page.locator('fieldset[aria-label$="bot skill"]');
+  const controls = page.getByRole('radiogroup', { name: /bot skill$/ });
   await expect(controls).toHaveCount(3);
   const boxes = await controls.evaluateAll((els) =>
     els.map((el) => {

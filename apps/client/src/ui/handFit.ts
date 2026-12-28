@@ -8,6 +8,12 @@ export const HAND_GAP_DEFAULT = 4;
 export const HAND_GAP_COMPACT = 2;
 export const HAND_TILE_ASPECT = HAND_TILE_H_DEFAULT / HAND_TILE_W_DEFAULT;
 
+/** Compact result cards show all 14 faces in one row. Reserve 13 gaps,
+ * up to 12px of group separators and the 6px frame around the winning tile. */
+export function compactResultTileWidth(innerWidth: number): number {
+  return Math.max(16, Math.min(22, Math.floor((innerWidth - 13 - 12 - 6) / 14)));
+}
+
 /** Balance two rows when a 2D hand cannot fit at the desired minimum width.
  * Budget for the drawn tile so the remaining tiles keep their size between turns. */
 export function portraitHandFit(

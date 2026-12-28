@@ -16,24 +16,17 @@ import { useI18n } from '../../i18n';
 import { canModerateGuestSeat } from '../../net/host-controls';
 import { buildInviteUrl, buildLanInviteUrl } from '../../net/invite-url';
 import { useGame } from '../../state/game';
-import {
-  GLASS,
-  GlassButton,
-  GlassPanel,
-  glassStyle,
-  HUD_CSS,
-  labelStyle,
-} from '../../three/table/hud/glass';
 import { randomSeed } from '../../util';
 import { FullscreenPrompt } from '../FullscreenPrompt';
 import { MENU } from '../menu/palette';
 import { RulePanel } from '../RulePanel';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
+import { useStableViewportHeight } from '../useStableViewportHeight';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { BOT_KINDS } from './botOptions';
 import { useLobbyCopy } from './LobbyCopy';
-
 import type { LobbyGlassViewProps } from './lobbyViewProps';
+import { GLASS, GlassButton, GlassPanel, glassStyle, HUD_CSS, labelStyle } from './tableGlass';
 
 /** Deep jade void gradient built on `MENU.void0`. */
 const VOID_BG =
@@ -52,11 +45,14 @@ const PHONE_PANEL_PAD = 10;
  * Whether a scroll container has more content below its fold — drives the
  * bottom fade. Re-measured on scroll and on size changes.
  */
-function useOverflowBelow(ref: { current: HTMLDivElement | null }, enabled: boolean): boolean {
+function useOverflowBelow(
+  ref: { current: HTMLDivElement | null },
+  layout: 'merged' | 'portrait' | null,
+): boolean {
   const [more, setMore] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || !enabled) {
+    if (!el || !layout) {
       setMore(false);
       return;
     }
@@ -70,7 +66,7 @@ function useOverflowBelow(ref: { current: HTMLDivElement | null }, enabled: bool
       el.removeEventListener('scroll', measure);
       ro?.disconnect();
     };
-  }, [ref, enabled]);
+  }, [ref, layout]);
   return more;
 }
 
@@ -266,40 +262,47 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
     backdrop,
     feltBands,
   } = props;
-  const { width, height } = useWindowDimensions();
+  const { width, height: liveHeight } = useWindowDimensions();
+  // Keep the same input and disclosure mounted when a soft keyboard or
+  // browser toolbar changes only the height. The scrollports still flex
+  // to fit the live viewport, and a rotation re-evaluates the layout.
+  const height = useStableViewportHeight();
   const insets = useSafeAreaInsets();
   const is3D = backdrop !== undefined;
   const compact = width < 768 || height < 600;
   const twoCol = width > height && width >= 700;
   const shortWide = compact && twoCol;
-  const landscapeHeader = compact && width > height;
-  const phonePortrait = compact && !twoCol;
+  const landscapeHeader = (compact || liveHeight < 600) && width > liveHeight;
+  const stacked = compact && !twoCol;
   const sideScene = is3D && !compact && width >= 1100;
   const merged = twoCol && !sideScene;
-  const useAccordion = !is3D && compact;
+  // Landscape phones below 700px can fit a row of seats, but reserving
+  // space for the decorative table would leave only a sliver to scroll.
+  const shortStack = stacked && width > height;
+  const seatRow = stacked && width >= 520;
+  const useAccordion = (!is3D && compact) || shortStack;
+  const autoFold = is3D && stacked && !shortStack;
   const { isOpen, toggleSection } = usePersistedOpenSections();
-  const pinFrame = !is3D || shortWide || phonePortrait || sideScene;
+  const pinFrame = !is3D || shortWide || stacked || sideScene;
   const pad = compact ? 12 : sideScene ? 16 : 24;
-  const bottomPad = is3D
-    ? shortWide
-      ? (feltBands?.landscape ?? 0) + insets.bottom
-      : phonePortrait
-        ? (feltBands?.portrait ?? 0) + insets.bottom
-        : pad + insets.bottom
-    : pad + insets.bottom;
+  const bottomPad =
+    is3D && !shortStack && liveHeight >= 320
+      ? shortWide
+        ? (feltBands?.landscape ?? 0) + insets.bottom
+        : stacked
+          ? (feltBands?.portrait ?? 0) + insets.bottom
+          : pad + insets.bottom
+      : pad + insets.bottom;
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const moreBelow = useOverflowBelow(panelRef, shortWide || phonePortrait || (merged && !is3D));
-  const rulesCollapsed = usePortraitRulesCollapse(
+  const moreBelow = useOverflowBelow(
     panelRef,
-    is3D && phonePortrait,
-    width,
-    height,
-    insets,
+    stacked ? 'portrait' : shortWide || (merged && !is3D) ? 'merged' : null,
   );
+  const rulesCollapsed = usePortraitRulesCollapse(panelRef, autoFold, width, height, insets);
   const foldMaxHeight = useFoldSnap(
     panelRef,
-    is3D && phonePortrait,
-    `${width}x${height}+${insets.top}+${insets.bottom}|${rulesCollapsed ? 'c' : 'x'}|${
+    autoFold,
+    `${width}x${liveHeight}+${insets.top}+${insets.bottom}|${rulesCollapsed ? 'c' : 'x'}|${
       lobby?.players.length ?? 0
     }|${matchCode ?? ''}`,
   );
@@ -354,8 +357,8 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: shortWide ? 6 : 8,
+          gridTemplateColumns: seatRow ? 'repeat(4, minmax(0, 1fr))' : '1fr 1fr',
+          gap: shortWide || seatRow ? 6 : 8,
         }}
       >
         {players.map((p, i) => {
@@ -382,13 +385,16 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
             <div
               key={s}
               data-lobby-row=""
+              data-testid={`lobby-seat-${s}`}
               style={{
                 borderRadius: 10,
-                padding: shortWide ? '5px 8px' : compact ? '8px 10px' : '7px 10px',
+                padding: shortWide || seatRow ? '5px 8px' : compact ? '8px 10px' : '7px 10px',
                 background: you ? 'rgba(216,168,90,0.13)' : 'rgba(255,255,255,0.04)',
                 border: you ? GLASS.borderGold : GLASS.border,
                 display: 'grid',
-                gap: shortWide || !compact ? 2 : 4,
+                gridTemplateColumns: 'minmax(0, 1fr)',
+                alignContent: 'start',
+                gap: shortWide || seatRow || !compact ? 2 : 4,
                 minWidth: 0,
               }}
             >
@@ -396,7 +402,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                 <span
                   style={{
                     fontFamily: GLASS.serif,
-                    fontSize: shortWide ? 16 : 18,
+                    fontSize: shortWide || seatRow ? 16 : 18,
                     fontWeight: 700,
                     color: GLASS.gold,
                     lineHeight: 1,
@@ -407,9 +413,10 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                 <span style={{ ...labelStyle, whiteSpace: 'nowrap' }}>{m.seat(s)}</span>
               </div>
               <span
+                title={isOpen ? undefined : p.displayName}
                 style={{
                   fontWeight: 500,
-                  fontSize: shortWide ? 13 : 14,
+                  fontSize: shortWide || seatRow ? 13 : 14,
                   color: isOpen ? GLASS.text2 : GLASS.text,
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
@@ -523,7 +530,8 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                 </span>
                 <span style={{ ...labelStyle, lineHeight: 1.1 }}>{m.seat(s)}</span>
               </span>
-              <fieldset
+              <div
+                role="radiogroup"
                 aria-label={m.seatBotSkill(s)}
                 style={{
                   display: 'flex',
@@ -538,20 +546,19 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                 }}
               >
                 {BOT_KINDS.map((kind) => {
-                  const active = p.botKind === kind;
+                  const active = p.isBot && (p.botKind ?? 'simple') === kind;
                   return (
-                    <button
+                    <label
                       key={kind}
-                      type="button"
-                      aria-pressed={active}
-                      aria-label={m.setSeatTo(s, m.botName[kind])}
                       title={m.botHint[kind]}
-                      onClick={() => props.onSeatBot(s, kind)}
                       className="mj-glass-btn"
                       style={{
-                        appearance: 'none',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        position: 'relative',
                         flex: 1,
-                        border: 0,
+                        padding: '0 4px',
                         cursor: 'pointer',
                         borderRadius: 8,
                         minHeight: shortWide ? 28 : 36,
@@ -564,11 +571,29 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                         transition: 'background 160ms ease-out, color 160ms ease-out',
                       }}
                     >
+                      <input
+                        type="radio"
+                        name={`bot-skill-${s}`}
+                        value={kind}
+                        aria-label={m.setSeatTo(s, m.botName[kind])}
+                        checked={active}
+                        onChange={() => props.onSeatBot(s, kind)}
+                        style={{
+                          appearance: 'none',
+                          position: 'absolute',
+                          inset: 0,
+                          width: '100%',
+                          height: '100%',
+                          borderRadius: 'inherit',
+                          margin: 0,
+                          cursor: 'pointer',
+                        }}
+                      />
                       {m.botName[kind]}
-                    </button>
+                    </label>
                   );
                 })}
-              </fieldset>
+              </div>
               {!isSolo && p.isBot ? (
                 <GlassButton
                   kind="ghost"
@@ -639,7 +664,21 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
   );
 
   const actions = (
-    <div style={{ display: 'grid', gap: 6 }}>
+    <div
+      style={{
+        display: 'grid',
+        gap: 6,
+        // Back the disabled controls and instructions with opaque jade.
+        // Paint into the gutter to preserve the full-height rules panel.
+        ...(is3D && !merged && (!filled || !isHost)
+          ? {
+              background: MENU.voidMid,
+              borderRadius: 12,
+              boxShadow: `0 0 0 6px ${MENU.voidMid}`,
+            }
+          : null),
+      }}
+    >
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <GlassButton
           kind="primary"
@@ -990,7 +1029,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                 </div>
               </GlassPanel>
             </div>
-          ) : phonePortrait ? (
+          ) : stacked ? (
             <>
               <GlassPanel
                 testID="lobby-portrait-panel"

@@ -35,6 +35,8 @@ interface ResultPanelProps {
   /** Paints the dark jade lacquer card around the panel (default `true`).
    *  Pass `false` when the host already supplies a glass frame (`ResultVeil`). */
   card?: boolean;
+  /** Reserve the corner only while the host is showing its gold win seal. */
+  winStamp?: boolean;
   /** Tighter spacing + smaller winning-hand tiles. */
   compact?: boolean;
   /** Override the winning-hand tile width (height follows at 36/26);
@@ -56,6 +58,7 @@ export function ResultPanel({
   isHost,
   onLeave,
   card = true,
+  winStamp = false,
   compact = false,
   handTileWidth,
 }: ResultPanelProps) {
@@ -155,12 +158,13 @@ export function ResultPanel({
             {wonBy}
           </Text>
           <Text
+            testID="winner-heading"
             style={{
               fontSize: compact ? 24 : 28,
               fontWeight: '800',
               letterSpacing: -0.5,
               color: GLASS_SHEET.text,
-              paddingRight: 72,
+              paddingRight: winStamp ? 72 : 0,
             }}
           >
             {winnerTitle}
@@ -454,7 +458,7 @@ function GlassCta({
         backgroundColor: disabled
           ? 'rgba(216,168,90,0.35)'
           : pressed
-            ? '#c99a4c'
+            ? MENU.goldPressed
             : GLASS_SHEET.gold,
         borderWidth: 1,
         borderColor: 'rgba(255,235,190,0.55)',

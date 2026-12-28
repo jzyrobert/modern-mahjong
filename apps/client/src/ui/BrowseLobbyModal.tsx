@@ -1,6 +1,6 @@
 import type { ListLobbiesResponse, LobbySummary, RuleConfig } from '@mahjong/protocol';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { ScrollView, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { useI18n } from '../i18n';
 import { type LobbyListFilters, lobbyRuleBadges } from '../net/lobby-filters';
 import { useTransport } from '../net/transport-context';
@@ -30,7 +30,7 @@ type LengthFilter = 'any' | 'endless' | 'east' | 'full';
  */
 export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProps) {
   const { fetchOpenLobbies } = useTransport();
-  const { t, locale } = useI18n();
+  const { t, m } = useI18n();
   const { width, height } = useWindowDimensions();
   const isWide = isWideSheetViewport(width, height);
   const placement = sheetPlacementFor(width, height);
@@ -42,6 +42,22 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
   const [openOnly, setOpenOnly] = useState(false);
   const [faanFilter, setFaanFilter] = useState<FaanFilter>('any');
   const [lengthFilter, setLengthFilter] = useState<LengthFilter>('any');
+
+  const filtered = openOnly || faanFilter !== 'any' || lengthFilter !== 'any';
+  const groupStyle: ViewStyle = {
+    flexDirection: stackRowActions ? 'column' : 'row',
+    alignItems: stackRowActions ? 'stretch' : 'center',
+    gap: 4,
+  };
+  const labelStyle = [TYPE.small, { color: MENU.text2, width: stackRowActions ? undefined : 108 }];
+  const optionsStyle = {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    minWidth: 0,
+    flexShrink: 1,
+    gap: 6,
+  } as const;
+  const compactChip = { paddingHorizontal: stackRowActions ? 6 : 10 };
 
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -68,34 +84,23 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
     };
     let res: ListLobbiesResponse | null;
     try {
-      res = await fetchOpenLobbies(filters);
+      res = await fetchOpenLobbies(filters, { signal: controller?.signal });
     } catch {
-      if (requestIdRef.current !== reqId || controller?.signal.aborted) return;
-      abortRef.current = null;
-      setLobbies([]);
-      setStatus('error');
-      return;
+      res = null;
     }
-    if (requestIdRef.current !== reqId || controller?.signal.aborted) return;
+    // Ignore stale resolutions even if transport cancellation was unavailable.
+    if (requestIdRef.current !== reqId) return;
     abortRef.current = null;
-    if (res === null) {
-      setLobbies([]);
-      setStatus('error');
-      return;
-    }
-    setLobbies(res.lobbies);
-    setStatus('idle');
+    setLobbies(res?.lobbies ?? []);
+    setStatus(res ? 'idle' : 'error');
   }, [fetchOpenLobbies, openOnly, faanFilter, lengthFilter, cancelInFlight]);
 
   useEffect(() => {
-    if (open) {
-      void refresh();
-      return () => {
-        cancelInFlight();
-      };
-    }
-    cancelInFlight();
-    return undefined;
+    if (!open) return;
+    // Only allow joining rooms that match the current filters.
+    setLobbies([]);
+    void refresh();
+    return cancelInFlight;
   }, [open, refresh, cancelInFlight]);
 
   return (
@@ -136,9 +141,10 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
             </GlassButton>
           </View>
 
-          {/* Lobby filter chips */}
-          <View style={{ gap: 6 }} testID="lobby-browser-filters">
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          <View style={{ gap: 8 }} testID="lobby-browser-filters">
+            <View
+              style={{ ...optionsStyle, alignItems: 'center', justifyContent: 'space-between' }}
+            >
               <FilterChip
                 label={t.lobbyFilterOpenSeats}
                 active={openOnly}
@@ -146,51 +152,72 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
                 testID="lobby-filter-open-seats"
                 onPress={() => setOpenOnly((v) => !v)}
               />
+              {filtered ? (
+                <GlassButton
+                  size="sm"
+                  style={{ minHeight: 40 }}
+                  onPress={() => {
+                    setOpenOnly(false);
+                    setFaanFilter('any');
+                    setLengthFilter('any');
+                  }}
+                >
+                  {t.resetFilters}
+                </GlassButton>
+              ) : null}
+            </View>
+            <View style={groupStyle}>
+              <Text style={labelStyle}>{m.minFaan}</Text>
               <View
                 accessibilityRole="radiogroup"
-                accessibilityLabel={t.browseFilterFaan}
-                style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
+                accessibilityLabel={m.minFaan}
+                style={optionsStyle}
               >
+                {/* The registry matches the table's minimum exactly. */}
                 {(['any', 0, 1, 3, 5] as const).map((f) => (
                   <FilterChip
                     key={String(f)}
-                    label={
-                      f === 'any' ? t.lobbyFilterAllFaan : locale === 'en' ? `${f}番+` : `${f} 番+`
-                    }
+                    label={f === 'any' ? t.lobbyFilterAllFaan : String(f)}
+                    accessibilityLabel={f === 'any' ? t.lobbyFilterAllFaan : m.faanCount(f)}
                     active={faanFilter === f}
                     role="radio"
+                    style={compactChip}
                     testID={`lobby-filter-faan-${f}`}
                     onPress={() => setFaanFilter(f)}
                   />
                 ))}
               </View>
             </View>
-            <View
-              accessibilityRole="radiogroup"
-              accessibilityLabel={t.browseFilterLength}
-              style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
-            >
-              {(
-                [
-                  { value: 'any', label: t.lobbyFilterAllLengths },
-                  { value: 'endless', label: t.browseLengthEndless },
-                  { value: 'east', label: t.browseLengthEast },
-                  { value: 'full', label: t.browseLengthFull },
-                ] as const
-              ).map((opt) => (
-                <FilterChip
-                  key={opt.value}
-                  label={opt.label}
-                  active={lengthFilter === opt.value}
-                  role="radio"
-                  testID={`lobby-filter-length-${opt.value}`}
-                  onPress={() => setLengthFilter(opt.value)}
-                />
-              ))}
+            <View style={groupStyle}>
+              <Text style={labelStyle}>{m.matchLength}</Text>
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel={m.matchLength}
+                style={optionsStyle}
+              >
+                {(
+                  [
+                    { value: 'any', label: t.lobbyFilterAllLengths },
+                    { value: 'endless', label: t.browseLengthEndless },
+                    { value: 'east', label: t.browseLengthEast },
+                    { value: 'full', label: t.browseLengthFull },
+                  ] as const
+                ).map((opt) => (
+                  <FilterChip
+                    key={opt.value}
+                    label={opt.label}
+                    active={lengthFilter === opt.value}
+                    role="radio"
+                    style={compactChip}
+                    testID={`lobby-filter-length-${opt.value}`}
+                    onPress={() => setLengthFilter(opt.value)}
+                  />
+                ))}
+              </View>
             </View>
           </View>
 
-          <StatusBanner status={status} hasLobbies={lobbies.length > 0} />
+          <StatusBanner status={status} hasLobbies={lobbies.length > 0} filtered={filtered} />
 
           <View style={{ gap: 8 }}>
             {lobbies.map((l) => (
@@ -218,12 +245,13 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
 interface StatusBannerProps {
   status: FetchStatus;
   hasLobbies: boolean;
+  filtered: boolean;
 }
 
 /** Renders the loading / error / empty messaging slot above the list.
  *  Returns null when there's a populated list to show — the rows speak
  *  for themselves in that case. */
-function StatusBanner({ status, hasLobbies }: StatusBannerProps) {
+function StatusBanner({ status, hasLobbies, filtered }: StatusBannerProps) {
   const { t } = useI18n();
   if (status === 'error') {
     return (
@@ -237,7 +265,7 @@ function StatusBanner({ status, hasLobbies }: StatusBannerProps) {
           backgroundColor: MENU.redTint,
         }}
       >
-        <Text style={[TYPE.body, { fontSize: 13, color: '#e59a8b', fontWeight: '700' }]}>
+        <Text style={[TYPE.body, { fontSize: 13, color: MENU.redHi, fontWeight: '700' }]}>
           {t.browseUnreachable}
         </Text>
         <Text style={[TYPE.small, { color: MENU.text2 }]}>{t.browseUnreachableHint}</Text>
@@ -263,7 +291,7 @@ function StatusBanner({ status, hasLobbies }: StatusBannerProps) {
         }}
       >
         <Text style={[TYPE.body, { fontSize: 13, color: MENU.text2, fontStyle: 'italic' }]}>
-          {t.browseEmpty}
+          {filtered ? t.browseNoMatch : t.browseEmpty}
         </Text>
       </View>
     );

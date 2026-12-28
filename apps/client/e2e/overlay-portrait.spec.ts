@@ -30,11 +30,8 @@ test.describe('Overlay dialogs portrait-mobile', () => {
     const dialog = page.locator('text=Opening rolls').first();
     await dialog.waitFor({ state: 'visible', timeout: 5_000 });
 
-    // Walk up to the cream-paper card. Its computed width must be
-    // strictly less than the viewport (gutter visible on both sides).
-    const card = dialog.locator(
-      'xpath=ancestor::*[contains(@style, "border-radius: 16px") or contains(@style, "border-radius:16px")][1]',
-    );
+    // Check the actual surface, including its mobile padding and border.
+    const card = page.getByTestId('dice-ceremony-glass');
     const box = await card.boundingBox();
     if (!box) throw new Error('No bounding box for DiceCeremony card');
     expect(

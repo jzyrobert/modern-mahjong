@@ -1,8 +1,9 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
 import { WALL_LOW_THRESHOLD } from '../../../ui/match/GameStatusBar';
+import { SEAT_COLOR } from '../../../ui/match/seatColor';
+import { GLASS, glassStyle } from '../../../ui/match/tableGlass';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
-import { GLASS, glassStyle } from './glass';
 
 interface StatusPillProps {
   windGlyph: string;
@@ -92,8 +93,8 @@ export function StatusPill({
           width: 30,
           height: 30,
           borderRadius: 15,
-          background: '#de7660',
-          color: 'white',
+          background: SEAT_COLOR.bottom,
+          color: GLASS.goldInk,
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -222,9 +223,5 @@ export function StatusPill({
  * DOM holds exactly one element tagged with the id.
  */
 function MaybeTarget({ enabled, children }: { enabled: boolean; children: ReactNode }) {
-  return enabled ? (
-    <TutorialTarget id="turn-countdown">{children}</TutorialTarget>
-  ) : (
-    <>{children}</>
-  );
+  return enabled ? <TutorialTarget id="turn-countdown">{children}</TutorialTarget> : children;
 }

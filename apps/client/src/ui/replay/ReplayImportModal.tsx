@@ -131,7 +131,7 @@ export function ReplayImportModal({ open, onClose, onImported }: ReplayImportMod
               padding: 10,
             }}
           >
-            <Text style={{ fontSize: 12, color: '#e59a8b', fontWeight: '700', lineHeight: 16 }}>
+            <Text style={{ fontSize: 12, color: MENU.redHi, fontWeight: '700', lineHeight: 16 }}>
               {errorText(error, locale)}
             </Text>
           </View>

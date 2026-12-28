@@ -19,6 +19,7 @@ import { useI18n } from '../../i18n';
 import { patternDescription, patternName, patternNote, RULES_SHEET } from '../../i18n/patterns';
 import { TryRuleLink } from '../calculator/TryRuleLink';
 import { Modal } from '../Modal';
+import { ChevronRightIcon } from '../menu/icons';
 import { Tile } from '../Tile';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { SheetBody } from './SheetBody';
@@ -53,6 +54,9 @@ export function ScoringRulesSheet({ open, onClose }: ScoringRulesSheetProps) {
   const [openCat, setOpenCat] = useState<ScoringRuleCategory | null>(
     SCORING_CATEGORY_ORDER[0] ?? null,
   );
+  // Search opens every matching group. Players can fold individual
+  // results without losing their place in the unfiltered catalog.
+  const [folded, setFolded] = useState<ScoringRuleCategory[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [includeExtended, setIncludeExtended] = useState(true);
   const placement = useSheetPlacement();
@@ -99,7 +103,10 @@ export function ScoringRulesSheet({ open, onClose }: ScoringRulesSheetProps) {
           <TextInput
             testID="scoring-rules-search"
             value={searchQuery}
-            onChangeText={setSearchQuery}
+            onChangeText={(value) => {
+              setFolded([]);
+              setSearchQuery(value);
+            }}
             placeholder={t.scoringSearchPlaceholder}
             placeholderTextColor={G.text3}
             accessibilityLabel={t.scoringSearchPlaceholder}
@@ -108,6 +115,7 @@ export function ScoringRulesSheet({ open, onClose }: ScoringRulesSheetProps) {
             style={{
               flex: 1,
               minWidth: 180,
+              minHeight: 44,
               paddingHorizontal: 12,
               paddingVertical: 8,
               borderRadius: 10,
@@ -115,7 +123,7 @@ export function ScoringRulesSheet({ open, onClose }: ScoringRulesSheetProps) {
               borderColor: G.border,
               backgroundColor: G.surface,
               color: G.text,
-              fontSize: 12,
+              fontSize: 16,
               fontWeight: '600',
             }}
           />
@@ -124,8 +132,13 @@ export function ScoringRulesSheet({ open, onClose }: ScoringRulesSheetProps) {
             accessibilityRole="switch"
             accessibilityState={{ checked: includeExtended }}
             aria-checked={includeExtended}
-            onPress={() => setIncludeExtended((prev) => !prev)}
+            onPress={() => {
+              setFolded([]);
+              setIncludeExtended((prev) => !prev);
+            }}
             style={({ pressed }) => ({
+              minHeight: 44,
+              justifyContent: 'center',
               paddingHorizontal: 10,
               paddingVertical: 8,
               borderRadius: 10,
@@ -136,7 +149,7 @@ export function ScoringRulesSheet({ open, onClose }: ScoringRulesSheetProps) {
           >
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: includeExtended ? '800' : '600',
                 color: includeExtended ? G.gold : G.text2,
               }}
@@ -161,7 +174,7 @@ export function ScoringRulesSheet({ open, onClose }: ScoringRulesSheetProps) {
         ) : null}
         {groups.map(({ category: cat, rules }) => {
           const meta = text.categories[cat];
-          const expanded = hasSearch || openCat === cat;
+          const expanded = hasSearch ? !folded.includes(cat) : openCat === cat;
           const lo = rules[0]?.faan ?? 0;
           const hi = rules[rules.length - 1]?.faan ?? lo;
           return (
@@ -176,7 +189,13 @@ export function ScoringRulesSheet({ open, onClose }: ScoringRulesSheetProps) {
               }}
             >
               <Pressable
-                onPress={() => setOpenCat(expanded && !hasSearch ? null : cat)}
+                onPress={() => {
+                  if (!hasSearch) setOpenCat(expanded ? null : cat);
+                  else
+                    setFolded((prev) =>
+                      expanded ? [...prev, cat] : prev.filter((id) => id !== cat),
+                    );
+                }}
                 accessibilityRole="button"
                 accessibilityLabel={meta.title}
                 accessibilityState={{ expanded }}
@@ -200,9 +219,12 @@ export function ScoringRulesSheet({ open, onClose }: ScoringRulesSheetProps) {
                       : text.patterns(rules.length, text.faan(lo === hi ? lo : `${lo}–${hi}`))}
                   </Text>
                 </View>
-                <Text style={{ fontSize: 12, fontWeight: '800', color: G.text3 }}>
-                  {expanded ? '▴' : '▾'}
-                </Text>
+                <View
+                  aria-hidden
+                  style={{ transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }}
+                >
+                  <ChevronRightIcon size={14} color={expanded ? G.gold : G.text2} />
+                </View>
               </Pressable>
               {expanded ? (
                 <Expand>

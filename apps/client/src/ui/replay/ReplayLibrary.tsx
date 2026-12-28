@@ -467,7 +467,7 @@ export function ReplayLibrary() {
                           setCommunityMinFaan(0);
                         }}
                       >
-                        {t.replaysResetFilters}
+                        {t.resetFilters}
                       </GlassButton>
                     )}
                   </GlassCard>
@@ -713,7 +713,7 @@ export function ReplayLibrary() {
                       setFilter('all');
                     }}
                   >
-                    {t.replaysResetFilters}
+                    {t.resetFilters}
                   </GlassButton>
                 </GlassCard>
               </View>
@@ -1385,7 +1385,7 @@ function ScoreChip({
           {
             fontWeight: '800',
             fontSize: 10,
-            color: isWinner ? MENU.goldInk : score >= 0 ? '#7fd6a3' : '#e59a8b',
+            color: isWinner ? MENU.goldInk : score >= 0 ? MENU.successHi : MENU.redHi,
           },
         ]}
       >

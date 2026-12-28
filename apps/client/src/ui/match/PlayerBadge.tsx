@@ -104,7 +104,7 @@ export function PlayerBadge({
           boxShadow: '0px 1px 2px rgba(0,0,0,0.18)',
         }}
       >
-        <Text style={{ color: MENU.text, fontWeight: '800', fontSize: 12 }}>{initials}</Text>
+        <Text style={{ color: MENU.goldInk, fontWeight: '800', fontSize: 12 }}>{initials}</Text>
       </View>
       <View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>

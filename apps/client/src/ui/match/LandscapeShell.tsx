@@ -426,6 +426,7 @@ function LandscapeInfoRail({
   const { m } = useI18n();
   const showCode = matchCode !== null && matchCode !== 'SOLO';
   const isSolo = matchCode === 'SOLO';
+  const hasViewers = viewers !== null && viewers > 0;
   const lowWall = state.wall.length <= WALL_LOW_THRESHOLD;
   const ownMelds = state.melds[seat];
   const prevailingGlyph = WIND_GLYPH[state.prevailingWind];
@@ -443,8 +444,9 @@ function LandscapeInfoRail({
       }}
       showsVerticalScrollIndicator={false}
     >
-      {/* Self player card */}
+      {/* Keep the current player and timer together above online room details. */}
       <Pressable
+        testID="landscape-player"
         onPress={onOpenPlayers}
         accessibilityRole="button"
         accessibilityLabel={m.openPlayers}
@@ -470,58 +472,69 @@ function LandscapeInfoRail({
             backgroundColor: SEAT_COLOR.bottom,
           }}
         />
-        <Text
-          style={{
-            fontFamily: 'Noto Serif TC',
-            fontSize: 12,
-            fontWeight: '700',
-            color: MENU.gold,
-          }}
-        >
-          {userWindGlyph}
-        </Text>
-        <Text
-          style={{ fontSize: 12, fontWeight: '800', color: MENU.text, flex: 1, minWidth: 0 }}
-          numberOfLines={1}
-        >
-          {userName}
-        </Text>
-        {myTurn ? (
-          <View
-            accessibilityLabel={m.yourTurn}
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: 4,
-              backgroundColor: MENU.gold,
-              boxShadow: `0px 0px 4px ${MENU.gold}99`,
-            }}
-          />
-        ) : null}
-        {myTurn ? (
-          <Text
-            accessibilityLabel={
-              turnCountdown !== null ? m.secondsLeft(turnCountdown) : m.noTurnTimer
-            }
-            style={{ fontSize: 10, fontWeight: '800', color: MENU.gold }}
-          >
-            {turnCountdown !== null ? m.countdown(turnCountdown) : '∞'}
-          </Text>
-        ) : null}
-        {showCode ? (
-          <Text
-            style={{ fontSize: 10, fontWeight: '800', color: MENU.gold, letterSpacing: 1 }}
-            numberOfLines={1}
-          >
-            #{matchCode}
-          </Text>
-        ) : null}
-        {isSolo ? (
-          <Text style={{ fontSize: 10, fontWeight: '800', color: MENU.text3, letterSpacing: 1 }}>
-            {m.solo.toUpperCase()}
-          </Text>
-        ) : null}
-        <ViewerCount viewers={viewers} />
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text
+              style={{
+                fontFamily: 'Noto Serif TC',
+                fontSize: 12,
+                fontWeight: '700',
+                color: MENU.gold,
+              }}
+            >
+              {userWindGlyph}
+            </Text>
+            <Text
+              testID="landscape-player-name"
+              style={{ fontSize: 12, fontWeight: '800', color: MENU.text, flex: 1, minWidth: 0 }}
+              numberOfLines={1}
+            >
+              {userName}
+            </Text>
+            {myTurn ? (
+              <View
+                accessibilityLabel={m.yourTurn}
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: 4,
+                  backgroundColor: MENU.gold,
+                  boxShadow: `0px 0px 4px ${MENU.gold}99`,
+                }}
+              />
+            ) : null}
+            {myTurn ? (
+              <Text
+                accessibilityLabel={
+                  turnCountdown !== null ? m.secondsLeft(turnCountdown) : m.noTurnTimer
+                }
+                style={{ fontSize: 10, fontWeight: '800', color: MENU.gold }}
+              >
+                {turnCountdown !== null ? m.countdown(turnCountdown) : '∞'}
+              </Text>
+            ) : null}
+            {isSolo ? (
+              <Text
+                style={{ fontSize: 10, fontWeight: '800', color: MENU.text3, letterSpacing: 1 }}
+              >
+                {m.solo.toUpperCase()}
+              </Text>
+            ) : null}
+          </View>
+          {showCode || hasViewers ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {showCode ? (
+                <Text
+                  style={{ fontSize: 10, fontWeight: '800', color: MENU.gold, letterSpacing: 1 }}
+                  numberOfLines={1}
+                >
+                  #{matchCode}
+                </Text>
+              ) : null}
+              <ViewerCount viewers={viewers} />
+            </View>
+          ) : null}
+        </View>
       </Pressable>
 
       {/* ROUND section */}

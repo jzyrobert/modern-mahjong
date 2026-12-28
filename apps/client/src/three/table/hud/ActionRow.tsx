@@ -5,8 +5,8 @@ import { useI18n } from '../../../i18n';
 import { tileCode } from '../../../i18n/tiles';
 import { ReadyHandBadge } from '../../../ui/match/ReadyHandBadge';
 import type { SortMode } from '../../../ui/match/SortPicker';
+import { GLASS, GlassButton, glassStyle } from '../../../ui/match/tableGlass';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
-import { GLASS, GlassButton, glassStyle } from './glass';
 
 const SORT_OPTIONS: readonly SortMode[] = ['suit', 'num', 'manual'];
 

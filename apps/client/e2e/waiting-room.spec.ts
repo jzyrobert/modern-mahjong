@@ -6,6 +6,45 @@ import { startTestServer } from './test-server/server.js';
 test.use({ hasTouch: true, viewport: { width: 740, height: 360 } });
 
 for (const renderer of ['3d', 'classic'] as const) {
+  test(`${renderer} room keeps a timer edit through a soft keyboard resize`, async ({ page }) => {
+    await page.addInitScript((renderer) => {
+      globalThis.__MAHJONG_TEST_RENDERER__ = renderer;
+      localStorage.setItem('mj.settings.v1', JSON.stringify({ locale: 'en', renderer }));
+    }, renderer);
+    // Cross the threshold from a single column to a short, wide layout
+    // on a tablet and from an expanded to a folded rule panel on phones.
+    const width = renderer === '3d' ? 390 : 820;
+    const height = renderer === '3d' ? 844 : 1024;
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Play vs bots' }).tap();
+    await expect(page.getByTestId(renderer === '3d' ? 'lobby-3d' : 'lobby-glass')).toBeVisible();
+    const expand = page.getByRole('button', { name: /^(Expand Rules|Show rules)$/ });
+    if (await expand.isVisible()) await expand.tap();
+    const disabled = page.getByRole('switch', { name: /No turn timer/ });
+    await expect(disabled).toBeVisible();
+    if (await disabled.isChecked()) await disabled.tap();
+    const input = page.getByTestId('turn-timeout-seconds');
+    await input.tap();
+    await input.fill('16.25');
+    const reducedHeight = renderer === '3d' ? 330 : 420;
+    await page.setViewportSize({ width, height: reducedHeight });
+    const start = page.getByRole('button', { name: 'Start match' });
+    await expect(start).toBeInViewport({ ratio: 1 });
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('16.25');
+    await page.setViewportSize({ width, height });
+    await expect(input).toBeFocused();
+    await input.blur();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => globalThis.__MAHJONG_TEST_GET_STATE__!().settings.lobbyRulePrefs?.turnTimeoutMs,
+        ),
+      )
+      .toBe(16250);
+  });
+
   test(`${renderer} room keeps invite and fullscreen taps separate across rotation`, async ({
     page,
   }) => {
@@ -39,6 +78,14 @@ for (const renderer of ['3d', 'classic'] as const) {
       ]) {
         await page.setViewportSize(viewport);
         await expect(offer).toHaveCount(1);
+        if (viewport.width === 568) {
+          for (const seat of [0, 1, 2, 3]) {
+            await expect(page.getByTestId(`lobby-seat-${seat}`)).toBeInViewport({ ratio: 1 });
+          }
+          await expect(page.getByRole('button', { name: '離開', exact: true })).toBeInViewport({
+            ratio: 1,
+          });
+        }
         for (const control of [invite, code, enter, dismiss]) {
           await expect(control).toBeInViewport({ ratio: 1 });
           await expect

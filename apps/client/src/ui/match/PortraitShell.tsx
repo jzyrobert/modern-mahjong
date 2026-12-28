@@ -128,11 +128,17 @@ export function PortraitShell({
   setMenuOpen,
 }: PortraitShellProps): ReactNode {
   const { m } = useI18n();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const { left, right } = useSafeAreaInsets();
+  const availableWidth = width - left - right - 2 * (ACTION_PAD + HALO_PAD);
+  const stackedTurn = width - left - right < 360;
+  const short = height < 640;
   const handFit = portraitHandFit(
-    width - left - right - 2 * (ACTION_PAD + HALO_PAD),
+    availableWidth,
     Math.max(state.hands[seat].length, 14 - 3 * state.melds[seat].length),
+    // Don't grow the hand after a claim on short phones. The melds share
+    // this space with the controls and the discard pool.
+    short ? { min: 30, max: 36, wrapped: 38 } : undefined,
   );
   // Solo's matchCode is the placeholder `'SOLO'`; the trailing chrome
   // renders a `SOLO` badge in its place so the user still knows what
@@ -255,6 +261,7 @@ export function PortraitShell({
         }}
       >
         <View
+          testID="portrait-pool"
           style={{
             flex: 1,
             backgroundColor: felt.bottom,
@@ -322,7 +329,7 @@ export function PortraitShell({
           // rather than floating in dead felt.
           paddingTop: 4,
           paddingBottom: 4,
-          gap: 8,
+          gap: short ? 4 : 8,
           backgroundColor: felt.top,
           borderTopColor: MENU.hairline,
           borderTopWidth: 1,
@@ -381,7 +388,12 @@ export function PortraitShell({
         ) : null}
 
         {dismissCoach ? (
-          <CoachingHintBar state={state} seat={seat} size="card" onDismiss={dismissCoach} />
+          <CoachingHintBar
+            state={state}
+            seat={seat}
+            size={short ? 'line' : 'card'}
+            onDismiss={dismissCoach}
+          />
         ) : null}
 
         {/* SortPicker sits flush-right above the hand so the user can
@@ -401,11 +413,13 @@ export function PortraitShell({
             flexWrap: 'wrap',
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: stackedTurn ? 38 : 26 }}
+          >
             {/* Compact YOUR TURN pill (smaller font + width) so it
                 shares the row with the slim SortPicker on a 393-px
                 portrait viewport without wrapping. */}
-            {myTurn ? <YourTurnBadge needsDraw={needsDraw} compact /> : null}
+            {myTurn ? <YourTurnBadge needsDraw={needsDraw} compact stacked={stackedTurn} /> : null}
           </View>
           <View style={{ marginLeft: 'auto' }}>
             {/* Slim segmented picker — shrunk padding + smaller font

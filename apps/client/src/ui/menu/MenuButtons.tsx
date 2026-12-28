@@ -320,9 +320,9 @@ export function Pill({
     tone === 'gold'
       ? MENU.goldHi
       : tone === 'success'
-        ? '#7fd6a3'
+        ? MENU.successHi
         : tone === 'red'
-          ? '#e59a8b'
+          ? MENU.redHi
           : MENU.text2;
   const edge =
     tone === 'gold'

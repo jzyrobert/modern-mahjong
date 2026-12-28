@@ -81,7 +81,7 @@ export function ErrorRecoveryView({
           borderRadius: 16,
           padding: 22,
           gap: 12,
-          backgroundColor: 'rgba(14,20,17,0.92)',
+          backgroundColor: MENU.glassSolid,
           borderWidth: 1,
           borderColor: MENU.hairline,
         }}
@@ -129,7 +129,7 @@ function RecoveryButton({
         borderColor: primary ? 'rgba(255,235,190,0.55)' : danger ? MENU.redEdge : MENU.hairline,
         backgroundColor: primary
           ? pressed
-            ? '#c99a4c'
+            ? MENU.goldPressed
             : MENU.gold
           : danger
             ? pressed
@@ -144,7 +144,7 @@ function RecoveryButton({
         style={{
           fontSize: 13,
           fontWeight: '800',
-          color: primary ? MENU.goldInk : danger ? '#e59a8b' : MENU.text,
+          color: primary ? MENU.goldInk : danger ? MENU.redHi : MENU.text,
         }}
       >
         {label}

@@ -519,12 +519,12 @@ export function Match() {
   // is always rendered at the bottom-position seat slot, so the
   // accent colour is fixed to `SEAT_COLOR.bottom`; the glyph rotates
   // with dealer changes (`seatWindFor` returns the user's wind
-  // relative to whoever currently sits East). White-on-coral keeps
-  // the glyph legible against the user's accent.
+  // relative to whoever currently sits East). Dark ink keeps
+  // the glyph legible on the seat colors.
   const userName = nameForSeat(lobby, seat, m.seat);
   const userWindGlyph = WIND_GLYPH[seatWindFor(state.dealer, seat)];
   const userWindBg = SEAT_COLOR.bottom;
-  const userWindFg = 'white';
+  const userWindFg = MENU.goldInk;
 
   const sharedProps = {
     state,

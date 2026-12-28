@@ -28,10 +28,10 @@ interface GameStatusBarProps {
   windGlyph: string;
   /** Background colour of the wind circle — the user's seat colour for
    *  active players (coral, since the user is always bottom-position),
-   *  or a neutral cream for spectators. */
+   *  or a jade tint for spectators. */
   windBg: string;
-  /** Glyph text colour. White-on-coral for the user identity; brand red
-   *  on cream for the spectator/dealer fallback. */
+  /** Glyph text colour. Dark ink on coral for the user identity; gold on jade
+   *  for spectators. */
   windFg: string;
   /** Name shown next to the wind circle — the user's display name when
    *  surfacing identity, the dealer name for spectator views. */
@@ -60,6 +60,8 @@ interface GameStatusBarProps {
    *  Desktop leaves this unset and continues to render `TopBar`
    *  separately (the perimeter felt has horizontal room to spare). */
   trailing?: ReactNode;
+  /** Let a host with adjacent controls choose based on the actual room in its header. */
+  compact?: boolean;
   /** Optional inline-scores slot — when given, renders a hairline
    *  divider followed by the supplied node (typically per-seat chips
    *  like 東:+12 南:-4). Lets PortraitShell collapse the standalone
@@ -97,11 +99,12 @@ export function GameStatusBar({
   turnCountdown = null,
   onPress,
   trailing,
+  compact: compactOverride,
   inlineScores,
 }: GameStatusBarProps) {
   const { m } = useI18n();
   const { width } = useWindowDimensions();
-  const compact = width < 380;
+  const compact = compactOverride ?? width < 380;
   const statusGap = compact ? 4 : 8;
   const outerGap = compact ? 5 : 8;
   const stackTrailing = compact && Boolean(trailing);
@@ -219,7 +222,7 @@ export function GameStatusBar({
   );
   // Reserve the same rows throughout a hand. On phones the turn indicator
   // and timer can otherwise push the room code onto a row of its own.
-  // Below 380 px, move room code + viewers below status so the player name,
+  // In compact layouts, move room code + viewers below status so the player name,
   // wall count, and turn timer never collide with a 5-char code.
   const row: ViewStyle = {
     flexDirection: 'row',

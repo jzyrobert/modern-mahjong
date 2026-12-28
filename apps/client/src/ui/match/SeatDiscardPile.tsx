@@ -1,6 +1,7 @@
 import { type Tile as MTile, tileId } from '@mahjong/game-logic';
 import { View } from 'react-native';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from '../Tile';
+import { TUTORIAL_GROUP } from '../tutorial/chromeRects';
 
 interface SeatDiscardPileProps {
   tiles: readonly MTile[];
@@ -104,12 +105,14 @@ export function SeatDiscardPile({
         // wrapper would consume tileH of column-flex stride for a tile
         // that's only tileW tall after rotation, baking an
         // (tileH − tileW) px phantom gap between adjacent tiles.
+        // Place the coach mark around the landing slot while the face flies in.
         if (isVertical) {
           const offset = (tileH - tileW) / 2;
           return (
             <View
               // biome-ignore lint/suspicious/noArrayIndexKey: discard order is append-only and stable; tiles can repeat so we composite with i
               key={`${id}-${i}`}
+              {...TUTORIAL_GROUP}
               style={{
                 width: tileH,
                 height: tileW,
@@ -142,6 +145,7 @@ export function SeatDiscardPile({
           <View
             // biome-ignore lint/suspicious/noArrayIndexKey: discard order is append-only and stable; tiles can repeat so we composite with i
             key={`${id}-${i}`}
+            {...TUTORIAL_GROUP}
             style={{
               transform: [{ rotate: `${rotate}deg` }],
               ...(isLatest && discardHaloStyle(tileW)),

@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { MENU } from '../menu/theme';
 import { Tile } from '../Tile';
+import { TUTORIAL_GROUP } from '../tutorial/chromeRects';
 
 interface MeldStripProps {
   melds: readonly Meld[];
@@ -62,6 +63,7 @@ export function MeldStrip({
           <View
             // biome-ignore lint/suspicious/noArrayIndexKey: melds are append-only per hand
             key={i}
+            {...TUTORIAL_GROUP}
             // Its tiles are silent and the label after them may be left out.
             {...(faceDown && !showKindLabel
               ? {

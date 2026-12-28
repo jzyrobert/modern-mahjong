@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  compactResultTileWidth,
   computeHandFit,
   HAND_GAP_COMPACT,
   HAND_GAP_DEFAULT,
@@ -140,4 +141,15 @@ describe('computeHandFit', () => {
       tilesPerRow: 14,
     });
   });
+});
+
+it('fits the winning hand and frame in 320–430px result cards in both views', () => {
+  for (const screen of [320, 360, 390, 412, 430]) {
+    for (const inner of [screen - 32 - 28 - 2, screen - 24 - 12 - 20 - 2]) {
+      const tile = compactResultTileWidth(inner);
+      expect(tile * 14 + 31).toBeLessThanOrEqual(inner);
+      expect(tile).toBeGreaterThanOrEqual(16);
+      expect(tile).toBeLessThanOrEqual(22);
+    }
+  }
 });

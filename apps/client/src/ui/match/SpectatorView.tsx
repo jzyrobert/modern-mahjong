@@ -1,6 +1,6 @@
 import { type GameState, SEATS, type Seat, tileId } from '@mahjong/game-logic';
 import { Component, type ErrorInfo, type ReactNode, useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import type { TransportStatus } from '../../net/transport';
@@ -8,6 +8,7 @@ import type { LobbyState } from '../../state/game';
 import { nameForSeat, useGame } from '../../state/game';
 import { ReplayTable3D } from '../../three/entry';
 import { hasWebGL2, resolveRenderer } from '../../three/renderer';
+import { FullscreenPrompt } from '../FullscreenPrompt';
 import { glass, MENU } from '../menu/theme';
 import { Scoreboard } from '../Scoreboard';
 import { TouchTarget } from '../TouchTarget';
@@ -15,6 +16,7 @@ import { WIND_GLYPH } from '../winds';
 import { ConnectionBanner } from './ConnectionBanner';
 import { GameStatusBar } from './GameStatusBar';
 import { OppHandStrip } from './OppHandStrip';
+import { PlayersSheet } from './PlayersSheet';
 import { SharedDiscardPool } from './SharedDiscardPool';
 import type { Position } from './seatColor';
 import { layoutFor, type SeatPlacement } from './seatPlacement';
@@ -51,8 +53,8 @@ interface SpectatorViewProps {
  * On web when the renderer resolves to 3D and WebGL2 is available, renders
  * the live `ReplayTable3D` table (anchored behind the dealer with all hands
  * concealed) behind a floating glass-friendly status header + scoreboard +
- * result banner, with a one-tap toggle to switch back to the classic 2D
- * stack. Native and non-WebGL browsers render the classic 2D layout directly.
+ * result banner, with a one-tap toggle to switch to 2D. Browsers without
+ * WebGL2 open the same controls with the lightweight table.
  */
 export function SpectatorView({
   state,
@@ -69,6 +71,15 @@ export function SpectatorView({
   const recentFrames = useGame((s) => s.spectatorRecentFrames);
   const { t, m } = useI18n();
   const felt = FELT_SKINS[feltSkin];
+  const { width, height } = useWindowDimensions();
+  const [playersOpen, setPlayersOpen] = useState(false);
+  // Keep the room code in the status bar. Move the watching label to
+  // the actions row on phones to leave space for the dealer's name.
+  const stackHeader = width < 520;
+  const narrowStatus = !stackHeader && width < 700;
+  const sideRail = width >= 540;
+  const pairSeats = !sideRail && height < 700;
+  const short = width > height && height < 540;
   const [preferClassic, setPreferClassic] = useState(false);
   const [webglFailed, setWebglFailed] = useState(false);
   const [dvr, setDvr] = useState(() => createSpectatorDvr(state, recentFrames));
@@ -140,16 +151,16 @@ export function SpectatorView({
 
   const headerBar = (
     <View
+      testID="spectator-header"
       style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        paddingHorizontal: 12,
-        paddingTop: 12,
-        paddingBottom: 8,
+        flexDirection: stackHeader ? 'column' : 'row',
+        alignItems: stackHeader ? 'stretch' : 'center',
+        gap: 6,
+        paddingHorizontal: short || stackHeader ? 8 : 12,
+        paddingVertical: short ? 4 : 8,
       }}
     >
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View style={stackHeader ? undefined : { flex: 1, minWidth: 0 }}>
         <GameStatusBar
           windGlyph={WIND_GLYPH[viewState.prevailingWind]}
           windBg={SPECTATOR_WIND_BG}
@@ -157,25 +168,136 @@ export function SpectatorView({
           name={dealerName}
           wallCount={viewState.wall.length}
           isMyTurn={false}
-          trailing={<WatchingBadge code={showCode ? matchCode : null} viewers={viewers} />}
+          compact={narrowStatus}
+          onPress={() => setPlayersOpen(true)}
+          trailing={
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              {!stackHeader && <WatchingBadge />}
+              {showCode && (
+                <Text
+                  style={{ fontSize: 11, fontWeight: '800', color: MENU.gold, letterSpacing: 1 }}
+                >
+                  #{matchCode}
+                </Text>
+              )}
+              <ViewerCount viewers={viewers} />
+            </View>
+          }
         />
       </View>
-      {can3D ? (
-        <SpectatorActionButton
-          testID="spectator-toggle-view"
-          onPress={() => setPreferClassic((v) => !v)}
-        >
-          {show3D ? m.classicView : m.tableView}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        {stackHeader && (
+          <View style={{ flexGrow: 1, alignItems: 'flex-start' }}>
+            <WatchingBadge />
+          </View>
+        )}
+        {can3D && (
+          <SpectatorActionButton
+            testID="spectator-toggle-view"
+            onPress={() => setPreferClassic((v) => !v)}
+          >
+            {show3D ? m.classicView : m.tableView}
+          </SpectatorActionButton>
+        )}
+        <SpectatorActionButton testID="spectator-leave" onPress={onLeave}>
+          {m.stopWatching}
         </SpectatorActionButton>
-      ) : null}
-      <SpectatorActionButton onPress={onLeave}>{m.stopWatching}</SpectatorActionButton>
+        <FullscreenPrompt inline="table" />
+      </View>
     </View>
   );
 
-  if (show3D && ReplayTable3D) {
-    return (
-      <View testID="spectator-3d-shell" style={{ flex: 1, backgroundColor: MENU.void0 }}>
-        <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}>
+  // The compact 2D table gives discards their own scroll region. On short
+  // screens a column of four players, melds and scores can fill the screen.
+  const board = !show3D ? (
+    <View
+      testID="spectator-2d-board"
+      style={{
+        flex: 1,
+        minHeight: 0,
+        marginHorizontal: 8,
+        borderWidth: 1,
+        borderColor: MENU.goldEdge,
+        backgroundColor: felt.top,
+        borderRadius: 16,
+        padding: short || stackHeader ? 8 : 14,
+        flexDirection: sideRail ? 'row' : 'column',
+        gap: 8,
+      }}
+    >
+      <ScrollView
+        testID="spectator-seats"
+        style={
+          sideRail
+            ? { flexGrow: 0, width: Math.min(300, Math.max(190, width * 0.29)) }
+            : { flexGrow: 0, maxHeight: '46%' }
+        }
+        contentContainerStyle={{ gap: 6, padding: 2 }}
+      >
+        <ResultBanner state={viewState} lobby={lobby} />
+        <Scoreboard state={viewState} />
+        <View style={{ flexDirection: pairSeats ? 'row' : 'column', flexWrap: 'wrap', gap: 6 }}>
+          {SEATS.map((seat) => {
+            const placement = placementBySeat[seat];
+            return (
+              <View
+                key={seat}
+                style={pairSeats ? { flexBasis: '47%', flexGrow: 1, minWidth: 0 } : undefined}
+              >
+                <OppHandStrip
+                  seat={seat}
+                  seatWind={placement.seatWind}
+                  position={placement.position}
+                  lobby={lobby}
+                  melds={viewState.melds[seat]}
+                  revealConcealed={viewState.phase === 'resolved'}
+                  isActive={viewState.turn === seat && viewState.phase === 'turn'}
+                  compact={pairSeats}
+                />
+              </View>
+            );
+          })}
+        </View>
+      </ScrollView>
+      <View
+        testID="spectator-discards"
+        style={{
+          flex: 1,
+          minWidth: 0,
+          minHeight: 0,
+          backgroundColor: felt.bottom,
+          borderColor: MENU.hairline,
+          borderWidth: 1,
+          borderRadius: 12,
+          padding: 8,
+        }}
+      >
+        <SharedDiscardPool
+          dealer={viewState.dealer}
+          lobby={lobby}
+          discardOrder={viewState.discardOrder}
+          seatToPosition={seatToPosition}
+          latestId={latestDiscardId}
+        />
+      </View>
+    </View>
+  ) : null;
+
+  return (
+    <View
+      testID={show3D ? 'spectator-3d-shell' : 'spectator-2d-shell'}
+      style={{ flex: 1, backgroundColor: MENU.void0 }}
+    >
+      {show3D && ReplayTable3D && (
+        <View
+          style={{
+            position: 'absolute',
+            top: short ? 12 : 0,
+            right: 0,
+            bottom: short ? 26 : 0,
+            left: 0,
+          }}
+        >
           <Spectator3DErrorBoundary onError={() => setWebglFailed(true)}>
             <ReplayTable3D
               state={viewState}
@@ -189,41 +311,8 @@ export function SpectatorView({
             />
           </Spectator3DErrorBoundary>
         </View>
-        <SafeAreaView style={{ flex: 1, justifyContent: 'space-between' }} pointerEvents="box-none">
-          <View pointerEvents="box-none">
-            <ConnectionBanner
-              status={connectionStatus}
-              isSolo={matchCode === 'SOLO'}
-              reconnectAttempt={reconnectAttempt}
-              reconnectExhausted={reconnectExhausted}
-              onReconnect={onReconnect}
-              onLeave={onLeave}
-            />
-            {headerBar}
-          </View>
-          <View
-            pointerEvents="box-none"
-            style={{
-              paddingHorizontal: 12,
-              paddingBottom: 12,
-              gap: 8,
-              maxWidth: 560,
-              width: '100%',
-              alignSelf: 'center',
-            }}
-          >
-            {dvrBar}
-            <ResultBanner state={viewState} lobby={lobby} />
-            <Scoreboard state={viewState} />
-          </View>
-        </SafeAreaView>
-      </View>
-    );
-  }
-
-  return (
-    <View style={{ flex: 1, backgroundColor: felt.top }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: felt.top }}>
+      )}
+      <SafeAreaView style={{ flex: 1 }} pointerEvents="box-none">
         <ConnectionBanner
           status={connectionStatus}
           isSolo={matchCode === 'SOLO'}
@@ -233,53 +322,33 @@ export function SpectatorView({
           onLeave={onLeave}
         />
         {headerBar}
-        {dvrBar ? <View style={{ paddingHorizontal: 12, paddingBottom: 6 }}>{dvrBar}</View> : null}
-        <ScrollView
-          style={{ flex: 1 }}
-          contentContainerStyle={{
-            padding: 12,
-            gap: 10,
+        {board ?? <View pointerEvents="none" style={{ flex: 1 }} />}
+        <View
+          pointerEvents="box-none"
+          style={{
+            paddingHorizontal: 8,
+            paddingVertical: short ? 4 : 8,
+            gap: 6,
+            // Keep the table still when the first live update enables rewind.
+            minHeight: short ? 58 : 66,
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexDirection: sideRail ? 'row' : 'column',
+            flexWrap: 'wrap',
           }}
         >
-          <Scoreboard state={viewState} />
-          {SEATS.map((seat) => {
-            const placement = placementBySeat[seat];
-            const isActive = viewState.turn === seat && viewState.phase === 'turn';
-            return (
-              <OppHandStrip
-                key={seat}
-                seat={seat}
-                seatWind={placement.seatWind}
-                position={placement.position}
-                lobby={lobby}
-                melds={viewState.melds[seat]}
-                revealConcealed={viewState.phase === 'resolved'}
-                isActive={isActive}
-                aboutToDraw={false}
-                turnCountdown={null}
-              />
-            );
-          })}
-          <View
-            style={{
-              backgroundColor: felt.bottom,
-              borderColor: 'rgba(255,255,255,0.12)',
-              borderWidth: 1,
-              borderRadius: 12,
-              padding: 8,
-              minHeight: 200,
-            }}
-          >
-            <SharedDiscardPool
-              dealer={viewState.dealer}
-              lobby={lobby}
-              discardOrder={viewState.discardOrder}
-              seatToPosition={seatToPosition}
-              latestId={latestDiscardId}
-            />
-          </View>
-          <ResultBanner state={viewState} lobby={lobby} />
-        </ScrollView>
+          {dvrBar}
+          {show3D && <Scoreboard state={viewState} />}
+          {show3D && <ResultBanner state={viewState} lobby={lobby} />}
+        </View>
+        {playersOpen && (
+          <PlayersSheet
+            open
+            mySeat={null}
+            frame={viewState}
+            onClose={() => setPlayersOpen(false)}
+          />
+        )}
       </SafeAreaView>
     </View>
   );
@@ -301,8 +370,8 @@ function SpectatorActionButton({
       onPress={onPress}
       style={({ pressed }) => ({
         ...glass({ radius: 10, quiet: true }),
-        minHeight: 36,
-        paddingHorizontal: 12,
+        minHeight: 44,
+        paddingHorizontal: 10,
         justifyContent: 'center',
         borderColor: pressed ? MENU.goldEdge : MENU.hairline,
         backgroundColor: pressed ? MENU.fillHi : MENU.glassBg,
@@ -313,35 +382,22 @@ function SpectatorActionButton({
   );
 }
 
-interface WatchingBadgeProps {
-  code: string | null;
-  viewers: number | null;
-}
-
-function WatchingBadge({ code, viewers }: WatchingBadgeProps) {
+function WatchingBadge() {
   const { m } = useI18n();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      <View
-        style={{
-          paddingHorizontal: 6,
-          paddingVertical: 2,
-          borderRadius: 6,
-          backgroundColor: MENU.goldTint,
-          borderWidth: 1,
-          borderColor: MENU.goldEdge,
-        }}
-      >
-        <Text style={{ fontSize: 9, fontWeight: '900', color: MENU.goldHi, letterSpacing: 1 }}>
-          {m.watching.toUpperCase()}
-        </Text>
-      </View>
-      {code ? (
-        <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.gold, letterSpacing: 1.2 }}>
-          #{code}
-        </Text>
-      ) : null}
-      <ViewerCount viewers={viewers} />
+    <View
+      style={{
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: 6,
+        backgroundColor: MENU.goldTint,
+        borderWidth: 1,
+        borderColor: MENU.goldEdge,
+      }}
+    >
+      <Text style={{ fontSize: 9, fontWeight: '900', color: MENU.goldHi, letterSpacing: 1 }}>
+        {m.watching.toUpperCase()}
+      </Text>
     </View>
   );
 }
@@ -388,11 +444,7 @@ class Spectator3DErrorBoundary extends Component<
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.warn(
-      'Spectator 3D table failed; falling back to classic view:',
-      error,
-      info.componentStack,
-    );
+    console.warn('Spectator 3D table failed; falling back to 2D:', error, info.componentStack);
     this.props.onError();
   }
 
@@ -436,6 +488,7 @@ function SpectatorDvrBar({
   const btnBg = MENU.fillHi;
   const liveBg = isLive ? MENU.successTint : MENU.goldTint;
   const liveColor = isLive ? MENU.successHi : MENU.goldHi;
+  const position = isLive ? liveLabel : `${m.turnsBehind(turnsBehind)} · ${jumpLabel}`;
 
   return (
     <View
@@ -446,7 +499,8 @@ function SpectatorDvrBar({
         justifyContent: 'center',
         gap: 8,
         paddingHorizontal: 10,
-        paddingVertical: 6,
+        maxWidth: '100%',
+        paddingVertical: 4,
         borderRadius: 999,
         backgroundColor: bg,
         borderWidth: 1,
@@ -478,18 +532,29 @@ function SpectatorDvrBar({
         disabled={isLive}
         onPress={onJumpToLive}
         accessibilityRole="button"
-        accessibilityLabel={isLive ? liveLabel : jumpLabel}
+        accessibilityLabel={position}
         style={({ pressed }) => ({
-          paddingHorizontal: 12,
-          paddingVertical: 5,
+          minHeight: 40,
+          flexShrink: 1,
+          justifyContent: 'center',
+          paddingHorizontal: 10,
+          paddingVertical: 4,
           borderRadius: 999,
           backgroundColor: pressed && !isLive ? 'rgba(216,168,90,0.34)' : liveBg,
           borderWidth: 1,
           borderColor: isLive ? 'rgba(109,209,156,0.45)' : 'rgba(216,168,90,0.55)',
         })}
       >
-        <Text style={{ fontSize: 11, fontWeight: '900', color: liveColor, letterSpacing: 0.6 }}>
-          {isLive ? `● ${liveLabel}` : `${m.turnsBehind(turnsBehind)} · ${jumpLabel}`}
+        <Text
+          style={{
+            fontSize: 11,
+            fontWeight: '900',
+            color: liveColor,
+            textAlign: 'center',
+            letterSpacing: 0.6,
+          }}
+        >
+          {isLive ? `● ${position}` : position}
         </Text>
       </Pressable>
       <TouchTarget

@@ -9,6 +9,11 @@ const IN_DIALOG = '[aria-modal="true"]';
 const layers = new Set<HTMLElement>();
 const covered = new Set<HTMLElement>();
 
+/** A fading dialog still isolates the table until its portal is removed. */
+export function hasMountedDialog(): boolean {
+  return layers.size > 0;
+}
+
 function isolateTopDialog() {
   for (const node of covered) node.removeAttribute('inert');
   covered.clear();

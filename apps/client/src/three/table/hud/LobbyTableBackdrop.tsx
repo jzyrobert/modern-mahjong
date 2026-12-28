@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../../../state/game';
 import type { CameraPreset } from '../../core/camera';
 import { type SceneContext, type SceneHandle, SceneHost } from '../../core/SceneHost';
+import { giveUpOnWebGL } from '../../renderer';
 import { TILE_H } from '../../tiles/geometry';
 import { portraitCameraAnchored, projectPreset } from '../cameraPresets';
 import { FELT_HALF, RAIL_H, RAIL_WIDTH, WALL_D } from '../layout';
@@ -207,7 +208,6 @@ export function LobbyTableBackdrop({ side = false }: LobbyTableBackdropProps) {
   const felt = useGame((s) => s.settings.felt);
   const tileBack = useGame((s) => s.settings.tileBack);
   const [ready, setReady] = useState(false);
-  const [failed, setFailed] = useState(false);
   // Mount the canvas after the glass lobby has painted and the main
   // thread is idle: the scene build (atlas, felt / wood canvases,
   // shader compiles, first frame) is a few hundred ms on a phone and
@@ -296,7 +296,7 @@ export function LobbyTableBackdrop({ side = false }: LobbyTableBackdropProps) {
     sceneRef.current?.setSkins(felt, tileBack);
   }, [felt, tileBack]);
 
-  if (failed || !mount) return null;
+  if (!mount) return null;
   return (
     <SceneHost
       build={build}
@@ -305,7 +305,7 @@ export function LobbyTableBackdrop({ side = false }: LobbyTableBackdropProps) {
       rebuildKey={String(side)}
       poolKey={TABLE_POOL_KEY}
       onReady={() => setReady(true)}
-      onFatal={() => setFailed(true)}
+      onFatal={giveUpOnWebGL}
       testID="lobby-table-3d"
       style={{
         opacity: ready ? 1 : 0,

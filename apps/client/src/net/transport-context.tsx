@@ -45,6 +45,7 @@ import { reportTutorial, reportVisit, statsLeaveMatch } from './stats';
 import {
   createLanTransport,
   createOnlineTransport,
+  type FetchLobbyListOptions,
   fetchLobbyList,
   type Transport,
   type TransportStatus,
@@ -107,7 +108,10 @@ interface TransportContextValue {
    *  Returns null on any error (offline, server doesn't support it,
    *  parse failure). The lobby-browser modal calls this on open + on
    *  manual refresh. */
-  fetchOpenLobbies: (filters?: LobbyListFilters) => Promise<ListLobbiesResponse | null>;
+  fetchOpenLobbies: (
+    filters?: LobbyListFilters,
+    options?: FetchLobbyListOptions,
+  ) => Promise<ListLobbiesResponse | null>;
 }
 
 const TransportContext = createContext<TransportContextValue | null>(null);
@@ -677,10 +681,11 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     [transport],
   );
 
-  const fetchOpenLobbies = useCallback(async (filters?: LobbyListFilters) => {
-    const host = resolveServerHost();
-    return fetchLobbyList(host, filters);
-  }, []);
+  const fetchOpenLobbies = useCallback(
+    (filters?: LobbyListFilters, options?: FetchLobbyListOptions) =>
+      fetchLobbyList(resolveServerHost(), filters, options),
+    [],
+  );
 
   const send = useCallback(
     (action: WireAction) => {

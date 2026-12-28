@@ -183,6 +183,10 @@ test('trying a scoring rule in the calculator puts away the sheet it was opened 
   await markMatch(page);
   await page.getByTestId('open-menu').click();
   await page.getByRole('button', { name: 'Scoring rules' }).click();
+  const suits = page.getByTestId('scoring-cat-composition');
+  await expect(suits).toHaveAttribute('aria-expanded', 'false');
+  await suits.click();
+  await expect(suits).toHaveAttribute('aria-expanded', 'true');
   await page.getByTestId('try-rule-清一色').click();
   await expect(page).toHaveURL(/\/calculator\?h=/);
   await expect(page.getByTestId('scoring-rules-body')).toHaveCount(0);

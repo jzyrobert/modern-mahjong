@@ -1,11 +1,11 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { MENU } from '../../../ui/menu/palette';
+import { MENU } from '../menu/palette';
 
 /**
- * Glass-language primitives for the DOM HUD over the WebGL table.
+ * Shared DOM controls for the waiting room and the WebGL table.
  * Plain DOM (`div` / `button`) rather than RN primitives so we get
  * `backdrop-filter`, `:hover` transitions and real `<button>`
- * semantics for free. Web-only — this tree never renders on native.
+ * semantics. Keep this module independent of the optional 3D scene.
  */
 export const GLASS = {
   bg: MENU.glassBg,
@@ -155,7 +155,7 @@ export const HUD_CSS = `
 .mj-glass-btn:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.05)}
 .mj-glass-btn:active:not(:disabled){transform:scale(0.97)}
 .mj-hand-hit::before{content:"";position:absolute;inset:var(--mj-hit-inset,0);pointer-events:auto}
-.mj-hit:focus-visible{outline:2px solid #d8a85a;outline-offset:2px}
+.mj-hit:focus-visible{outline:2px solid ${MENU.goldHi};outline-offset:2px}
 .mj-hud-fade{animation:mjFade 200ms cubic-bezier(.2,.7,.2,1)}
 @keyframes mjFade{from{transform:translateY(8px)}to{transform:none}}
 .mj-pulse{animation:mjPulse 1.6s ease-in-out infinite}
@@ -164,4 +164,6 @@ export const HUD_CSS = `
 @keyframes mjStamp{0%{transform:rotate(-8deg) scale(1.7)}60%{transform:rotate(-8deg) scale(.94)}100%{transform:rotate(-8deg) scale(1)}}
 @media (prefers-reduced-motion: reduce){.mj-hud-fade,.mj-pulse,.mj-win-stamp{animation:none;transition:none}}
 [data-reduced-motion="true"] .mj-hud-fade,[data-reduced-motion="true"] .mj-pulse,[data-reduced-motion="true"] .mj-win-stamp{animation:none;transition:none}
+@media (prefers-reduced-motion: reduce){.mj-glass-btn{transition:none !important;transform:none !important}}
+[data-reduced-motion="true"] .mj-glass-btn{transition:none !important;transform:none !important}
 `;

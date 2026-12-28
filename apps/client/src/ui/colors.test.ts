@@ -68,9 +68,12 @@ describe('web table contrast', () => {
     }
   });
 
-  it.each(Object.entries(SEAT_COLOR))('the winner of a saved replay, %s seat', (_, seat) => {
-    expect(contrast(hex(MENU.goldInk), hex(seat))).toBeGreaterThan(READABLE);
-  });
+  it.each(Object.entries(SEAT_COLOR))(
+    'initials, wind and winner labels on the %s seat',
+    (_, seat) => {
+      expect(contrast(hex(MENU.goldInk), hex(seat))).toBeGreaterThan(READABLE);
+    },
+  );
 
   it('a mistake on its own tint in the review', () => {
     // The tint over the glass sheet at its lightest.
