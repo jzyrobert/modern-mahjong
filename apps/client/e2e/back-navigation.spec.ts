@@ -220,7 +220,6 @@ test('screens opened from another screen offer "Back" and return to it as it was
 test('the replay library keeps its search and drops a replay deleted in the player', async ({
   page,
 }) => {
-  page.on('dialog', (dialog) => dialog.accept());
   await page.goto('/replays');
   await expect(page.getByRole('heading', { name: 'Replays' })).toBeVisible();
   await page.evaluate(() => {
@@ -239,7 +238,13 @@ test('the replay library keeps its search and drops a replay deleted in the play
   await expect(page.getByLabel('Search replays')).toHaveValue('solo');
 
   await row.click();
-  await page.getByLabel('Delete replay').filter({ visible: true }).click();
+  await page.getByTestId('replay-delete').click();
+  const confirm = page.getByRole('dialog', { name: 'Delete replay?' });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(confirm).toBeHidden();
+  await page.getByTestId('replay-delete').click();
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Replays' })).toBeVisible();
   await expect(row).toHaveCount(0);
 

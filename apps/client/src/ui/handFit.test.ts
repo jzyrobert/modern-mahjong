@@ -9,10 +9,48 @@ import {
   HAND_TILE_W_SINGLE_ROW_MIN,
   landscapeHandAvailableWidth,
   landscapeHandRowMetrics,
+  portraitHandFit,
 } from './handFit';
 
 /** Mirrors `YOUR_TURN_BADGE_WIDTH_STACKED` in `match/MobileShellShared.tsx` without importing RN. */
 const YOUR_TURN_BADGE_WIDTH_STACKED = 88;
+
+describe('2D portrait hand', () => {
+  it('leaves room for 7 + 7 tiles, with larger targets when both rows are needed', () => {
+    expect(portraitHandFit(296, 14)).toEqual({ tileWidth: 38, rowWidth: 290 });
+    expect(portraitHandFit(366, 14)).toEqual({ tileWidth: 44, rowWidth: 332 });
+    expect(portraitHandFit(366, 11)).toEqual({ tileWidth: 44, rowWidth: 284 });
+    expect(portraitHandFit(366, 8)).toEqual({ tileWidth: 36, rowWidth: 316 });
+  });
+  it('keeps the replay hand together after a meld and budgets for the next draw', () => {
+    const limits = { min: 24, max: 30, wrapped: 30 };
+    expect(portraitHandFit(320, 11, limits)).toEqual({ tileWidth: 25, rowWidth: 315 });
+    expect(portraitHandFit(320, 14, limits)).toEqual({ tileWidth: 30, rowWidth: 234 });
+    expect(portraitHandFit(280, 11, { min: 21, max: 22, wrapped: 22 })).toEqual({
+      tileWidth: 21,
+      rowWidth: 271,
+    });
+  });
+
+  it('fits every meld count inside the hand area at phone and tablet widths', () => {
+    for (const slots of [2, 5, 8, 11, 14]) {
+      for (let width = 288; width <= 820; width++) {
+        const { tileWidth, rowWidth } = portraitHandFit(width, slots);
+        const columns = (rowWidth + HAND_GAP_DEFAULT) / (tileWidth + HAND_GAP_DEFAULT);
+        if (
+          rowWidth > width ||
+          tileWidth < 30 ||
+          tileWidth > 44 ||
+          ![Math.ceil(slots / 2), slots].includes(columns)
+        ) {
+          throw new Error(
+            `${slots} tiles, ${width}px available, ${columns} columns of ${tileWidth}px`,
+          );
+        }
+      }
+    }
+  });
+});
 
 describe('computeHandFit', () => {
   it.each([568, 640, 667, 699, 852, 915])(

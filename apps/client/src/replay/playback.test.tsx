@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Locale } from '../i18n';
 import { useGame } from '../state/game';
 import { buildReplayFixture } from './fixture';
-import { PlaybackProvider, usePlayback } from './playback';
+import { computeVisibleSeqs, PlaybackProvider, recentReplayEvents, usePlayback } from './playback';
 
 afterEach(() => {
   useGame.getState().setSettings({ locale: 'en' });
@@ -146,4 +146,20 @@ it('exposes a single memoized ReplayAnalysisContext across cursor steps and POV 
   expect(latest.analysisContext).toBe(initialCtx);
 
   await act(async () => root.unmount());
+});
+
+it('keeps the recent events inside the visible part of the current hand', () => {
+  const { frames } = buildReplayFixture({ seed: 5, hands: 2 });
+  const visible = computeVisibleSeqs(frames);
+  const entries = recentReplayEvents(frames, visible, 50, 43);
+  expect(entries.length).toBeGreaterThan(1);
+  let previous = 50;
+  for (const entry of entries) {
+    expect(entry.cursor).toBeLessThanOrEqual(previous);
+    expect(entry.cursor).toBeGreaterThanOrEqual(43);
+    expect(frames[visible[entry.cursor]!]!.events).toContain(entry.event);
+    previous = entry.cursor;
+  }
+  expect(recentReplayEvents(frames, visible, 50, 0)).toHaveLength(16);
+  expect(recentReplayEvents(frames, visible, 0, 1)).toEqual([]);
 });

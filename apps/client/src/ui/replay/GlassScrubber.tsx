@@ -66,9 +66,11 @@ export function GlassScrubber({
 }) {
   const playback = usePlayback();
   const { width } = useWindowDimensions();
-  // All of it on one short line: narrower controls leave the timeline its width.
-  const narrow = compact && layout === 'row' && width < 960;
-  const controls = <TransportGroup compact={compact} narrow={narrow} />;
+  // All of it on one short line (or a compact two-row landscape phone footer).
+  const narrow = compact && width < 960 && (layout === 'row' || layout === 'two-rows');
+  const controls = (
+    <TransportGroup compact={compact} narrow={narrow || (layout === 'stack' && width < 350)} />
+  );
   const timeline = (showResult: boolean, dense = compact) => (
     <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       {showMistakes ? (
@@ -112,8 +114,10 @@ export function GlassScrubber({
   if (layout === 'two-rows') {
     return (
       <View testID="replay-scrubber" style={{ gap: 6 }}>
-        <View style={{ flexDirection: 'row' }}>{timeline(true, false)}</View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }}>
+        <View style={{ flexDirection: 'row' }}>{timeline(true, compact)}</View>
+        <View
+          style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 6 : 8, minWidth: 0 }}
+        >
           {leading}
           <View style={{ flex: 1 }} />
           {controls}
@@ -314,8 +318,9 @@ function ChapterCard({
         borderRadius: 8,
         borderWidth: 1,
         borderColor: c.current ? 'rgba(216,168,90,0.6)' : MENU.hairlineSoft,
-        backgroundColor: c.current ? MENU.goldTint : MENU.fill,
-        opacity: c.pending ? 0.55 : 1,
+        // Pending hands can still be selected. Distinguish the card
+        // without dimming the wind, chapter number or result label.
+        backgroundColor: c.current ? MENU.goldTint : c.pending ? 'transparent' : MENU.fill,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
@@ -351,7 +356,7 @@ function ChapterCard({
  */
 function ChapterResult({ text }: { text: string }) {
   const parts = splitChapterResult(text);
-  const base = { fontSize: 11, lineHeight: 13, fontWeight: '600' as const, color: MENU.text3 };
+  const base = { fontSize: 11, lineHeight: 13, fontWeight: '600' as const, color: MENU.text2 };
   if (!parts) {
     return (
       <Text style={[base, { flexShrink: 1, minWidth: 0 }]} numberOfLines={1}>
@@ -515,9 +520,11 @@ function TransportButton({
 
 // ─── Segmented pickers ──────────────────────────────────────────────
 
-function Segmented({ children }: { children: ReactNode }) {
+function Segmented({ children, label }: { children: ReactNode; label: string }) {
   return (
     <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
       style={{
         ...glass({ radius: 999, quiet: true }),
         flexDirection: 'row',
@@ -547,10 +554,10 @@ function Segment({
   return (
     <Pressable
       onPress={onPress}
-      accessibilityRole="button"
+      accessibilityRole="radio"
       accessibilityLabel={label}
-      accessibilityState={{ selected: active }}
-      aria-pressed={active}
+      accessibilityState={{ checked: active }}
+      aria-checked={active}
       style={({ pressed }) => ({
         minWidth: narrow ? 24 : 30,
         height: 32,
@@ -584,7 +591,7 @@ function SpeedPicker({
 }) {
   const { r } = useI18n();
   return (
-    <Segmented>
+    <Segmented label={r.playbackSpeed}>
       {SPEEDS.map((s) => (
         <Segment
           key={s}
@@ -628,7 +635,7 @@ function PovPicker({
 }) {
   const { r } = useI18n();
   return (
-    <Segmented>
+    <Segmented label={r.pointOfView}>
       {POVS.map((p) => {
         const active = pov === p;
         return (

@@ -37,35 +37,17 @@ const MENU_BACKS: Backs = {
   ],
 };
 
-/** Replay library: no hero, content is a centred column (max 960 px)
- *  with the header row at the top — backs sit in the side margins and
- *  the lower void, never under the heading, the Import button or the
- *  glass cards (a back blurred through glass reads as a smudge). */
-const LIBRARY_BACKS: Backs = {
-  // Portrait: header + ribbon + empty-state card end near y ≈ 0.72;
-  // the backs anchor the void below.
-  portrait: [
-    { fx: 0.88, fy: 0.14, rot: 14, size: 0.8, opacity: 0.22 },
-    { fx: 0.14, fy: 0.78, rot: -16, size: 0.95, opacity: 0.3 },
-    { fx: 0.84, fy: 0.82, rot: 9, size: 0.85, opacity: 0.26 },
-    { fx: 0.5, fy: 0.92, rot: -7, size: 0.75, opacity: 0.2 },
-  ],
-  // Landscape: glass spans the full width from y ≈ 0.4; only the gap
-  // between the summary and the Import button is free.
-  'landscape-phone': [
-    { fx: 0.42, fy: 0.1, rot: -14, size: 0.85, opacity: 0.24 },
-    { fx: 0.62, fy: 0.05, rot: 8, size: 0.7, opacity: 0.18 },
-    { fx: 0.7, fy: 0.24, rot: 15, size: 0.6, opacity: 0.16 },
-  ],
-  wide: [
-    { fx: 0.06, fy: 0.14, rot: -16, size: 0.9, opacity: 0.32 },
-    { fx: 0.93, fy: 0.1, rot: 14, size: 0.8, opacity: 0.26 },
-    { fx: 0.04, fy: 0.5, rot: 9, size: 0.7, opacity: 0.18 },
-    { fx: 0.95, fy: 0.55, rot: -7, size: 1.05, opacity: 0.3 },
-    { fx: 0.08, fy: 0.84, rot: 6, size: 0.85, opacity: 0.18 },
-    { fx: 0.9, fy: 0.88, rot: -12, size: 0.95, opacity: 0.22 },
-  ],
-};
+// Keep these outside the library’s centred 960px column. Below 1280px
+// even the side margins can put a back under a filter or a date label.
+// The lowest tile also needs 60px of clearance below its 88% anchor.
+const LIBRARY_BACKS: ScatteredTile[] = [
+  { fx: 0.06, fy: 0.14, rot: -16, size: 0.9, opacity: 0.32 },
+  { fx: 0.93, fy: 0.1, rot: 14, size: 0.8, opacity: 0.26 },
+  { fx: 0.04, fy: 0.5, rot: 9, size: 0.7, opacity: 0.18 },
+  { fx: 0.95, fy: 0.55, rot: -7, size: 1.05, opacity: 0.3 },
+  { fx: 0.08, fy: 0.84, rot: 6, size: 0.85, opacity: 0.18 },
+  { fx: 0.9, fy: 0.88, rot: -12, size: 0.95, opacity: 0.22 },
+];
 
 /**
  * Classic-renderer ornament for the dark lobby: a fanned hand of
@@ -85,7 +67,12 @@ export function ScatteredTiles({
 }) {
   const { width, height } = useWindowDimensions();
   const band = useHeroBand();
-  const tiles = (variant === 'menu' ? MENU_BACKS : LIBRARY_BACKS)[classifyViewport(width, height)];
+  const tiles =
+    variant === 'menu'
+      ? MENU_BACKS[classifyViewport(width, height)]
+      : width >= 1280 && height >= 540
+        ? LIBRARY_BACKS
+        : [];
   // Centred in the lobby's measured hero band when it has one, so the
   // fan sits under the title's last line like the 3D rack does.
   const fan = showFan ? domFan(width, height, { band }) : [];

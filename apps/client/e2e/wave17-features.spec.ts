@@ -138,6 +138,10 @@ test.describe('Wave 17 features: /calculator & Community Replay filters', () => 
     await page.getByRole('tab', { name: 'Community' }).click();
     const controls = page.getByTestId('community-replay-controls');
     await expect(controls).toBeVisible();
+    await expect(page.getByText('No replays saved yet.')).toHaveCount(0);
+    await expect(page.getByText('Shared matches from the community')).toBeVisible();
+    await expect(controls.getByText('Mode', { exact: true })).toBeVisible();
+    await expect(controls.getByText('Min faan', { exact: true })).toBeVisible();
 
     const modeAll = page.getByTestId('community-mode-all');
     const modeOnline = page.getByTestId('community-mode-online');
@@ -147,6 +151,11 @@ test.describe('Wave 17 features: /calculator & Community Replay filters', () => 
     const faanAny = page.getByTestId('community-minfaan-0');
     const faan3 = page.getByTestId('community-minfaan-3');
     const faan6 = page.getByTestId('community-minfaan-6');
+
+    for (const chip of [modeAll, modeOnline, modeSolo, modeLan, faanAny, faan3, faan6]) {
+      const box = await chip.boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
+    }
 
     await expect(modeAll).toHaveAttribute('aria-checked', 'true');
     await expect(modeOnline).toHaveAttribute('aria-checked', 'false');
@@ -203,6 +212,49 @@ test.describe('Wave 17 features: /calculator & Community Replay filters', () => 
       )
       .toBe(true);
 
+    await expect(page.getByText('No matching replays', { exact: true })).toBeVisible();
+    await page.getByTestId('community-clear-filters').click();
+    await expect(modeAll).toHaveAttribute('aria-checked', 'true');
+    await expect(faanAny).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('community-clear-filters')).toHaveCount(0);
+
+    // Every sort/mode/faan control and label stays inside the search gutters at 320px.
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect(controls).toBeVisible();
+    await expect(page.getByTestId('tile-back')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      320,
+    );
+    const searchBox = (await page.getByTestId('community-search-input').boundingBox())!;
+    expect(searchBox.x).toBeGreaterThanOrEqual(0);
+    expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(320);
+
+    for (const control of [
+      page.getByTestId('community-sort-recent'),
+      page.getByTestId('community-sort-views'),
+      page.getByTestId('community-sort-faan'),
+      modeAll,
+      modeOnline,
+      modeSolo,
+      modeLan,
+      faanAny,
+      faan3,
+      faan6,
+    ]) {
+      const box = (await control.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(40);
+      expect(box.x).toBeGreaterThanOrEqual(searchBox.x - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(searchBox.x + searchBox.width + 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(320);
+    }
+    for (const label of [
+      controls.getByText('Mode', { exact: true }),
+      controls.getByText('Min faan', { exact: true }),
+    ]) {
+      const box = (await label.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(searchBox.x - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(searchBox.x + searchBox.width + 1);
+    }
     expect(errors).toEqual([]);
   });
 });

@@ -6,17 +6,19 @@ import { isDialogOpen } from '../useDismissLayer';
 import type { Decisions } from './useDecisions';
 
 /**
- * Web keyboard transport: Space (play / pause), Left / Right (one frame),
+ * Web keyboard transport: Space (play / pause), Left / Right (one frame), Home / End (first / last frame),
  * [ and ] (previous / next bookmark), comma and period (previous / next
  * mistake). Ignored while a dialog is open, while typing in a form field or
  * holding a modifier key. Space on a focused control works that control.
  */
 export function useReplayKeys({ previousMistake, nextMistake }: Decisions): void {
-  const { togglePlay, step, jumpPrevBookmark, jumpNextBookmark } = usePlayback();
+  const { togglePlay, step, goto, totalFrames, jumpPrevBookmark, jumpNextBookmark } = usePlayback();
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const actions: Record<string, (() => void) | undefined> = {
       ' ': togglePlay,
+      Home: () => goto(0),
+      End: () => goto(totalFrames - 1),
       ArrowLeft: () => step(-1),
       ArrowRight: () => step(1),
       '[': jumpPrevBookmark,
@@ -36,7 +38,16 @@ export function useReplayKeys({ previousMistake, nextMistake }: Decisions): void
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [togglePlay, step, jumpPrevBookmark, jumpNextBookmark, previousMistake, nextMistake]);
+  }, [
+    togglePlay,
+    step,
+    goto,
+    totalFrames,
+    jumpPrevBookmark,
+    jumpNextBookmark,
+    previousMistake,
+    nextMistake,
+  ]);
 }
 
 function closest(target: EventTarget | null, selector: string): HTMLElement | null {

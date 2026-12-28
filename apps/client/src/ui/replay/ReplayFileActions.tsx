@@ -1,14 +1,15 @@
 import { type ReactNode, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text } from 'react-native';
 import { useI18n } from '../../i18n';
 import { GlassSheet } from '../menu/GlassSheet';
 import { ImportIcon, TrashIcon } from '../menu/icons';
 import { DangerButton, GlassButton } from '../menu/MenuButtons';
 import { MENU } from '../menu/theme';
 import { ChromeIconButton } from './glassParts';
-import { DownloadIcon, ExportIcon, MoreIcon, ShareLinkIcon } from './icons';
+import { CopyIcon, DownloadIcon, MoreIcon, ShareLinkIcon } from './icons';
 
-interface ReplayFileActionsProps {
+export interface ReplayPlayerActions {
+  onBack: () => void;
   onExport: () => void;
   onDownload?: (() => void) | undefined;
   /** Marks a download that comes from the server rather than from this device. */
@@ -17,6 +18,9 @@ interface ReplayFileActionsProps {
   /** Copy a replay that is not in the library into it. */
   onSave?: (() => void) | undefined;
   onDelete?: (() => void) | undefined;
+}
+
+interface ReplayFileActionsProps extends Omit<ReplayPlayerActions, 'onBack'> {
   buttonSize: number;
   /** Phones have no room for one button each, so a sheet lists them by name. */
   collapsed: boolean;
@@ -46,7 +50,7 @@ export function ReplayFileActions({
   const exportAction: FileAction = {
     testID: 'replay-export',
     label: t.replayExport,
-    icon: (color) => <ExportIcon size={16} color={color} />,
+    icon: (color) => <CopyIcon size={16} color={color} />,
     onPress: onExport,
   };
   const downloadAction: FileAction | null = onDownload
@@ -94,7 +98,10 @@ export function ReplayFileActions({
           onClose={() => setOpen(false)}
           placement="bottom"
         >
-          <View style={{ padding: 16, gap: 10 }}>
+          <ScrollView
+            style={{ flexShrink: 1, minHeight: 0 }}
+            contentContainerStyle={{ padding: 16, gap: 10 }}
+          >
             {[exportAction, downloadAction, shareAction, saveAction].map((action) =>
               action ? (
                 <GlassButton
@@ -120,7 +127,7 @@ export function ReplayFileActions({
                 {t.replayDelete}
               </DangerButton>
             ) : null}
-          </View>
+          </ScrollView>
         </GlassSheet>
       </>
     );

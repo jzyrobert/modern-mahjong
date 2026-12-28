@@ -60,6 +60,7 @@ for (const [shell, viewport] of [
     await openMenu.focus();
     await page.keyboard.press('Space');
     await expect(menu.getByRole('button', { name: /^Close/ })).toBeFocused();
+    await expect(page.locator('#root')).toHaveJSProperty('inert', true);
     // Once round in both directions without leaving the dialog.
     await page.keyboard.press('Shift+Tab');
     await expect(menu.getByRole('button', { name: 'Leave match' })).toBeFocused();
@@ -71,6 +72,7 @@ for (const [shell, viewport] of [
     await page.keyboard.press('Enter');
     await expect(settings.getByRole('button', { name: 'Close' })).toBeFocused();
     await expect(menu).toBeHidden();
+    await expect(page.locator('#root')).toHaveJSProperty('inert', true);
     await expect(settings.getByRole('button', { name: 'Close' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(focusIn(settings)).toHaveCount(1);
@@ -81,6 +83,7 @@ for (const [shell, viewport] of [
     // past Playwright's default 5 s assertion timeout.
     await expect(settings).toBeHidden({ timeout: 15_000 });
     await expect(openMenu).toBeFocused();
+    await expect(page.locator('#root')).toHaveJSProperty('inert', false);
     expect(await focusRingShown(page)).toBe(true);
   });
 }
@@ -198,13 +201,22 @@ test('the classic desktop lobby says which bot skill is chosen', async ({ page }
 test('the classic replay player answers the keys the shortcuts dialog lists', async ({ page }) => {
   await setupReplayPage(page);
   await buildSampleReplayAndOpenPlayer(page);
-  const frame = page.getByText(/^\d+\/\d+$/);
-  await expect(frame).toHaveText(/^1\//);
+  const frame = page.getByTestId('replay-status-pill').getByText(/^\d+\s*\/\s*\d+$/);
+  await expect(frame).toHaveText(/^1\s*\//);
+  const timeline = page.getByRole('slider', { name: 'Replay timeline' });
+  await timeline.focus();
+  await page.keyboard.press('End');
+  await expect(timeline).toHaveAttribute(
+    'aria-valuenow',
+    (await timeline.getAttribute('aria-valuemax'))!,
+  );
+  await page.keyboard.press('Home');
+  await expect(frame).toHaveText(/^1\s*\//);
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
-  await expect(frame).toHaveText(/^3\//);
+  await expect(frame).toHaveText(/^3\s*\//);
   await page.keyboard.press('ArrowLeft');
-  await expect(frame).toHaveText(/^2\//);
+  await expect(frame).toHaveText(/^2\s*\//);
 
   const play = page.getByRole('button', { name: 'Play', exact: true });
   const pause = page.getByRole('button', { name: 'Pause', exact: true });

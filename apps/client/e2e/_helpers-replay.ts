@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { clearReplayStorage, expect } from './_helpers';
+import { clearReplayStorage, expect, waitForUserDrawCue } from './_helpers';
 
 /** Deterministic seed shared between every replay-* screenshot spec
  *  so the frames they capture are byte-stable across reruns. */
@@ -22,22 +22,25 @@ export async function setupReplayPage(page: Page): Promise<void> {
   }, REPLAY_SEED);
 }
 
-/** Drives a solo match for a few rounds and saves the resulting
+/** Plays through a solo match and saves the resulting
  *  replay, then leaves back to the main menu. Caller is responsible
  *  for the viewport and any post-save navigation (e.g. opening the
  *  library or stepping through the replay). */
-export async function buildOneReplay(page: Page): Promise<void> {
+export async function buildOneReplay(page: Page, turns = 1): Promise<void> {
   await page.goto('/');
   await page.getByRole('button', { name: 'Play vs bots' }).click();
   await page.getByRole('button', { name: 'Start match' }).click();
 
-  // Drive a few rounds so the saved record has multiple frames.
-  for (let i = 0; i < 3; i++) {
-    const ownTile = page.getByTestId('own-hand-tile').first();
-    if (await ownTile.isVisible().catch(() => false)) {
-      await ownTile.click().catch(() => {});
-    }
-    await page.waitForTimeout(2_500);
+  // Seed 5 deals to the player. Wait for real moves, including the
+  // bots' turns, so the saved replay has enough frames to step through.
+  const hand = page.getByTestId('own-hand-tile');
+  await expect(hand).toHaveCount(14);
+  for (let turn = 0; turn < turns; turn++) {
+    await hand.first().click();
+    // While the bots act, the hand is visible but has no playable targets.
+    await waitForUserDrawCue(page);
+    await page.getByTestId('wall-draw-next').click();
+    await expect(hand).toHaveCount(14);
   }
 
   await page.getByLabel('Open menu').click();
@@ -62,8 +65,8 @@ export async function openReplayLibrary(page: Page): Promise<void> {
  *  scrubber is visible. Used by `replay-screenshot-*` specs that
  *  want to capture mid-replay frames; library-listing specs use
  *  `buildOneReplay` + `openReplayLibrary` directly. */
-export async function buildSampleReplayAndOpenPlayer(page: Page): Promise<void> {
-  await buildOneReplay(page);
+export async function buildSampleReplayAndOpenPlayer(page: Page, turns = 1): Promise<void> {
+  await buildOneReplay(page, turns);
   await openReplayLibrary(page);
   await page.getByText('SOLO', { exact: true }).first().click();
   await expect(page.getByLabel('Replay timeline')).toBeVisible();
@@ -79,17 +82,17 @@ export async function stepReplayForward(page: Page, frames: number): Promise<voi
   }
 }
 
-/** Puts a two-hand replay in the library; resolves to its id. */
-export async function seedReplay(page: Page): Promise<string> {
+/** Seed a library replay. Most screenshots use the same two hands. */
+export async function seedReplay(page: Page, hands = 2): Promise<string> {
   await page.goto('/replays');
   await expect(page.getByRole('heading', { name: 'Replays' })).toBeVisible({ timeout: 20_000 });
-  return page.evaluate(() => {
+  return page.evaluate((hands) => {
     const build = (
       globalThis as {
         __MAHJONG_TEST_REPLAY_FIXTURE__?: (o: Record<string, unknown>) => string;
       }
     ).__MAHJONG_TEST_REPLAY_FIXTURE__;
     if (!build) throw new Error('replay fixture hatch missing');
-    return build({ seed: 5, hands: 2 });
-  });
+    return build({ seed: 5, hands });
+  }, hands);
 }

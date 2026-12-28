@@ -63,9 +63,8 @@ test('replay: save from menu → library lists row → player opens with hands v
   await soloBadge.click();
   await expect(page.getByLabel('Replay timeline')).toBeVisible();
 
-  // The scrubber footer renders "<cursor>/<total>"; the player Header
-  // also shows "Frame 1/N" in a stat row, so anchor on the last match.
-  const cursorIndicator = page.getByText(/^\d+\/\d+$/).last();
+  // In portrait the counter shares the playback dock.
+  const cursorIndicator = page.getByTestId('replay-frame-counter');
   await expect(cursorIndicator).toBeVisible();
   const initial = await cursorIndicator.innerText();
   expect(initial).toMatch(/^1\//);

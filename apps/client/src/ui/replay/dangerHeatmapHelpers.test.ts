@@ -11,11 +11,13 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   buildReplayDangerSnapshot,
+  DANGER_LEVEL_META,
   formatDangerLevel,
   formatDangerReason,
   formatThreatPressure,
   formatThreatSignal,
   formatThreatSuit,
+  THREAT_PRESSURE_META,
 } from './dangerHeatmapHelpers';
 
 function buildExposedFlushThreatState(): GameState {
@@ -181,5 +183,33 @@ describe('dangerHeatmapHelpers', () => {
     expect(seat1?.pressureLevel).toBe('critical');
     expect(seat1?.suspectedFlushSuit).toBe('man');
     expect(seat1?.estimatedTenpaiPct).toBeGreaterThan(50);
+  });
+
+  it('keeps danger and pressure labels readable over the brightest tinted glass', () => {
+    const luminance = (hex: string) => {
+      const channels = [1, 3, 5].map((i) => {
+        const s = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!;
+    };
+    const contrast = (fg: string, bg: string) => {
+      const [hi, lo] = [luminance(fg), luminance(bg)].sort((a, b) => b - a);
+      return (hi! + 0.05) / (lo! + 0.05);
+    };
+    for (const meta of [
+      ...Object.values(DANGER_LEVEL_META),
+      ...Object.values(THREAT_PRESSURE_META),
+    ]) {
+      // Composite the level tint over MENU.glassSolid at 95% opacity
+      // with a white object immediately behind the card.
+      const [r, g, b, alpha] = meta.bg.slice(5, -1).split(',').map(Number);
+      const back = [11, 21, 18];
+      const bg = [r, g, b].map((channel, i) =>
+        Math.round(channel! * alpha! + (back[i]! * 0.95 + 255 * 0.05) * (1 - alpha!)),
+      );
+      const hex = `#${bg.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+      expect(contrast(meta.color, hex)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

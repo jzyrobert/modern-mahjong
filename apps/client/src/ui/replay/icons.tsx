@@ -61,22 +61,17 @@ export function PauseIcon({ size = 16, color = 'currentColor' }: IconProps) {
   );
 }
 
-/** Arrow up out of a tray — copy to clipboard. */
-export function ExportIcon({ size = 16, color = 'currentColor' }: IconProps) {
+/** Two overlapping pages distinguish Copy JSON from the file download. */
+export function CopyIcon({ size = 16, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect x="8" y="8" width="13" height="13" rx="2" stroke={color} strokeWidth={2} />
       <Path
-        d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5"
+        d="M15 4V3H5a2 2 0 0 0-2 2v10h1"
         stroke={color}
         strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
-      />
-      <Path
-        d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
-        stroke={color}
-        strokeWidth={2}
-        strokeLinecap="round"
       />
     </Svg>
   );

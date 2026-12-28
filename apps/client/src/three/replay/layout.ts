@@ -81,6 +81,8 @@ export interface ReplayChrome {
    * landscape phones (web): the chrome row stops short of it.
    */
   fullscreenReserve: number;
+  /** Leave space for the opposite seat on narrow landscape phones. */
+  showCounter: boolean;
 }
 
 /** Height of the top chrome row, CSS px (the match's `CHROME_H`). */
@@ -133,6 +135,8 @@ export function replayChromeFor(width: number, height: number, insets: Insets): 
     footerBottom: footerPad + insets.bottom,
     footerTwoRows,
     fullscreenReserve: landscape ? FULLSCREEN_RESERVE : 0,
+    showCounter:
+      cls !== 'phone-portrait' && (!landscape || width - insets.left - insets.right >= 640),
   };
 }
 
@@ -312,6 +316,7 @@ export function desktopBadgeSlots(
 
 /** The status pill at its widest ("HAND 12 | 100 / 173"), CSS px. */
 const LANDSCAPE_STATUS_W = 178;
+const LANDSCAPE_HAND_W = 102;
 /** `ReplaySeatBadge`'s own limit when dense. */
 const LANDSCAPE_BADGE_MAX_W = 150;
 
@@ -320,19 +325,20 @@ const LANDSCAPE_BADGE_MAX_W = 150;
  * chrome row at the top centre (the far wall's top edge sits just under
  * the row), the side badges tuck into the top corners under the chrome
  * — the right one below the root fullscreen prompt. Below ≈ 800 px of
- * width the row's four buttons reach past the centre, so the far badge
- * steps left between them and the status pill.
+ * width the controls reach past the centre. Back sits before the status
+ * pill. Danger, Review and More share the right edge.
  */
 export function landscapeBadgeSlots(
   width: number,
   chrome: ReplayChrome,
   insets: Insets,
 ): { top: BadgeSlot; left: BadgeSlot; right: BadgeSlot } {
-  const from = chrome.pad + insets.left + LANDSCAPE_STATUS_W + 8;
+  const statusWidth = chrome.showCounter ? LANDSCAPE_STATUS_W : LANDSCAPE_HAND_W;
+  const from = chrome.pad + insets.left + chrome.chromeH + 8 + statusWidth + 8;
   const to =
     width -
     (chrome.pad + insets.right + chrome.fullscreenReserve) -
-    (4 * chrome.chromeH + 3 * 8) -
+    (3 * chrome.chromeH + 2 * 8) -
     8;
   const centerX = Math.round(
     Math.min(width / 2, Math.max((from + to) / 2, to - LANDSCAPE_BADGE_MAX_W / 2)),
@@ -341,7 +347,7 @@ export function landscapeBadgeSlots(
     top: {
       centerX,
       top: chrome.chromeTop + 2,
-      maxWidth: 2 * Math.min(centerX - from, to - centerX),
+      maxWidth: Math.max(0, 2 * Math.min(centerX - from, to - centerX)),
     },
     left: { left: chrome.pad + insets.left, top: chrome.chromeTop + chrome.chromeH + 14 },
     right: { right: chrome.pad + insets.right, top: chrome.chromeTop + 76 },

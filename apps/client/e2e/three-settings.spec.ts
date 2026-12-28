@@ -651,8 +651,10 @@ test.describe('3D in-match sheets', () => {
     await expect(page.getByTestId('scoring-cat-win-condition')).toBeVisible();
     const box = await sheetCardBox(page, 'Scoring rules');
     expect(box.y + box.height).toBeGreaterThanOrEqual(412 - 1);
-    // The catalogue overflows the 90 %-height sheet: the fold is marked.
-    const cue = page.getByTestId('sheet-scroll-cue');
+    // The menu can still be fading out with its own overflow cue.
+    // Check the indicator in the newly active dialog, including its removal.
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    const cue = page.getByRole('dialog', { name: 'Scoring rules' }).getByTestId('sheet-scroll-cue');
     await expect(cue).toBeVisible();
     const cueBox = await cue.boundingBox();
     if (!cueBox) throw new Error('missing cue box');
@@ -684,7 +686,7 @@ test.describe('3D in-match sheets', () => {
     expect(Math.abs(card.height - 700 * SHEET_PHONE_MAX_FRAC)).toBeLessThanOrEqual(3);
     // The fold cue's lower band is a flat ≥ 0.94-alpha strip of the sheet
     // fill and the chevron lies wholly inside it.
-    const cue = page.getByTestId('sheet-scroll-cue');
+    const cue = page.getByRole('dialog', { name: 'Scoring rules' }).getByTestId('sheet-scroll-cue');
     await expect(cue).toBeVisible();
     const cueBox = await cue.boundingBox();
     const chevron = await page.getByTestId('sheet-scroll-chevron').boundingBox();

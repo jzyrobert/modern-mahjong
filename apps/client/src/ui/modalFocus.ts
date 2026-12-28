@@ -2,6 +2,28 @@ import { OVERLAY_ATTR } from './tutorial/chromeRects';
 
 const IN_DIALOG = '[aria-modal="true"]';
 
+// React Native Web puts each dialog in its own portal next to Expo's root.
+// Its Tab trap doesn't keep a screen reader's virtual cursor out of the page.
+// A menu can finish fading out after its replacement has opened, so remove
+// layers by identity and only undo inert attributes that we set ourselves.
+const layers = new Set<HTMLElement>();
+const covered = new Set<HTMLElement>();
+
+function isolateTopDialog() {
+  for (const node of covered) node.removeAttribute('inert');
+  covered.clear();
+  const behind = [...layers].filter((node) => node.isConnected);
+  const top = behind.pop();
+  if (!top) return;
+  const root = document.getElementById('root');
+  if (root) behind.push(root);
+  for (const node of behind) {
+    if (node.contains(top) || node.hasAttribute('inert')) continue;
+    node.setAttribute('inert', '');
+    covered.add(node);
+  }
+}
+
 /**
  * Where focus goes when the control that opened a dialog is gone by the time
  * the dialog closes, as a menu row is: the last control outside every dialog
@@ -35,6 +57,7 @@ function takeFocus(el: HTMLElement | null): boolean {
 export function enterDialog(dialog: HTMLElement): () => void {
   const opener = focusedControl();
   if (!opener?.closest(IN_DIALOG)) fallback = opener;
+  const layer = dialog.closest<HTMLElement>(IN_DIALOG) ?? dialog;
   const preferred = dialog.querySelector<HTMLElement>('[data-autofocus="true"]');
   if (!(preferred && takeFocus(preferred))) {
     takeFocus(
@@ -42,7 +65,11 @@ export function enterDialog(dialog: HTMLElement): () => void {
         dialog.querySelector<HTMLElement>('[tabindex="0"]'),
     );
   }
+  layers.add(layer);
+  isolateTopDialog();
   return () => {
+    layers.delete(layer);
+    isolateTopDialog();
     // A dialog opened from this one has it, or is moving it from one control to the next.
     const openerIsOpen = opener?.isConnected && opener.closest(IN_DIALOG);
     if (focusedControl() || (document.querySelector(IN_DIALOG) && !openerIsOpen)) return;
