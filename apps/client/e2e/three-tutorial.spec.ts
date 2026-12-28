@@ -404,7 +404,7 @@ test.describe('classic coach-marks: chrome avoidance (phone)', () => {
       })
       .toBe('below:true:true');
     // Snug: the card docks CARD_GAP under the ring and covers the dimmed
-    // rules chips itself, instead of floating 90 px below with the notch
+    // rules summary itself, instead of floating 90 px below with the notch
     // aimed at them (round-4 critic, issue 2).
     const snug = await page.evaluate(() => globalThis.__MAHJONG_TEST_TUTORIAL_LAYOUT__);
     expect(snug?.placement.gap).toBeLessThanOrEqual(14.5);
@@ -413,7 +413,7 @@ test.describe('classic coach-marks: chrome avoidance (phone)', () => {
     const breakdown = (await page
       .getByRole('button', { name: 'View breakdown' })
       .boundingBox()) as Box;
-    const rules = (await page.getByText('Minimum faan').boundingBox()) as Box;
+    const rules = (await page.getByRole('button', { name: 'Show rules' }).boundingBox()) as Box;
     expect(contains(halo, hand)).toBe(true);
     expect(contains(halo, breakdown)).toBe(true);
     expect(rules.y).toBeGreaterThan(halo.y + halo.height);
