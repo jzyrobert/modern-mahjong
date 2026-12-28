@@ -168,10 +168,9 @@ export function createTileMaterial(
     color: 0xffffff,
     roughness: TILE_BODY_ROUGHNESS,
     metalness: 0.0,
-    // Satin face, polished bevels: clearcoat is scaled down on the
-    // flat +Z face in the fragment shader so the key light doesn't wash
-    // out the row (even face luminance across the held hand), while
-    // bevels and edges keep the coat for thin polished bevel glints.
+    // Satin ivory, matte ink, polished bevels: the fragment shader
+    // scales these down on the flat +Z face and removes every reflection
+    // over the ink, so the key light can't wash out the held hand.
     clearcoat: 0.45,
     clearcoatRoughness: 0.35,
     sheen: 0.12,
@@ -359,12 +358,23 @@ export function createTileMaterial(
         roughnessFactor = mix(roughnessFactor, uBackRoughness, showBack);`,
       )
       .replace(
-        'material.clearcoat = clearcoat;',
-        'material.clearcoat = clearcoat * mix(mix(1.0, 0.25, showFace), uBackClearcoat, showBack);',
-      )
-      .replace(
-        'material.sheenColor = sheenColor;',
-        'material.sheenColor = sheenColor * mix(1.0, uBackClearcoat, showBack);',
+        '#include <lights_physical_fragment>',
+        `#include <lights_physical_fragment>
+        // Chunks are still unexpanded in onBeforeCompile, so scale the
+        // material here instead of replacing lines inside the chunk.
+        // Printed ink is matte (inkMask 0): any reflection over dark
+        // paint reads as haze. Ivory keeps a satin coat, bevels the full
+        // one, and backs follow uBackClearcoat.
+        material.specularColor *= inkMask;
+        material.specularColorBlended *= inkMask;
+        material.specularF90 *= inkMask;
+        float coatScale = mix(1.0, uBackClearcoat, showBack) * inkMask;
+        #ifdef USE_CLEARCOAT
+          material.clearcoat *= coatScale * mix(1.0, 0.25, showFace);
+        #endif
+        #ifdef USE_SHEEN
+          material.sheenColor *= coatScale;
+        #endif`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -377,7 +387,7 @@ export function createTileMaterial(
   };
   // Distinct cache key so three doesn't share the program with a stock
   // MeshPhysicalMaterial.
-  mat.customProgramCacheKey = () => 'mahjong-tile-v13';
+  mat.customProgramCacheKey = () => 'mahjong-tile-v14';
   return mat;
 }
 
