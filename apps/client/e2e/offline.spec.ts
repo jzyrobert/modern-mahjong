@@ -15,7 +15,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './_helpers';
 
 /**
@@ -37,6 +37,12 @@ const CONTENT_TYPES: Record<string, string> = {
   '.png': 'image/png',
   '.wav': 'audio/wav',
 };
+
+/** Servers and temporary builds of the running test, removed however it ends. */
+const cleanups: (() => unknown)[] = [];
+test.afterEach(async () => {
+  for (const clean of cleanups.splice(0).reverse()) await clean();
+});
 
 /** Serve an export the way Cloudflare Pages does: a path it doesn't know gets the app's HTML, not a 404. */
 async function serve(dir: string) {
@@ -61,6 +67,7 @@ async function serve(dir: string) {
     server.closeAllConnections();
     await new Promise((done) => server.close(done));
   };
+  cleanups.push(() => site.stop());
   return site;
 }
 
@@ -71,12 +78,10 @@ function script(dir: string, name: 'entry' | 'scenes'): string {
   return `/${JS_DIR}/${file}`;
 }
 
-/** A second deploy of the same app: every script gets a new content hash, as after any code change. */
-function nextBuild(): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'mj-build-'));
-  cpSync(DIST, dir, { recursive: true });
+/** Rename a build's scripts, and every mention of them. */
+function renameScripts(dir: string, rename: (file: string) => string) {
   const renames = readdirSync(path.join(dir, JS_DIR)).map((from) => {
-    const to = from.replace(/[0-9a-f]{32}/, (hash) => [...hash].reverse().join(''));
+    const to = rename(from);
     renameSync(path.join(dir, JS_DIR, from), path.join(dir, JS_DIR, to));
     return { from, to };
   });
@@ -86,7 +91,36 @@ function nextBuild(): string {
     for (const { from, to } of renames) text = text.replaceAll(from, to);
     writeFileSync(path.join(dir, file), text);
   }
+}
+
+/** Another deploy of the same app, with its scripts renamed before the build step runs. */
+function build(rename: (file: string) => string): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'mj-build-'));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync(DIST, dir, { recursive: true });
+  renameScripts(dir, rename);
   execFileSync(process.execPath, [path.join(CLIENT, 'scripts/build-sw.mjs'), dir]);
+  return dir;
+}
+
+/** A second deploy of the same app: every script gets a new content hash, as after any code change. */
+function nextBuild(): string {
+  return build((file) => file.replace(/[0-9a-f]{32}/, (hash) => [...hash].reverse().join('')));
+}
+
+/**
+ * What Metro writes after a change to the 3D code alone. The lazy `scenes` script
+ * gets a new name. The `entry` script that loads it changes too but keeps its name.
+ */
+const metroNames = (scenes: string) => (file: string) =>
+  file
+    .replace(/^scenes-[0-9a-f]{32}/, `scenes-${scenes.repeat(32)}`)
+    .replace(/^entry-[0-9a-f]{32}/, `entry-${'e'.repeat(32)}`);
+
+/** Such a build as it was deployed while the build step still kept Metro's entry name. */
+function releasedBuild(scenes: string): string {
+  const dir = build(metroNames(scenes));
+  renameScripts(dir, metroNames(scenes));
   return dir;
 }
 
@@ -164,6 +198,84 @@ test('the offline rules guides open the illustrated hand in the calculator', asy
   await page.locator('figure a').click();
   await expect(page.getByTestId('calculator-mode-win')).toContainText('3 faan');
 });
+
+/** Close the app's last tab and wait for the build in `dir` to replace the one on the device. */
+async function upgrade(context: BrowserContext, site: { dir: string; url: string }, dir: string) {
+  site.dir = dir;
+  const tab = await context.newPage();
+  await tab.goto(site.url);
+  await tab.evaluate(async () => {
+    await (await navigator.serviceWorker.ready).update();
+  });
+  await expect
+    .poll(() => tab.evaluate(async () => (await navigator.serviceWorker.ready).waiting !== null), {
+      timeout: 30_000,
+    })
+    .toBe(true);
+  await tab.close();
+  const id = /"id":"([0-9a-f]+)"/.exec(readFileSync(path.join(dir, 'sw.js'), 'utf8'))?.[1];
+  await expect(async () => {
+    const page = await context.newPage();
+    await page.goto(site.url);
+    const builds = await page.evaluate(() => window.caches.keys());
+    await page.close();
+    expect(builds).toEqual([`mj-build-${id}`]);
+  }).toPass({ timeout: 20_000 });
+}
+
+/** The `scenes` script the held `entry` script loads, and the one held beside it. */
+function heldScenes(page: Page) {
+  return page.evaluate(async () => {
+    const cache = await window.caches.open((await window.caches.keys())[0] ?? '');
+    const files = (await cache.keys()).map((req) => new URL(req.url).pathname);
+    const entry = await cache.match(files.find((file) => file.includes('/entry-')) ?? '');
+    return {
+      loaded: /scenes-[0-9a-f]{32}\.js/.exec((await entry?.text()) ?? '')?.[0],
+      held: files
+        .find((file) => file.includes('/scenes-'))
+        ?.split('/')
+        .pop(),
+    };
+  });
+}
+
+// Devices in the wild hold the build from before the 3D change (scenes a), or have
+// since taken the release that changed it under the same entry name (scenes b).
+for (const releases of [['a'], ['a', 'b']]) {
+  test(`a 3D-only deploy reaches a device that installed release ${releases.join(' then ')}`, async ({
+    context,
+  }) => {
+    test.slow(); // installs the whole app two or three times, then draws a 3D table
+    await context.addInitScript(() => {
+      (globalThis as { __MAHJONG_TEST_RENDERER__?: string }).__MAHJONG_TEST_RENDERER__ = '3d';
+    });
+    const [first, ...later] = releases.map(releasedBuild);
+    const next = build(metroNames('c'));
+    const site = await serve(first!);
+    const tab = await context.newPage();
+    await tab.goto(site.url);
+    await installed(tab);
+    await tab.close();
+    for (const dir of later) await upgrade(context, site, dir);
+    await upgrade(context, site, next);
+
+    const page = await context.newPage();
+    const scenes: string[] = [];
+    page.on('request', (req) => {
+      const file = /scenes-[0-9a-f]{32}\.js/.exec(req.url())?.[0];
+      if (file) scenes.push(file);
+    });
+    await page.goto(site.url);
+    const wanted = `scenes-${'c'.repeat(32)}.js`;
+    expect.soft(await heldScenes(page)).toEqual({ loaded: wanted, held: wanted });
+    // From here on the device has only what the update left on it.
+    await site.stop();
+    await page.reload();
+    await page.getByRole('button', { name: 'Play vs bots' }).click();
+    await expect.soft(page.getByTestId('lobby-table-3d')).toBeVisible({ timeout: 30_000 });
+    expect([...new Set(scenes)]).toEqual([wanted]);
+  });
+}
 
 test('plays its sounds offline, whole or by byte range', async ({ page }) => {
   const sounds = path.join(DIST, 'assets/assets/sounds');
@@ -259,5 +371,4 @@ test('a new deploy leaves an open tab on its own build, then replaces the old fi
   const page = await context.newPage();
   await page.goto(site.url);
   await expect(page.getByRole('button', { name: 'Play vs bots' })).toBeVisible();
-  rmSync(next, { recursive: true, force: true });
 });

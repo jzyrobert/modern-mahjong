@@ -25,18 +25,32 @@ function exported(version: string, manifestBody = `{"name":"Modern Mahjong ${ver
   };
 }
 
-/** Run the real build step over `files` and return the worker it writes. */
-function buildWorker(files: Files): string {
+/** Run the real build step over `files` and return the export it leaves, by path. */
+function buildExport(files: Files, runs = 1): Files {
   const dist = fs.mkdtempSync(path.join(os.tmpdir(), 'mj-sw-'));
-  for (const [file, text] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(dist, file)), { recursive: true });
-    fs.writeFileSync(path.join(dist, file), text);
+  try {
+    for (const [file, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(dist, file)), { recursive: true });
+      fs.writeFileSync(path.join(dist, file), text);
+    }
+    for (let run = 0; run < runs; run++) {
+      execFileSync(process.execPath, [path.join(CLIENT, 'scripts/build-sw.mjs'), dist], {
+        stdio: 'pipe',
+      });
+    }
+    return Object.fromEntries(
+      fs
+        .readdirSync(dist, { recursive: true, encoding: 'utf8' })
+        .filter((file) => fs.statSync(path.join(dist, file)).isFile())
+        .map((file) => [`/${file}`, fs.readFileSync(path.join(dist, file), 'utf8')]),
+    );
+  } finally {
+    fs.rmSync(dist, { recursive: true });
   }
-  execFileSync(process.execPath, [path.join(CLIENT, 'scripts/build-sw.mjs'), dist]);
-  const source = fs.readFileSync(path.join(dist, 'sw.js'), 'utf8');
-  fs.rmSync(dist, { recursive: true });
-  return source;
 }
+
+/** The worker that build step writes. */
+const buildWorker = (files: Files): string => buildExport(files)['/sw.js'] ?? '';
 
 const pathOf = (url: string) => new URL(url, ORIGIN).pathname;
 
@@ -156,6 +170,39 @@ beforeEach(() => {
 
 afterEach(() => {
   site = null;
+});
+
+describe('script names (scripts/build-sw.mjs)', () => {
+  const JS = '/_expo/static/js/web';
+  const metroEntry = `${JS}/entry-${'e'.repeat(32)}.js`;
+  const metro = (scenes: string): Files => ({
+    '/index.html': `<script src="${metroEntry}" defer></script>`,
+    '/replays/[id].html': `<script src="${metroEntry}" defer></script>`,
+    [metroEntry]: `load("${JS}/scenes-${scenes}.js")`,
+    [`${JS}/scenes-${scenes}.js`]: `scenes ${scenes}`,
+    '/assets/sounds/shared.mp3': '0123456789',
+  });
+  const entryOf = (built: Files) =>
+    Object.keys(built).find((file) => file.startsWith(`${JS}/entry-`)) ?? '';
+
+  it('gives the entry script a new name whenever the scripts it loads change', () => {
+    const [one, two] = [buildExport(metro('1')), buildExport(metro('2'))];
+    expect(entryOf(one)).toMatch(/\/entry-[0-9a-f]{32}\.js$/);
+    expect(new Set([metroEntry, entryOf(one), entryOf(two)]).size).toBe(3);
+    for (const built of [one, two]) {
+      for (const file of ['/index.html', '/replays/[id].html', '/sw.js']) {
+        expect(built[file], file).toContain(entryOf(built));
+        expect(built[file], file).not.toContain(metroEntry);
+      }
+      expect(Object.keys(built)).toHaveLength(6);
+    }
+    expect(two).toHaveProperty([`${JS}/scenes-2.js`]);
+    expect(two).toHaveProperty(['/assets/sounds/shared.mp3']);
+  });
+
+  it('names the same bytes the same way, however often it runs', () => {
+    expect(buildExport(metro('1'), 2)).toEqual(buildExport(metro('1')));
+  });
 });
 
 describe('offline service worker (public/sw.js)', () => {
