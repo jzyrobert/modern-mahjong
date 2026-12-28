@@ -25,17 +25,22 @@ test.describe('Scoring rules sheet', () => {
     const heading = page.getByText('Scoring rules', { exact: true }).first();
     await expect(heading).toBeVisible();
 
-    // A few canonical pattern names and their fan badges are reachable
-    // through the sheet's ScrollView. Picking one from each category to
-    // exercise the rendering across the catalog.
-    await expect(page.getByText('自摸').first()).toBeVisible();
-    await expect(page.getByText('清一色').first()).toBeVisible();
-    await expect(page.getByText('十三幺').first()).toBeVisible();
-    await expect(page.getByText('搶槓').first()).toBeVisible();
+    // Only one category is expanded until the player searches.
+    const category = (name: string) => page.getByRole('button', { name, exact: true });
+    await expect(category('How you won')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByText('自摸', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('搶槓', { exact: true }).first()).toBeVisible();
 
-    // Category headings render — the catalog groups by mode-of-win,
-    // composition, honors, shape, blessing.
-    await expect(page.getByText('How you won').first()).toBeVisible();
+    await category('Suits & terminals').click();
+    await expect(category('How you won')).toHaveAttribute('aria-expanded', 'false');
+    await expect(category('Suits & terminals')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByText('清一色', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Full flush', { exact: true })).toBeVisible();
+
+    await category('Shape & structure').click();
+    await expect(category('Shape & structure')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByText('十三幺', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('清一色', { exact: true })).toHaveCount(0);
 
     // Close via the × in the title row.
     await page.getByLabel('Close').click();
