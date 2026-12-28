@@ -380,7 +380,7 @@ export interface MessageCatalog {
   calcExampleDiscard: string;
   calcScoringOptions: string;
   calcJumpHand: string;
-  calcJumpResult: string;
+  resultLabel: string;
   calcJumpTiles: string;
   calcJumpRules: string;
   calcNotationLabel: string;
@@ -953,7 +953,7 @@ const EN: MessageCatalog = {
   calcExampleDiscard: 'Best discard',
   calcScoringOptions: 'Scoring options',
   calcJumpHand: 'Hand',
-  calcJumpResult: 'Result',
+  resultLabel: 'Result',
   calcJumpTiles: 'Add tiles',
   calcJumpRules: 'Scoring',
   calcNotationLabel: 'Hand notation',
@@ -1495,7 +1495,7 @@ const ZH_HK: MessageCatalog = {
   calcExampleDiscard: '最佳出牌',
   calcScoringOptions: '計番設定',
   calcJumpHand: '手牌',
-  calcJumpResult: '結果',
+  resultLabel: '結果',
   calcJumpTiles: '選牌',
   calcJumpRules: '計番',
   calcNotationLabel: '牌型簡寫',
@@ -2030,7 +2030,7 @@ const ZH_HANS: MessageCatalog = {
   calcExampleDiscard: '最佳出牌',
   calcScoringOptions: '计番设置',
   calcJumpHand: '手牌',
-  calcJumpResult: '结果',
+  resultLabel: '结果',
   calcJumpTiles: '选牌',
   calcJumpRules: '计番',
   calcNotationLabel: '牌型简写',

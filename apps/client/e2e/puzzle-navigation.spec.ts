@@ -112,6 +112,25 @@ test('one set of choices follows the active section and the keyboard', async ({ 
     await expect(control).toBeInViewport({ ratio: 0.98 });
     await expect(control).toHaveCSS('min-height', /^(44|48)px$/);
   }
+  // Long score breakdowns should not scroll the section controls away.
+  await page.getByTestId('puzzle-mode-daily-score').click();
+  await page.getByTestId('score-quiz-choices').getByRole('button').first().click();
+  const verdict = page.getByTestId('puzzle-verdict');
+  await expect(verdict).toBeFocused();
+  await expect(verdict).toBeInViewport({ ratio: 0.99 });
+  await page.getByTestId('puzzle-open-calculator').scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('puzzle-open-calculator')).toBeInViewport({ ratio: 0.99 });
+  for (const control of [practice, daily, drills, first, waits]) {
+    await expect(control).toBeInViewport({ ratio: 0.98 });
+  }
+  await page.getByTestId('puzzle-open-calculator').click();
+  await page.getByTestId('calculator-back-button').click();
+  await expect(verdict).toBeFocused();
+  await expect(verdict).toBeInViewport({ ratio: 0.99 });
+  await first.click();
+  await expect(page.locator('#puzzle-question')).toBeInViewport({ ratio: 0.98 });
+  await expect(page.getByTestId('puzzle-result')).toHaveCount(0);
+
   await page.goto('/tiles');
   const lookup = page.getByTestId('lookup-mode');
   const pocket = page.getByTestId('pocket-mode');

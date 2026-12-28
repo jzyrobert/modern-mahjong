@@ -1,5 +1,5 @@
 import { faceKey, generateTacticalPuzzle } from '@mahjong/game-logic';
-import { act, type ReactNode } from 'react';
+import { act, type ReactNode, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tileName } from '../../i18n/tiles';
 import { useGame } from '../../state/game';
@@ -11,6 +11,7 @@ vi.mock('react-native-svg', () => ({
   Path: () => null,
 }));
 vi.mock('expo-router', () => ({
+  useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
 }));
 vi.mock('../Tile', () => ({

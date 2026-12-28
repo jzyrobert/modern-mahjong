@@ -101,6 +101,7 @@ export function usePuzzleDate() {
 export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
   const { t, locale } = useI18n();
   const { padding, gap, rail, side } = usePuzzleLayout();
+  const scroll = useRef<ScrollView>(null);
   const focusNext = useRef(false);
   const date = usePuzzleDate();
   const { streak, markDailySolved, markDrillSolved } = usePuzzleStreak();
@@ -150,6 +151,9 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
   }, []);
 
   const changeMode = (next: Mode) => {
+    // On short screens the section controls remain beside a scrolled result.
+    // Choosing another challenge should start at its question.
+    if (side && !focusNext.current) scroll.current?.scrollTo({ y: 0, animated: false });
     clearVerdict();
     setMode(next);
     if (!(next in practiceFor) && next !== 'skill-drills') setIndex((n) => n + 1);
@@ -209,6 +213,7 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
           <LiveRegion testID="puzzle-sweep-announcer" live="polite" message={sweepAnnouncement} />
           <SafeAreaView style={{ flex: 1 }}>
             <ScrollView
+              ref={scroll}
               contentContainerStyle={{
                 padding,
                 paddingBottom: side ? 12 : 40,
@@ -219,7 +224,18 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
                 alignSelf: 'center',
               }}
             >
-              <View style={{ gap: side ? 8 : gap, ...(side ? { width: rail } : {}) }}>
+              <View
+                style={{
+                  gap: side ? 8 : gap,
+                  ...(side
+                    ? {
+                        width: rail,
+                        alignSelf: 'flex-start',
+                        ...webStyle({ position: 'sticky', top: padding }),
+                      }
+                    : {}),
+                }}
+              >
                 <PuzzleModes dateKey={date} mode={mode} onChange={changeMode} />
               </View>
               <Main style={{ gap, ...(side ? { flex: 1, minWidth: 0 } : {}) }}>
