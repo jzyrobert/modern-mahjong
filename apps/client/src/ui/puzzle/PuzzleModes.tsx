@@ -40,6 +40,7 @@ export function PuzzleModes({
   const { width, side, compact } = usePuzzleLayout();
   const narrow = side || width < 640;
   const tight = side || width < 360;
+  const stackStats = side || width < 420;
   const streak = usePuzzleStreak((s) => s.streak);
   const today = streak.lastSolvedDate === dateKey;
   const current =
@@ -110,18 +111,18 @@ export function PuzzleModes({
           gap: 6,
         }}
       >
-        <View style={{ flex: 1, minWidth: 74, alignItems: 'flex-start' }}>
+        <View style={{ ...(narrow ? {} : { flex: 1 }), minWidth: 74, alignItems: 'flex-start' }}>
           <BackButton testID="puzzle-back-button" {...back} />
         </View>
         {!narrow && title}
-        <View style={{ flex: 1, minWidth: tight ? 136 : 156, alignItems: 'flex-end' }}>
+        <View style={{ flex: 1, minWidth: stackStats ? 132 : 156, alignItems: 'flex-end' }}>
           <View
             style={{
               flexDirection: 'row',
               alignItems: 'center',
-              gap: tight ? 4 : 7,
-              paddingHorizontal: tight ? 7 : 12,
-              paddingVertical: 7,
+              gap: stackStats ? 6 : 7,
+              paddingHorizontal: stackStats ? 10 : 12,
+              paddingVertical: stackStats ? 5 : 7,
               backgroundColor: MENU.goldTint,
               borderRadius: 99,
               borderWidth: 1,
@@ -129,11 +130,25 @@ export function PuzzleModes({
             }}
           >
             <TrophyIcon size={15} color={MENU.goldHi} />
-            <Text style={[TYPE.small, { color: MENU.goldHi, fontWeight: '700' }]}>
-              {t.puzzleStreak} {current}
+            <Text
+              testID="puzzle-streak"
+              style={[TYPE.small, { color: MENU.goldHi, fontWeight: '700', textAlign: 'center' }]}
+            >
+              {t.puzzleStreak}
+              {stackStats ? '\n' : ' '}
+              {current}
             </Text>
-            <Text style={[TYPE.small, { color: MENU.text2 }]}>
-              · {t.puzzleBest} {streak.bestStreak}
+            <View
+              aria-hidden
+              style={{ width: 1, height: stackStats ? 22 : 12, backgroundColor: MENU.goldEdge }}
+            />
+            <Text
+              testID="puzzle-best"
+              style={[TYPE.small, { color: MENU.text2, textAlign: 'center' }]}
+            >
+              {t.puzzleBest}
+              {stackStats ? '\n' : ' '}
+              {streak.bestStreak}
             </Text>
           </View>
         </View>
@@ -269,9 +284,7 @@ function Challenge({
       {solved && (
         <View
           style={{
-            position: 'absolute',
-            top: -4,
-            right: -4,
+            flexShrink: 0,
             width: 18,
             height: 18,
             borderRadius: 9,

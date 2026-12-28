@@ -83,9 +83,9 @@ test.describe('Wave 31 features: /puzzle badges, deep-links & sweep share + Pers
       localStorage.setItem(
         'mj.puzzle-streak.v1',
         JSON.stringify({
-          currentStreak: 3,
-          bestStreak: 5,
-          totalSolved: 5,
+          currentStreak: 121,
+          bestStreak: 256,
+          totalSolved: 488,
           lastSolvedDate: dateKey,
           solvedDates: [dateKey],
           solvedModes: ['daily-discard', 'daily-waits', 'daily-claim', 'daily-score'],
@@ -108,6 +108,21 @@ test.describe('Wave 31 features: /puzzle badges, deep-links & sweep share + Pers
       () => (globalThis as { __W31_COPIED_TEXT__?: string }).__W31_COPIED_TEXT__ ?? '',
     );
     expect(copied).toContain('4/4');
+
+    // Leave enough room for completed cards and both three-digit counters.
+    await page.setViewportSize({ width: 568, height: 320 });
+    const streak = page.getByTestId('puzzle-streak');
+    const best = page.getByTestId('puzzle-best');
+    await expect(streak).toHaveText('Streak 121');
+    await expect(best).toHaveText('Best 256');
+    const solved = page.locator('[data-testid^="puzzle-mode-daily-"]');
+    await expect(solved).toHaveCount(4);
+    for (const control of [streak, best, ...(await solved.all())]) {
+      await expect(control).toBeInViewport({ ratio: 0.98 });
+      expect(await control.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+        1,
+      );
+    }
 
     expect(errors).toEqual([]);
   });
