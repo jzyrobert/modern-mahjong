@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   compactResultTileWidth,
   computeHandFit,
+  desktopResultTileWidth,
   HAND_GAP_COMPACT,
   HAND_GAP_DEFAULT,
   HAND_TILE_H_DEFAULT,
@@ -152,4 +153,16 @@ it('fits the winning hand and frame in 320–430px result cards in both views', 
       expect(tile).toBeLessThanOrEqual(22);
     }
   }
+});
+
+it('fits a single result row in both desktop cards, including a 480px card', () => {
+  for (const width of [480, 520, 580, 640, 720]) {
+    for (const inner of [width - 2 * (18 + 1), width - 2 * (14 + 14 + 1)]) {
+      const tile = desktopResultTileWidth(inner);
+      expect(tile * 14 + 44).toBeLessThanOrEqual(inner);
+      expect(tile).toBeGreaterThanOrEqual(26);
+      expect(tile).toBeLessThanOrEqual(40);
+    }
+  }
+  expect(desktopResultTileWidth(682)).toBe(40);
 });

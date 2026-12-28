@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   registryRoot: { current: null as unknown },
 }));
 
+vi.mock('../sound', () => ({ startShuffle: () => () => {} }));
 vi.mock('../three/renderer', () => ({ useRenderer: () => mocks.renderer }));
 vi.mock('../three/entry', () => ({
   portraitDiceBandShort: (vw: number, vh: number, topInset?: number) => {

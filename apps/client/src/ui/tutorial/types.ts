@@ -140,17 +140,7 @@ export interface Lesson {
    *  clears at exactly 3 faan. Constrained to the same union as
    *  `RuleConfig['faanMin']` so the value is wire-compatible. */
   faanMin?: 0 | 1 | 3 | 5;
-  /** When true, the `<WinCelebration>` overlay is suppressed for the
-   *  entire lifecycle of this lesson. Used by strategy lessons
-   *  (`scoring-intro`, `yaku-gallery`) that stage a `phase: 'resolved'`
-   *  state with a populated `lastResult` at each example step via
-   *  `setupBeforeStep`: the staged win would otherwise re-trigger the
-   *  full-screen 和 celebration on every step (six or seven times per
-   *  lesson), which is the wrong UX. Defaults to false — gameplay
-   *  lessons (`win`, `ron`, `robbing-kong`) keep the celebration
-   *  because seeing it is part of the lesson. The existing
-   *  `useTutorial.justCompleted` guard inside `WinCelebration`
-   *  continues to handle the post-lesson dismissal window. */
+  /** Keep the seal off the score header when a lesson demonstrates a series of winning hands. */
   suppressWinCelebration?: boolean;
   /** Hook fired exactly once, after the engine first observes a
    *  discard from seat 0. Lets a lesson rewrite its bot scripts

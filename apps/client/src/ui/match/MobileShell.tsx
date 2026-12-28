@@ -118,7 +118,7 @@ interface MobileShellProps {
  * safe-area inset, including the extra space when the URL bar retracts.
  */
 export function MobileShell(props: MobileShellProps) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const inLesson = useTutorial((s) => s.active !== null);
   const {
     state,
@@ -178,8 +178,9 @@ export function MobileShell(props: MobileShellProps) {
   // Give the caption the same right-hand column as in the 3D scoring
   // lessons. The tiles must fit the panel, not the full landscape screen.
   const sideLesson = isLandscape && inLesson;
+  const verticalInset = height < 400 && !inLesson ? 10 : 16;
   const panelWidth = isLandscape
-    ? Math.min(440, (width - 32) * (sideLesson ? 0.58 : 1))
+    ? Math.min(inLesson ? 440 : 480, (width - 32) * (sideLesson ? 0.58 : 1))
     : width - 32;
 
   return (
@@ -314,9 +315,10 @@ export function MobileShell(props: MobileShellProps) {
             contentContainerStyle={{
               flexGrow: 1,
               justifyContent: 'center',
-              padding: 16,
+              paddingHorizontal: 16,
               // Clear the seat strip and leave space for the spotlight edge.
-              paddingTop: sideLesson ? 64 : 16,
+              paddingTop: sideLesson ? 64 : verticalInset,
+              paddingBottom: verticalInset,
             }}
           >
             <View

@@ -36,12 +36,12 @@ test('replay: save from menu → library lists row → player opens with hands v
 
   await page.getByLabel('Open menu').click();
   await expect(page.getByText('Menu', { exact: true })).toBeVisible();
-  const saveRow = page.getByRole('button', { name: /^Save this match$/ });
+  const saveRow = page.getByRole('button', { name: /^Save replay$/ });
   await expect(saveRow).toBeVisible();
   await saveRow.click();
-  // The label flips to "Saved · tap to discard" without closing the
+  // The label flips to "Stop saving" without closing the
   // sheet so the user can confirm the save took.
-  await expect(page.getByRole('button', { name: /^Saved · tap to discard$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Stop saving$/ })).toBeVisible();
 
   await page.getByRole('button', { name: 'Leave match' }).click();
   await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible({

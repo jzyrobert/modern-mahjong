@@ -4,7 +4,6 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useI18n } from '../../i18n';
 import { useLessonText } from '../../i18n/tutorial';
 import { useTransport } from '../../net/transport-context';
-import { useRecorder } from '../../replay/recorder';
 import { useGame } from '../../state/game';
 import { nextLesson, useTutorial } from '../../state/tutorial';
 import { Modal } from '../Modal';
@@ -13,6 +12,7 @@ import { CheckIcon, SettingsIcon, TrophyIcon, TutorialIcon } from '../menu/icons
 import { basicsLesson } from '../tutorial/lessons/basics';
 import { SheetBody } from './SheetBody';
 import { GLASS_SHEET } from './sheetTheme';
+import { useReplaySave } from './useReplaySave';
 
 const G = GLASS_SHEET;
 
@@ -190,12 +190,8 @@ export function MenuRowsList({
     cb();
   };
   const { t, m } = useI18n();
-  const draftActive = useRecorder((s) => s.draft !== null);
-  const savedThisMatch = useRecorder((s) => s.savedThisMatch);
-  const saveExplicit = useRecorder((s) => s.saveExplicit);
-  const discardThisMatch = useRecorder((s) => s.discardThisMatch);
+  const replay = useReplaySave();
   const autoRecord = useGame((s) => s.settings.autoRecordReplays);
-  const replayQuota = useGame((s) => s.settings.replayQuota);
   const setSettings = useGame((s) => s.setSettings);
   const tutorialsCompleted = useGame((s) => s.settings.tutorialsCompleted);
   const tutorialActive = useTutorial((s) => s.active !== null);
@@ -207,17 +203,6 @@ export function MenuRowsList({
   const showTutorialRow = tutorialActive || tutorialsCompleted.length > 0;
   const tutorialTarget = nextLesson(tutorialsCompleted) ?? basicsLesson;
   const tutorialTitle = useLessonText()(tutorialTarget.title);
-  const [saveError, setSaveError] = useState(false);
-
-  const onSaveMatch = () => {
-    if (savedThisMatch) {
-      setSaveError(false);
-      discardThisMatch();
-    } else {
-      const ok = saveExplicit(replayQuota);
-      setSaveError(!ok);
-    }
-  };
   const onToggleAutoRecord = () => {
     setSettings({ autoRecordReplays: !autoRecord });
   };
@@ -280,19 +265,19 @@ export function MenuRowsList({
           onPress={onTutorialPress}
         />
       ) : null}
-      {draftActive ? (
+      {replay && !autoRecord ? (
         <MenuRow
-          icon={savedThisMatch ? 'saved' : 'save'}
-          title={saveError ? m.saveFailed : savedThisMatch ? m.savedMatch : m.saveMatch}
-          hint={saveError ? m.saveFailedHint : savedThisMatch ? m.savedMatchHint : m.saveMatchHint}
-          destructive={saveError}
-          onPress={onSaveMatch}
+          icon={replay.saving ? 'saved' : 'save'}
+          title={replay.label}
+          hint={replay.feedback ?? m.saveMatchHint}
+          destructive={replay.failed}
+          onPress={replay.toggle}
         />
       ) : null}
       <MenuRow
         icon={autoRecord ? 'record-on' : 'record-off'}
         title={autoRecord ? m.autoRecordOn : m.autoRecordOff}
-        hint={autoRecord ? m.autoRecordOnHint : m.autoRecordOffHint}
+        hint={autoRecord ? (replay?.feedback ?? m.autoRecordOnHint) : m.autoRecordOffHint}
         onPress={onToggleAutoRecord}
       />
       <MenuRow

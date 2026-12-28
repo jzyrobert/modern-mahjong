@@ -965,7 +965,7 @@ test('the glass result card keeps the save-replay chip in the action row, not th
   expect(saveBox.x).toBeLessThan(cardBox.x + cardBox.width / 2);
   expect(saveBox.height).toBeGreaterThanOrEqual(44);
   await save.dispatchEvent('click');
-  await expect(page.getByRole('button', { name: 'Replay saved — tap to discard' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop saving' })).toBeVisible();
   expect(errors, 'console / page errors').toEqual([]);
 });
 

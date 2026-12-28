@@ -2,7 +2,7 @@
 import { emptyState, type GameState, startHand } from '@mahjong/game-logic';
 import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useGame } from '../state/game';
+import { type LobbyState, useGame } from '../state/game';
 import { useTutorial } from '../state/tutorial';
 import { ResultPanel } from './ResultPanel';
 
@@ -50,9 +50,11 @@ function makeWinningState(): GameState {
   };
 }
 
-describe('ResultPanel calculator link during active tutorial', () => {
+describe('ResultPanel', () => {
   let host: HTMLDivElement;
   let root: DomRoot;
+
+  const initialSettings = useGame.getState().settings;
 
   beforeEach(async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -71,11 +73,67 @@ describe('ResultPanel calculator link during active tutorial', () => {
 
   afterEach(async () => {
     await act(async () => root.unmount());
+    useGame.setState({ settings: initialSettings });
     host.remove();
     useGame.getState().reset();
     useTutorial.setState({ active: null, justCompleted: null });
     vi.unstubAllGlobals();
   });
+
+  it('keeps one stamp next to the result when the server resends the hand', async () => {
+    await act(async () =>
+      root.render(<ResultPanel onAction={vi.fn()} mySeat={0} isHost onLeave={vi.fn()} />),
+    );
+    const stamp = host.querySelector('[data-testid="win-stamp"]');
+    expect(stamp).not.toBeNull();
+    expect(stamp?.getAttribute('aria-hidden')).toBe('true');
+    expect(host.querySelector('[data-testid="win-backdrop"]')).toBeNull();
+    await act(async () => useGame.getState().setState(makeWinningState(), 0));
+    expect(host.querySelector('[data-testid="win-stamp"]')).toBe(stamp);
+    await act(async () =>
+      useGame.setState({ settings: { ...initialSettings, animations: false } }),
+    );
+    expect(stamp?.classList.contains('mj-win-stamp')).toBe(false);
+    const next = makeWinningState();
+    const result = next.lastResult;
+    if (result?.kind !== 'win') throw Error('expected win');
+    await act(async () =>
+      useGame.getState().setState({ ...next, lastResult: { ...result, faan: 4 } }, 0),
+    );
+    expect(host.querySelectorAll('[data-testid="win-stamp"]')).toHaveLength(1);
+    expect(host.querySelector('[data-testid="win-stamp"]')).not.toBe(stamp);
+  });
+
+  it.each([0, 3] as const)(
+    'identifies the discarder in the permanent result for seat %i',
+    async (mySeat) => {
+      const hand = makeWinningState();
+      const win = hand.lastResult;
+      if (win?.kind !== 'win') throw Error('expected win');
+      const lobby = {
+        players: ['Ann', 'Ben', 'Cat', 'Dan'].map((displayName, seat) => ({
+          seat,
+          playerId: `p${seat}`,
+          displayName,
+          isBot: false,
+          connected: true,
+        })),
+      } as LobbyState;
+      useGame.setState({
+        lobby,
+        state: { ...hand, lastResult: { ...win, selfDraw: false, from: 3 } },
+      });
+      await act(async () =>
+        root.render(
+          <ResultPanel onAction={vi.fn()} mySeat={mySeat} isHost onLeave={vi.fn()} card={false} />,
+        ),
+      );
+      const label = mySeat === 3 ? 'Discarded by you' : 'Discarded by Dan';
+      expect(host.textContent).toContain(label);
+      expect(host.querySelector('[role="region"]')?.getAttribute('aria-label')).toContain(label);
+      expect(host.querySelectorAll('[data-testid="win-stamp"]')).toHaveLength(1);
+    },
+  );
 
   it('hides open-in-calculator while a tutorial is active and shows it outside tutorials', async () => {
     await act(async () => {
@@ -100,6 +158,7 @@ describe('ResultPanel calculator link during active tutorial', () => {
       });
     });
     expect(host.querySelector('[data-testid="open-in-calculator"]')).toBeNull();
+    expect(host.querySelector('[data-testid="win-stamp"]')).toBeNull();
     expect(host.querySelector('[data-testid="view-breakdown"]')).not.toBeNull();
   });
 });

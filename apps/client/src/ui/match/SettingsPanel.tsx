@@ -10,7 +10,7 @@ import {
   useGame,
 } from '../../state/game';
 import { SettingsPreview3D } from '../../three/entry';
-import { hasWebGL2, rendererOverride, resolveRenderer } from '../../three/renderer';
+import { hasWebGL2, rendererOverride, useRenderer } from '../../three/renderer';
 import { Modal } from '../Modal';
 import { HOVER_TRANSITION } from '../menu/theme';
 import { TouchSwitch } from '../TouchTarget';
@@ -55,10 +55,9 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   // Mirrors `Match.tsx`'s shell breakpoint so the sheet placement follows the shell.
   const isDesktop = isWideSheetViewport(width, height);
   const webgl2 = Platform.OS === 'web' && hasWebGL2();
-  // Respect an explicit 2D choice in the preview too. Auto and 3D
-  // still demonstrate the live scene on capable devices.
-  const live3D = settings.renderer !== 'classic' && webgl2 && SettingsPreview3D !== null;
-  const resolved = resolveRenderer(settings.renderer);
+  // The saved choice can differ from the table on screen after a context loss.
+  const resolved = useRenderer();
+  const live3D = resolved === '3d' && SettingsPreview3D !== null;
   const override = rendererOverride();
   // Landscape phones: the sheet is short, so the stage trades section
   // gap for height (170 px + a 2.3:1 fov cap in `previewConfig`).

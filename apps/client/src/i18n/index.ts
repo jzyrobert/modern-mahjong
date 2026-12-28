@@ -622,7 +622,7 @@ const EN: MessageCatalog = {
   lanStartFailed: (reason) => `Couldn't start the embedded server: ${reason}`,
   savedReplays: (replays) =>
     replays === 0
-      ? 'No replays yet. Choose “Save this match” during play or turn on auto-record.'
+      ? 'No replays yet. Choose “Save replay” during play or turn on auto-record.'
       : `${replays} saved replay${replays === 1 ? '' : 's'}.`,
   appEyebrow: 'Hong Kong Mahjong',
   appTagline: '136 tiles · Play with friends or practise solo',
@@ -1185,7 +1185,7 @@ const ZH_HK: MessageCatalog = {
   lanStartFailed: (reason) => `未能啟動本機伺服器：${reason}`,
   savedReplays: (replays) =>
     replays === 0
-      ? '未有回放。在對局選單按「儲存這場對局」，或開啟自動儲存。'
+      ? '未有回放。在對局選單按「儲存回放」，或開啟自動儲存。'
       : `已儲存 ${replays} 個回放。可逐步重溫每一局，查看各家的手牌。`,
   appEyebrow: '香港麻雀',
   appTagline: '136 隻牌 · 與朋友開枱，或單人練習',
@@ -1717,7 +1717,7 @@ const ZH_HANS: MessageCatalog = {
   lanStartFailed: (reason) => `无法启动本机服务器：${reason}`,
   savedReplays: (replays) =>
     replays === 0
-      ? '还没有回放。在对局菜单中点击“保存这场对局”，或开启自动保存。'
+      ? '还没有回放。在对局菜单中点击“保存回放”，或开启自动保存。'
       : `已保存 ${replays} 个回放。可逐步重温每一局，查看各家的手牌。`,
   appEyebrow: '香港麻将',
   appTagline: '136 张牌 · 与好友开局，或单人练习',

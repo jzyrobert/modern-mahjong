@@ -165,9 +165,11 @@ test('a third lost context hands the match to the classic table and keeps the se
   await expect(page.getByTestId('table-3d')).toBeHidden({ timeout: 20_000 });
   await expect(page.locator('canvas')).toHaveCount(0);
 
-  // So do the overlays outside the match screen, which stay mounted.
+  // The fallback has the same non-blocking seal and working score controls.
   await setLastResult(page, true);
-  await expect(page.getByText('WINNER', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('win-stamp')).toHaveCount(1);
+  await expect(page.getByTestId('view-breakdown')).toBeVisible();
+  await expect(page.getByText('Tap anywhere to dismiss', { exact: true })).toHaveCount(0);
   await setLastResult(page, false);
 
   // The same hand goes on: its tiles are on screen and the turn is still ours.
@@ -241,7 +243,15 @@ test('a saved 3D choice shows the classic table in a browser without WebGL2', as
   await page.setViewportSize({ width: 320, height: 568 });
   await setLastResult(page, true);
   const heading = page.getByTestId('winner-heading');
-  await expect(heading).toHaveCSS('padding-right', '0px');
+  const stamp = page.getByTestId('win-stamp');
+  await expect(stamp).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(async () => {
+      const title = await heading.boundingBox();
+      const seal = await stamp.boundingBox();
+      return !!title && !!seal && title.x + title.width <= seal.x;
+    })
+    .toBe(true);
   await expect(heading).toHaveCSS('font-size', '24px');
   await expect(heading).toBeInViewport({ ratio: 1 });
   const hand = page.getByTestId('winning-hand');

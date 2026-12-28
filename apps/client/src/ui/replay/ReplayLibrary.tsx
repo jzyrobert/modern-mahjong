@@ -49,7 +49,7 @@ import type { ReplayHeader } from '../../replay/types';
 import { winnerOf } from '../../replay/winner';
 import { useGame } from '../../state/game';
 import { ReplayShelf3D } from '../../three/entry';
-import { hasWebGL2, resolveRenderer } from '../../three/renderer';
+import { useRenderer } from '../../three/renderer';
 import { Main } from '../Main';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { BackButton } from '../menu/BackButton';
@@ -946,15 +946,11 @@ export const WIDE_TILE_W = 58;
 function EmptyState({ onImport }: { onImport: () => void }) {
   const { r } = useI18n();
   const { width, height } = useWindowDimensions();
-  const rendererSetting = useGame((s) => s.settings.renderer);
+  const renderer = useRenderer();
   // Under the 3D renderer the shelf is a real scene (`ReplayShelf3D`)
   // so no classic flat tile art sits inside the 3D flow; classic and
   // native keep the SVG / `Tile` illustration.
-  const shelf3d =
-    Platform.OS === 'web' &&
-    ReplayShelf3D !== null &&
-    resolveRenderer(rendererSetting) === '3d' &&
-    hasWebGL2();
+  const shelf3d = Platform.OS === 'web' && ReplayShelf3D !== null && renderer === '3d';
   // Landscape phones are wide but short — keep the compact card there.
   const wide = width > 720 && height >= 600;
   // Phones: as wide as the card's content box allows (the 3D shelf

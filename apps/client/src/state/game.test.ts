@@ -459,28 +459,22 @@ describe('loadSettings (persisted-shape migration)', () => {
     expect(s.tileBack).toBe('mint');
   });
 
-  it('defaults classic renderer and non-web environments to sage/blue when skins are omitted, while preserving explicit overrides', () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ renderer: 'classic' }));
-    const classic = loadSettings();
-    expect(classic.felt).toBe('sage');
-    expect(classic.tileBack).toBe('blue');
+  it.each(['classic', '3d', 'auto'])(
+    'uses jade and mint for %s unless a skin was saved',
+    (renderer) => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ renderer }));
+      expect(loadSettings()).toMatchObject({ renderer, felt: 'jade', tileBack: 'mint' });
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ renderer, felt: 'sage', tileBack: 'blue' }),
+      );
+      expect(loadSettings()).toMatchObject({ renderer, felt: 'sage', tileBack: 'blue' });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ renderer, tileBack: 'plum' }));
+      expect(loadSettings()).toMatchObject({ renderer, felt: 'jade', tileBack: 'plum' });
+    },
+  );
 
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ renderer: 'classic', felt: 'jade', tileBack: 'mint' }),
-    );
-    const classicExplicit = loadSettings();
-    expect(classicExplicit.felt).toBe('jade');
-    expect(classicExplicit.tileBack).toBe('mint');
-
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ renderer: '3d', felt: 'sage', tileBack: 'blue' }),
-    );
-    const explicit = loadSettings();
-    expect(explicit.felt).toBe('sage');
-    expect(explicit.tileBack).toBe('blue');
-
+  it('keeps the non-web defaults when skins are omitted', () => {
     localStorage.removeItem(STORAGE_KEY);
     vi.stubGlobal('document', undefined);
     try {

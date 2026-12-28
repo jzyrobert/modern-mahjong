@@ -2,13 +2,17 @@ import { emptyState, reduce } from '@mahjong/game-logic';
 import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../state/game';
-import { ShuffleOverlay } from './ShuffleOverlay';
+import { ShufflePill, useShuffle } from './ShuffleOverlay';
+
+function ShuffleOverlay() {
+  const fade = useShuffle();
+  return fade ? <ShufflePill fade={fade} /> : null;
+}
 
 const startShuffleMock = vi.hoisted(() => vi.fn<() => () => void>());
 const fadeOutVersion = vi.hoisted(() => ({ current: 0 }));
 
 vi.mock('../sound', () => ({ startShuffle: startShuffleMock }));
-vi.mock('../three/renderer', () => ({ resolveRenderer: () => '3d' }));
 vi.mock('./animations', () => ({
   useFadeInOut: () => {
     const version = fadeOutVersion.current;
@@ -22,23 +26,33 @@ vi.mock('./animations', () => ({
   usePulse: () => ({ interpolate: () => 1 }),
 }));
 vi.mock('react-native', () => {
-  const box = ({ children, testID }: { children?: ReactNode; testID?: string }) => (
-    <div data-testid={testID}>{children}</div>
+  const box = ({
+    children,
+    testID,
+    accessibilityLiveRegion,
+    accessibilityLabel,
+    'aria-hidden': ariaHidden,
+  }: {
+    children?: ReactNode;
+    testID?: string;
+    accessibilityLiveRegion?: 'polite' | 'assertive' | 'off';
+    accessibilityLabel?: string;
+    'aria-hidden'?: boolean;
+  }) => (
+    <div
+      data-testid={testID}
+      aria-live={accessibilityLiveRegion}
+      aria-label={accessibilityLabel}
+      aria-hidden={ariaHidden}
+    >
+      {children}
+    </div>
   );
-  const still = () => ({ start: () => {} });
-  class Value {
-    setValue() {}
-    interpolate() {
-      return 0;
-    }
-  }
   return {
-    Platform: { OS: 'web' },
     Text: box,
     View: box,
     useWindowDimensions: () => ({ width: 1280, height: 720 }),
-    Easing: { inOut: () => 0, ease: 0 },
-    Animated: { View: box, Value, sequence: still, delay: still, timing: still },
+    Animated: { View: box },
   };
 });
 
@@ -56,6 +70,8 @@ function startHand(seed: number) {
 }
 
 describe('ShuffleOverlay', () => {
+  const initialSettings = useGame.getState().settings;
+
   beforeEach(async () => {
     vi.useFakeTimers();
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -76,6 +92,7 @@ describe('ShuffleOverlay', () => {
 
   afterEach(async () => {
     await act(async () => root.unmount());
+    useGame.setState({ settings: initialSettings });
     useGame.getState().reset();
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -201,5 +218,46 @@ describe('ShuffleOverlay', () => {
       createRoot: (container: Element) => DomRoot;
     };
     root = createRoot(host);
+  });
+
+  it.each(['classic', '3d'] as const)(
+    'renders the compact glass shuffle pill with polite accessible status in %s mode',
+    async (renderer) => {
+      useGame.setState({ settings: { ...initialSettings, renderer, locale: 'en' } });
+      await act(async () => root.render(<ShuffleOverlay />));
+      await act(async () => useGame.setState({ state: startHand(101) }));
+      await act(async () => useGame.setState({ state: startHand(202) }));
+
+      const pill = host.querySelector('[data-testid="shuffle-pill"]');
+      expect(pill).not.toBeNull();
+      expect(pill?.getAttribute('aria-live')).toBe('polite');
+      expect(pill?.getAttribute('aria-label')).toBe('Shuffling');
+      expect(pill?.textContent).toContain('洗牌');
+      expect(pill?.textContent).toContain('Shuffling');
+      expect(pill?.textContent).not.toContain('Shuffling…');
+      expect(pill?.querySelector('[aria-hidden="true"]')?.textContent).toBe('洗牌');
+    },
+  );
+
+  it('localizes the shuffle pill status label without English in Chinese locales', async () => {
+    useGame.setState({ settings: { ...initialSettings, renderer: 'classic', locale: 'zh-HK' } });
+    await act(async () => root.render(<ShuffleOverlay />));
+    await act(async () => useGame.setState({ state: startHand(101) }));
+    await act(async () => useGame.setState({ state: startHand(202) }));
+
+    const pill = host.querySelector('[data-testid="shuffle-pill"]');
+    expect(pill).not.toBeNull();
+    expect(pill?.getAttribute('aria-live')).toBe('polite');
+    expect(pill?.getAttribute('aria-label')).toBe('洗牌中');
+    expect(pill?.textContent).toBe('洗牌中');
+  });
+
+  it('does not trigger when mounting mid-hand on an already active seed', async () => {
+    useGame.setState({ state: startHand(505) });
+    await act(async () => root.render(<ShuffleOverlay />));
+
+    expect(startShuffleMock).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="shuffle-pill"]')).toBeNull();
+    expect(useGame.getState().shuffling).toBe(false);
   });
 });

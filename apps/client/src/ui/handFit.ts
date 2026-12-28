@@ -14,6 +14,11 @@ export function compactResultTileWidth(innerWidth: number): number {
   return Math.max(16, Math.min(22, Math.floor((innerWidth - 13 - 12 - 6) / 14)));
 }
 
+/** Room for 13 gaps, up to 12px of grouping and the winning tile frame. */
+export function desktopResultTileWidth(innerWidth: number): number {
+  return Math.max(16, Math.min(40, Math.floor((innerWidth - 13 * 2 - 12 - 6) / 14)));
+}
+
 /** Balance two rows when a 2D hand cannot fit at the desired minimum width.
  * Budget for the drawn tile so the remaining tiles keep their size between turns. */
 export function portraitHandFit(

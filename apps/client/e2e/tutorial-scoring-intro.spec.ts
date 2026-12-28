@@ -240,15 +240,8 @@ test.describe('tutorial: scoring-intro', () => {
       // and on screen".
       await expect(page.getByText('You win!').first()).toBeVisible();
 
-      // Regression guard (Fix 1): the full-screen 和 celebration is
-      // suppressed during this lesson. The celebration would
-      // otherwise pulse on every example step. The 和 emblem inside
-      // `WinCelebration` has `fontFamily: 'Noto Serif TC', fontSize:
-      // 96` — there's no other 和 glyph on the table at this size, so
-      // we assert no 和 glyph is visible. (The ResultPanel doesn't
-      // render this glyph; the breakdown lists `平和`/`對對和` etc as
-      // entry names but those are sub-tile-sized.)
-      await expect(page.getByText(/^和$/)).toHaveCount(0);
+      // The example hands teach scoring without celebrating each one.
+      await expect(page.getByTestId('win-stamp')).toHaveCount(0);
 
       await page.getByRole('button', { name: 'Got it' }).click();
     }

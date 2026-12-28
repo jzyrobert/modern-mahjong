@@ -562,13 +562,11 @@ test('a win stamps the glass result card and the next hand shuffles without the 
   const declare = page.getByRole('button', { name: /Declare win/ });
   await declare.waitFor({ timeout: 20_000 });
   await declare.dispatchEvent('click');
-  // 3D renderer: the gold 和 seal on the glass card is the celebration;
-  // the classic cream "WINNER" card stays gated off.
+  // The result opens with one gold seal and no second dismissal.
   await expect(page.getByTestId('win-stamp')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('result-veil-card')).toBeVisible();
   await expect(page.getByText('WINNER', { exact: true })).toHaveCount(0);
-  // The seal owns the card's top-right corner: no control may sit under
-  // it (round-FB3 feedback: the SAVE pill was stamped over).
+  // No control should sit under the seal.
   await page.waitForTimeout(700);
   const seal = (await page.getByTestId('win-stamp').boundingBox())!;
   const controls = await page

@@ -79,8 +79,10 @@ interface MatchInit {
 
 interface RecorderStore {
   draft: ActiveDraft | null;
-  /** True after the user pressed "Save this match" in this match. */
+  /** True after the user pressed "Save replay" in this match. */
   savedThisMatch: boolean;
+  /** Most recent attempted write failed. The draft can still be retried. */
+  saveFailed: boolean;
 
   /** Begin a draft from the first `state` message of a match, or go on with the
    *  recording of that match which a closed or reloaded page left in the library. */
@@ -100,15 +102,15 @@ interface RecorderStore {
   /** Refresh the per-seat player meta from a lobby message. */
   onLobby: (lobby: ServerMessage & { t: 'lobby' }) => void;
 
-  /** User hit "Save this match" — persist the current draft and mark saved. */
+  /** User hit "Save replay" — persist the current draft and mark saved. */
   saveExplicit: (quota: number) => boolean;
 
   /** Persist the draft if the last frame ended a hand and autoRecord OR explicit
-   *  save asks for it, once the result of the hand is rendered. Silent when there
-   *  is no room: `finalizeMatch` reports that. */
+   *  save asks for it, once the result of the hand is rendered. Report any failure
+   *  now and retry on the next hand or at match teardown. */
   saveHand: (autoRecord: boolean, quota: number) => void;
 
-  /** Discard a previously-saved replay (user changed their mind). */
+  /** Stop appending to a manual recording. The library copy stays. */
   discardThisMatch: () => void;
 
   /** Match teardown — persist if autoRecord OR explicit save, then clear. A match
@@ -208,6 +210,7 @@ function write(draft: ActiveDraft, quota: number): boolean {
 export const useRecorder = create<RecorderStore>((set, get) => ({
   draft: null,
   savedThisMatch: false,
+  saveFailed: false,
 
   startMatch: (init) => {
     cancelPendingSave();
@@ -220,6 +223,7 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
       set({
         draft: { header, frames, startWallClock, savedFrames: frames.length },
         savedThisMatch: true,
+        saveFailed: false,
       });
       get().onState(init.state);
       return;
@@ -236,6 +240,7 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
     set({
       draft: { header, frames: [frame0], startWallClock, savedFrames: 0 },
       savedThisMatch: false,
+      saveFailed: false,
     });
   },
 
@@ -291,7 +296,7 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
     if (!cur) return false;
     const ok = write(cur, quota);
     if (ok) cancelPendingSave();
-    set({ savedThisMatch: ok });
+    set({ savedThisMatch: ok, saveFailed: !ok });
     return ok;
   },
 
@@ -308,7 +313,8 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
         (autoRecord || get().savedThisMatch) &&
         cur.frames.length > cur.savedFrames
       ) {
-        write(cur, quota);
+        const saveFailed = !write(cur, quota);
+        if (get().saveFailed !== saveFailed) set({ saveFailed });
       }
     }, 0);
   },
@@ -319,7 +325,7 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
     // so nothing more of it is written.
     cancelPendingSave();
     forgetOpenRecording();
-    set({ savedThisMatch: false });
+    set({ savedThisMatch: false, saveFailed: false });
   },
 
   finalizeMatch: (autoRecord, quota) => {
@@ -332,7 +338,7 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
       }
     }
     forgetOpenRecording();
-    set({ draft: null, savedThisMatch: false });
+    set({ draft: null, savedThisMatch: false, saveFailed: false });
   },
 }));
 
