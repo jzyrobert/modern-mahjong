@@ -7,6 +7,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Locale } from '../i18n';
 import { patternDescription, patternName } from '../i18n/patterns';
+import { MENU } from '../ui/menu/palette';
 import { EN, type GuideCopy } from './en';
 import { patternNotes } from './patternNotes';
 import { type GuideRoute, guideUrl } from './routes';
@@ -183,10 +184,17 @@ export function renderGuide(route: GuideRoute, locale: Locale): string {
   const article = how ? t.learn : t.score;
   const title = `${article.title} | ${t.brand}`;
   const canonical = origin + guideUrl(route, locale);
+  // Render the same page, type and focus colors even when scripts are offline.
+  const colors = {
+    colorScheme: 'dark',
+    '--felt': MENU.void0,
+    '--ivory': MENU.text,
+    '--gold': MENU.goldHi,
+  } as const;
   return (
     '<!doctype html>\n' +
     renderToStaticMarkup(
-      <html lang={locale}>
+      <html lang={locale} style={colors}>
         <head>
           <meta charSet="utf-8" />
           <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -202,7 +210,7 @@ export function renderGuide(route: GuideRoute, locale: Locale): string {
             />
           ))}
           <link rel="alternate" hrefLang="x-default" href={origin + guideUrl(route, 'en')} />
-          <meta name="theme-color" content="#0B1512" />
+          <meta name="theme-color" content={MENU.void0} />
           <link rel="icon" href="/favicon.png" />
           <meta property="og:type" content="website" />
           <meta property="og:site_name" content={t.brand} />

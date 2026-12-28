@@ -16,7 +16,7 @@ const tactics = new Map<string, Record<Locale, string>>([
   ['yakuhai-peng', { en: 'Value honors', 'zh-HK': '番子取捨', 'zh-Hans': '字牌取舍' }],
   ['tempo-peng', { en: 'Triplet timing', 'zh-HK': '碰牌時機', 'zh-Hans': '碰牌时机' }],
   ['flush-chi', { en: 'Flush sequences', 'zh-HK': '一色牌順子', 'zh-Hans': '一色牌顺子' }],
-  ['tempo-chi', { en: 'Sequence timing', 'zh-HK': '吃牌時機', 'zh-Hans': '吃牌时机' }],
+  ['tempo-chi', { en: 'Sequence timing', 'zh-HK': '上牌時機', 'zh-Hans': '吃牌时机' }],
   ['faan-discipline-pass', { en: 'Minimum faan', 'zh-HK': '起糊番數', 'zh-Hans': '起和番数' }],
   ['concealed-pass', { en: 'Concealed value', 'zh-HK': '門清價值', 'zh-Hans': '门清价值' }],
   ['limit-hand', { en: 'Limit hands', 'zh-HK': '爆棚牌型', 'zh-Hans': '封顶牌型' }],

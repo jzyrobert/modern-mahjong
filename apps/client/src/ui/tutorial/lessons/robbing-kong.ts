@@ -80,7 +80,7 @@ export const robbingKongLesson: Lesson = {
     'zh-Hans': '抢杠',
   },
   blurb: {
-    en: "Snipe an opponent's promoted gang when the upgrade tile is the one your hand was waiting on.",
+    en: 'Win with the tile added to an open triplet.',
     'zh-HK': '對手加槓的牌正是你聽的，就搶過來食糊。',
     'zh-Hans': '对手加杠的牌正是你听的，就抢过来和牌。',
   },
@@ -99,11 +99,11 @@ export const robbingKongLesson: Lesson = {
           'zh-Hans': '什么是抢杠',
         },
         body: {
-          en: "An opponent can promote an existing peng (triple) into a gang (kong) by adding the fourth copy of that tile on their own turn. If YOU were one tile from winning AND that fourth copy is the tile you were waiting on, you can claim 'hu' to rob the kong before it forms — a +1 faan win that snatches the hand out from under them.",
+          en: 'When a player adds a fourth tile to an open triplet, you can win with it if your hand qualifies. This is robbing the kong. It adds 1 faan and can help you reach the table minimum.',
           'zh-HK':
-            '對手碰了一組牌，之後自己摸到第四隻，就可以加成槓。如果你正在叫糊，聽的又正是這隻牌，就可以趕在槓成之前搶過來食糊，還多計 1 番。',
+            '對手把翻開的刻子加成槓時，如果這第四隻牌能讓你達標食糊，就可以搶過來。這叫「搶槓」，會多計 1 番，也能幫你達到起糊番數。',
           'zh-Hans':
-            '对手碰了一组牌，之后自己摸到第四张，就可以加成杠。如果你正在听牌，听的又正是这张牌，就可以赶在杠成之前抢过来和牌，还多计 1 番。',
+            '对手把翻开的刻子加成杠时，如果这第四张牌能让你达标和牌，就可以抢过来。这叫“抢杠”，会多计 1 番，也能帮你达到起和番数。',
         },
       },
     },
@@ -116,20 +116,18 @@ export const robbingKongLesson: Lesson = {
           'zh-Hans': '先打一张牌',
         },
         body: {
-          en: 'Tap the Green dragon (發) at the end of your hand. That leaves you waiting on 3-dots — and the player on your right already has a peng of 3-dots (the meld showing below their name). When they promote that peng to a gang, the rob window opens.',
-          'zh-HK':
-            '按手牌最尾的發財打出去，你就聽三筒。坐在你右邊的下家已經碰了三筒（就是他名牌下面那組牌），等他把三筒加成槓，你就有機會搶。',
-          'zh-Hans':
-            '点手牌最后的发财打出去，你就听三筒。坐在你右边的下家已经碰了三筒（就是他名牌下面那组牌），等他把三筒加成杠，你就有机会抢。',
+          en: 'Discard the Green dragon (發). You’ll need the 3 of dots to win. The player on your right already has three of them face up.',
+          'zh-HK': '打出發財，接下來你需要三筒食糊。坐在你右邊的下家已經翻開了三隻三筒。',
+          'zh-Hans': '打出发财，接下来你需要三筒和牌。坐在你右边的下家已经翻开了三张三筒。',
         },
       },
       targetId: 'own-hand',
       onlyDiscard: {
         allows: (tile) => tile.kind === 'honor' && tile.honor === 'F',
         otherwise: {
-          en: 'Keep that tile: this lesson is about the wait you get without the Green dragon (發). Tap that one, at the end of your hand.',
-          'zh-HK': '這隻先留着。這一課要你打走發財來叫糊，請按手牌最尾那隻發財。',
-          'zh-Hans': '这张先留着。这一课要你打出发财来听牌，请点手牌最后那张发财。',
+          en: 'Keep that tile. Discard the Green dragon (發) to set up your wait.',
+          'zh-HK': '這隻牌先留着，打出發財準備叫糊。',
+          'zh-Hans': '这张牌先留着，打出发财准备听牌。',
         },
       },
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
@@ -143,9 +141,9 @@ export const robbingKongLesson: Lesson = {
           'zh-Hans': '看下家摸牌',
         },
         body: {
-          en: "The player on your right is about to draw the 4th 3-dots. They'll try to upgrade their peng to a kong, and the rob window will open for you.",
-          'zh-HK': '輪到下家摸牌了。他快要摸到第四隻三筒，會用來加槓，那時你就可以搶。',
-          'zh-Hans': '轮到下家摸牌了。他就要摸到第四张三筒，会用来加杠，那时你就可以抢。',
+          en: 'The player on your right is about to add the fourth 3 of dots to their triplet. Watch for your chance to win.',
+          'zh-HK': '坐在你右邊的下家快要把第四隻三筒加到刻子上，留意食糊機會。',
+          'zh-Hans': '坐在你右边的下家快要把第四张三筒加到刻子上，留意和牌机会。',
         },
       },
       // Anchor on the wall-draw cue so the user's eye is on the
@@ -165,11 +163,10 @@ export const robbingKongLesson: Lesson = {
           'zh-Hans': '抢他的杠！',
         },
         body: {
-          en: 'Tap the gold "Win" button to declare hu on the 3-dots your opponent was about to add to their gang. This is 搶槓 — robbing the kong.',
-          'zh-HK': ({ hu }) =>
-            `下家正想用三筒加槓。按金色的「${hu.label}」，用這隻三筒食糊，這就是搶槓。`,
-          'zh-Hans': ({ hu }) =>
-            `下家正想用三筒加杠。点金色的“${hu.label}”，用这张三筒和牌，这就是抢杠。`,
+          en: ({ hu }) =>
+            `Select “${hu.label}” to take the 3 of dots and win before the other player completes the upgrade.`,
+          'zh-HK': ({ hu }) => `按金色的「${hu.label}」，趕在下家加槓完成前，用這隻三筒食糊。`,
+          'zh-Hans': ({ hu }) => `点金色的“${hu.label}”，赶在下家加杠完成前，用这张三筒和牌。`,
         },
       },
       targetId: 'claim-bar',
@@ -189,11 +186,11 @@ export const robbingKongLesson: Lesson = {
       caption: {
         title: LESSON_COMPLETE,
         body: {
-          en: "Nicely done. Robbing the kong is rare — it only fires when an opponent promotes a peng AND your hand happens to be tenpai on the exact promotion face — but it's a +1 faan steal that turns the tables in one tap. Concealed gangs (4-in-hand) can't be robbed, only promoted-gangs (peng + 1 from the wall).",
+          en: 'Robbing the kong adds 1 faan. Your hand reached this table’s minimum of 3 faan. You can rob an upgrade to an open triplet, but a concealed set of four is safe.',
           'zh-HK':
-            '做得好！搶槓很少見，要對手加槓，而你又剛好聽那隻牌；不過一搶成功就多 1 番，形勢馬上逆轉。只有加槓（碰了再摸到第四隻）可以搶，四隻都在手上的暗槓就不能搶。',
+            '「搶槓」多計 1 番，讓這手牌剛好達到本枱的 3 番起糊要求。只有加槓可以搶，四隻都在手上的暗槓則很安全。',
           'zh-Hans':
-            '干得漂亮！抢杠很少见，要对手加杠，而你又刚好听那张牌；不过一抢成功就多 1 番，形势马上逆转。只有加杠（碰了再摸到第四张）可以抢，四张都在手里的暗杠就不能抢。',
+            '“抢杠”多计 1 番，让这手牌刚好达到这张牌桌的 3 番起和要求。只有加杠可以被抢，四张都在手里的暗杠则很安全。',
         },
       },
     },

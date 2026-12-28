@@ -18,7 +18,7 @@ const ZH_HK: Record<string, PatternText> = {
   },
   門前清: {
     name: '門前清',
-    description: '沒有吃、碰、明槓或加槓，開暗槓亦算門前清。自摸或食別人打出的牌都計算。',
+    description: '沒有上、碰、明槓或加槓，開暗槓亦算門前清。自摸或食別人打出的牌都計算。',
   },
   槓上開花: {
     name: '槓上開花',
@@ -122,7 +122,7 @@ const ZH_HK: Record<string, PatternText> = {
   四暗刻: {
     name: '四暗刻',
     description:
-      '四組暗刻或暗槓加一對眼，沒有吃、碰、明槓或加槓。食別人打出的牌時，那隻牌必須用來做眼，否則不計四暗刻，改計對對糊或其他取代牌型，開啟擴展番種時仍計三暗刻。',
+      '四組暗刻或暗槓加一對眼，沒有上、碰、明槓或加槓。食別人打出的牌時，那隻牌必須用來做眼，否則不計四暗刻，改計對對糊或其他取代牌型，開啟擴展番種時仍計三暗刻。',
     note: '自摸食糊，所以四組刻子都是暗刻。',
   },
   三暗刻: {
@@ -138,7 +138,7 @@ const ZH_HK: Record<string, PatternText> = {
   全求人: {
     name: '全求人',
     description:
-      '四組牌全部靠吃、碰、明槓或加槓組成，不可有暗槓，最後食別人打出的牌做眼。需要開啟擴展番種。',
+      '四組牌全部靠上、碰、明槓或加槓組成，不可有暗槓，最後食別人打出的牌做眼。需要開啟擴展番種。',
     note: '擴展番種，食別人打出的牌。',
   },
   無字: {
@@ -152,15 +152,15 @@ const ZH_HK: Record<string, PatternText> = {
   },
   天糊: {
     name: '天糊',
-    description: '莊家起手的十四隻牌已經食糊，之前沒有人打過牌、吃、碰或開槓。',
+    description: '莊家起手的十四隻牌已經食糊，之前沒有人打過牌、上、碰或開槓。',
   },
   地糊: {
     name: '地糊',
-    description: '閒家食莊家打出的第一隻牌，之前沒有人吃、碰或開槓。',
+    description: '閒家食莊家打出的第一隻牌，之前沒有人上、碰或開槓。',
   },
   人糊: {
     name: '人糊',
-    description: '閒家第一次摸牌就食糊，之前自己未打過牌，也沒有人吃、碰或開槓。',
+    description: '閒家第一次摸牌就食糊，之前自己未打過牌，也沒有人上、碰或開槓。',
   },
 };
 
@@ -196,7 +196,7 @@ const ZH_HANS: Record<string, PatternText> = {
   },
   平和: {
     name: '平和',
-    description: '四组顺子加一对将，而那对将不是三元牌、圈风或门风。',
+    description: '四组顺子加一对将，而那对将不是箭牌、圈风或门风。',
   },
   混一色: {
     name: '混一色',
@@ -226,15 +226,15 @@ const ZH_HANS: Record<string, PatternText> = {
   },
   字一色: {
     name: '字一色',
-    description: '全部牌都是风牌或三元牌，没有万、筒、索。',
+    description: '全部牌都是风牌或箭牌，没有万、筒、索。',
   },
   三元牌: {
     name: '三元牌',
-    description: '中、发或白的刻子（或杠）。每组各计一次，并可与大三元、小三元叠加。',
+    description: '每组箭牌（中、发或白）的刻子或杠计 1 番。可与大三元、小三元叠加。',
   },
   小三元: {
     name: '小三元',
-    description: '两组三元牌刻子或杠，加第三种三元牌做将。每组刻子或杠另计 1 番，合共 7 番。',
+    description: '两组箭牌刻子或杠，加第三种箭牌做将。每组刻子或杠另计 1 番，合共 7 番。',
   },
   大三元: {
     name: '大三元',
@@ -297,7 +297,7 @@ const ZH_HANS: Record<string, PatternText> = {
   },
   無字: {
     name: '无字',
-    description: '全部牌都是万、筒、索，没有风牌和三元牌。需要开启扩展番种。',
+    description: '全部牌都是万、筒、索，没有风牌和箭牌。需要开启扩展番种。',
     note: '扩展番种。',
   },
   四槓子: {
@@ -416,7 +416,7 @@ export const RULES_SHEET: Record<Locale, RulesSheetText> = {
     faan: (value) => `${value} 番`,
     extended: (label, on) => `${label}：${on ? '開' : '關'}`,
     melds: {
-      chi: '吃',
+      chi: '上',
       peng: '碰',
       'gang-exposed': '明槓',
       'gang-concealed': '暗槓',
@@ -429,7 +429,7 @@ export const RULES_SHEET: Record<Locale, RulesSheetText> = {
     categories: {
       'win-condition': { title: '和牌方式', subtitle: '按和牌的时机计算，与牌型无关。' },
       composition: { title: '花色与幺九', subtitle: '按手上只有哪些牌计算。' },
-      honors: { title: '三元牌与风牌', subtitle: '按字牌的刻子计算。' },
+      honors: { title: '箭牌与风牌', subtitle: '按字牌的刻子计算。' },
       shape: { title: '牌型结构', subtitle: '按牌的组合方式计算。' },
       blessing: { title: '天地人和', subtitle: '只会在开局第一轮出现的极罕见牌。' },
     },

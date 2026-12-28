@@ -38,12 +38,12 @@ export const pengLesson: Lesson = {
   seed: 140,
   dealer: 0,
   title: {
-    en: 'Claiming a peng',
+    en: ({ peng }) => `Claiming a ${peng.label.toLowerCase()}`,
     'zh-HK': '怎樣碰牌',
     'zh-Hans': '怎么碰牌',
   },
   blurb: {
-    en: "Grab an opponent's discard when it matches a pair you already hold.",
+    en: 'Turn a pair into a triplet with a discard.',
     'zh-HK': '你有一對，別人打出第三隻，就碰過來。',
     'zh-Hans': '你有一对，别人打出第三张，就碰过来。',
   },
@@ -63,16 +63,17 @@ export const pengLesson: Lesson = {
       id: 'intro',
       caption: {
         title: {
-          en: 'Claiming a peng',
+          en: ({ peng }) => `Claiming a ${peng.label.toLowerCase()}`,
           'zh-HK': '怎樣碰牌',
           'zh-Hans': '怎么碰牌',
         },
         body: {
-          en: "When you hold a pair and an opponent discards the third copy of that same face, you can call 'peng' to grab it — same as chi, but for triples instead of sequences. Peng works on any seat's discard, not just the player before you.",
-          'zh-HK': ({ chi }) =>
-            `你手上有一對，對手打出第三隻一樣的牌，就可以叫「碰」拿過來。跟「${chi.label}」差不多，不過湊的是三隻一樣的刻子；而且哪一家打的都可以碰，不只是上家。`,
-          'zh-Hans': ({ chi }) =>
-            `你手里有一对，对手打出第三张一样的牌，就可以叫“碰”拿过来。跟“${chi.label}”差不多，不过凑的是三张一样的刻子；而且哪一家打的都能碰，不只是上家。`,
+          en: ({ peng }) =>
+            `Hold a pair and watch for a third matching tile. If any player discards it, you can claim a ${peng.label.toLowerCase()} to make a triplet.`,
+          'zh-HK': ({ peng }) =>
+            `留住一對牌，留意有沒有人打出第三隻同樣的牌。任何一家打出來，你都可以叫「${peng.label}」湊成刻子。`,
+          'zh-Hans': ({ peng }) =>
+            `留住一对牌，留意有没有人打出第三张同样的牌。任何一家打出来，你都可以叫“${peng.label}”凑成刻子。`,
         },
       },
     },
@@ -85,11 +86,9 @@ export const pengLesson: Lesson = {
           'zh-Hans': '先打一张牌',
         },
         body: {
-          en: 'Tap any tile *except* a pair you might want to peng. Your honour tiles at the end of your hand are usually safe — they’re rare singles. Once you discard, the bots will play and one of them will throw a tile that matches a pair in your hand.',
-          'zh-HK':
-            '按任何一隻牌打出，但不要拆開對子，留着等碰。手牌最尾的番子多數是孤張，打走也不可惜。之後會有電腦打出一隻跟你對子一樣的牌。',
-          'zh-Hans':
-            '点任意一张牌打出，但不要拆开对子，留着等碰。手牌最后的字牌多半是孤张，打掉也不可惜。之后会有电脑打出一张跟你对子一样的牌。',
+          en: 'Keep your pairs together. Discard a tile you have only one of, such as a lone wind or dragon.',
+          'zh-HK': '留住對子，打出一隻孤張，例如單獨的風牌或三元牌。',
+          'zh-Hans': '留住对子，打出一张孤张，例如单独的风牌或三元牌。',
         },
       },
       targetId: 'own-hand',
@@ -104,11 +103,9 @@ export const pengLesson: Lesson = {
           'zh-Hans': '看电脑打牌',
         },
         body: {
-          en: "The other seats take their turns. Peng can be called on any seat's discard — when a bot throws a tile matching one of your pairs, the claim bar will light up.",
-          'zh-HK':
-            '電腦輪流打牌。哪一家打的牌都可以碰，一有電腦打出跟你對子一樣的牌，按鈕就會彈出來。',
-          'zh-Hans':
-            '电脑轮流打牌。哪一家打的牌都能碰，一有电脑打出跟你对子一样的牌，按钮就会弹出来。',
+          en: 'Watch each discard. The claim buttons appear when a bot plays a tile that matches one of your pairs.',
+          'zh-HK': '留意每一隻捨牌。有電腦打出跟你對子相同的牌時，按鈕就會出現。',
+          'zh-Hans': '留意每一张舍牌。有电脑打出跟你对子相同的牌时，按钮就会出现。',
         },
       },
       // Anchor on the shared discard pool — `claim-bar` doesn't
@@ -135,14 +132,17 @@ export const pengLesson: Lesson = {
       id: 'claim',
       caption: {
         title: {
-          en: 'Claim the peng!',
+          en: ({ peng }) => `Claim the ${peng.label.toLowerCase()}!`,
           'zh-HK': '碰這隻牌！',
           'zh-Hans': '碰这张牌！',
         },
         body: {
-          en: 'A bot just discarded the third copy of one of your pairs. Tap "Peng" to grab it — your pair becomes an exposed triple.',
-          'zh-HK': '電腦剛打出第三隻，跟你的對子一樣。按「碰」拿過來，對子就變成翻開的刻子。',
-          'zh-Hans': '电脑刚打出第三张，跟你的对子一样。点“碰”拿过来，对子就变成翻开的刻子。',
+          en: ({ peng }) =>
+            `That tile matches a pair in your hand. Select “${peng.label}” to show all three tiles as a triplet.`,
+          'zh-HK': ({ peng }) =>
+            `這隻牌配成你的對子了。按「${peng.label}」，把三隻牌翻開成一組刻子。`,
+          'zh-Hans': ({ peng }) =>
+            `这张牌配成你的对子了。点“${peng.label}”，把三张牌翻开成一组刻子。`,
         },
       },
       targetId: 'claim-bar',
@@ -157,11 +157,12 @@ export const pengLesson: Lesson = {
       caption: {
         title: LESSON_COMPLETE,
         body: {
-          en: "That's peng. Same as chi, the claim pulls you out of turn order — your meld is locked face-up, and now it's your turn to discard. Peng is the most common claim; you'll lean on it whenever a pair you're holding sees its third copy hit the table.",
-          'zh-HK': ({ chi }) =>
-            `這就是碰。跟「${chi.label}」一樣，碰完不用等，馬上輪到你打牌，而這組牌翻開之後就不能再改。碰是最常用的一招，手上有對子，就多留意第三隻幾時出現。`,
-          'zh-Hans': ({ chi }) =>
-            `这就是碰。跟“${chi.label}”一样，碰完不用等，马上轮到你打牌，而这组牌翻开之后就不能再改。碰是最常用的一招，手里有对子，就多留意第三张什么时候出现。`,
+          en: ({ peng }) =>
+            `Your triplet stays face up. A ${peng.label.toLowerCase()} moves play straight to you, even if another player was due to draw. You discard next without drawing.`,
+          'zh-HK': ({ peng }) =>
+            `這組刻子會保持翻開。「${peng.label}」會令回合直接跳到你，即使本來輪到別人摸牌。你不用摸牌，直接打出一隻即可。`,
+          'zh-Hans': ({ peng }) =>
+            `这组刻子会保持翻开。“${peng.label}”会让回合直接跳到你，即使本来轮到别人摸牌。你不用摸牌，直接打出一张即可。`,
         },
       },
     },

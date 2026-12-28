@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { editions, renderGuide } from './guides/GuidePage';
 import { type GuideRoute, guideRoutes, guideUrl } from './guides/routes';
 import { patternName } from './i18n/patterns';
+import { MENU } from './ui/menu/palette';
 
 const origin = 'https://mahjong.robertj.in';
 const sitemap = readFileSync(resolve(__dirname, '../public/sitemap.xml'), 'utf8');
@@ -24,6 +25,10 @@ describe.each(editions)('Public guides in %s', (locale) => {
     const path = guideUrl(route, locale);
     expect(canonical?.getAttribute('href')).toBe(origin + path);
     expect(doc.documentElement.lang).toBe(locale);
+    expect(doc.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe(MENU.void0);
+    expect(doc.documentElement.style.getPropertyValue('--felt')).toBe(MENU.void0);
+    expect(doc.documentElement.style.getPropertyValue('--ivory')).toBe(MENU.text);
+    expect(doc.documentElement.style.getPropertyValue('--gold')).toBe(MENU.goldHi);
     expect(doc.querySelector('header nav a[aria-current="page"]')?.getAttribute('href')).toBe(path);
     expect(sitemap).toContain(`<loc>${origin + path}</loc>`);
     for (const edition of editions) {

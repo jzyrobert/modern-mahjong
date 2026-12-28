@@ -1,12 +1,8 @@
 /* The public rulebooks are static so an invitee can read them without loading the game. */
 :root {
-  color-scheme: dark;
-  --felt: #0b1512;
   --lift: #12241e;
-  --ivory: #f5efe0;
   --body: #d0dcd4;
   --muted: #a8bfb3;
-  --gold: #e7bc72;
   --line: rgba(212, 237, 221, 0.16);
   --rule: rgba(231, 188, 114, 0.32);
   --serif: Georgia, "Times New Roman", serif;

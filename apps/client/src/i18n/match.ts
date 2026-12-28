@@ -446,7 +446,7 @@ const ZH_HK: MatchMessages = {
   botHint: {
     passive: '經常摸到甚麼就打甚麼；可以碰或槓時約有一半機會出手，能食糊就一定食。',
     simple: '先打最孤立的牌。',
-    heuristic: '盡快叫糊，有幫助才吃、碰或槓。',
+    heuristic: '盡快叫糊，有幫助才上、碰或槓。',
     strong: '計算番數和未見牌，懂得防守和開槓。',
   },
   invite: '邀請',

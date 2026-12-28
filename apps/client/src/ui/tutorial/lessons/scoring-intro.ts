@@ -401,9 +401,9 @@ export const scoringIntroLesson: Lesson = {
     'zh-Hans': '计番入门',
   },
   blurb: {
-    en: 'See six common faan rules in action — what counts as scoring weight in HK mahjong.',
-    'zh-HK': '看六個常見番種，弄清楚番數怎樣來。',
-    'zh-Hans': '看六个常见番种，弄清楚番数怎么来。',
+    en: 'See how six patterns score.',
+    'zh-HK': '看看六個常見番種怎樣計番。',
+    'zh-Hans': '看看六个常见番种怎么计番。',
   },
   // Reuse the basics seed — the seed only matters for the wall/bots
   // we never reach (every step replaces seat 0's hand via
@@ -426,11 +426,11 @@ export const scoringIntroLesson: Lesson = {
           'zh-Hans': '计番入门',
         },
         body: {
-          en: 'In HK mahjong, every winning hand earns 番 (faan) for the patterns it satisfies. More patterns means more faan means a bigger payout. This lesson walks you through six common scoring rules — each one is a different rigged hand resolving into a win, with the score panel showing what the engine credited. Tap Got it to step through.',
+          en: 'A winning hand can score several patterns. Each is worth a number of faan (番). Follow the next six hands and see how the points add up.',
           'zh-HK':
-            '香港麻雀食糊要計番：做到的番種越多，番數越高，贏得越多。這一課有六副安排好的食糊牌，每副示範一個常見番種，計分板會列出計了哪些番。按「知道了」逐副看。',
+            '一副食糊牌可以同時計多個番種，每項都值不同番數。接下來看六副牌，留意番數怎樣相加。按「知道了」開始。',
           'zh-Hans':
-            '港式麻将和牌要计番：做到的番种越多，番数越高，赢得越多。这一课有六副安排好的牌，每副示范一个常见番种，计分板会列出计了哪些番。点“知道了”逐副看。',
+            '一副和牌可以同时计多个番种，每项都值不同番数。接下来看六副牌，留意番数怎么相加。点“知道了”开始。',
         },
       },
     },
@@ -443,11 +443,11 @@ export const scoringIntroLesson: Lesson = {
           'zh-Hans': '1 / 6 — 平和（全部顺子）',
         },
         body: {
-          en: 'Look at the score panel: this hand is 4 chows + a non-honor pair, won by ron on 5p. The engine credits 平和 (1 faan) for the all-sequence shape, plus 門前清 (1 faan) because nothing was claimed from opponents. The cleanest, lowest-faan win shape — common in casual play.',
+          en: 'The discarded 5 pin completes four runs and a pair. That earns 1 faan for 平和. The pair cannot be a dragon, your seat wind or the round wind. Keeping all sets concealed adds 1 faan for 門前清.',
           'zh-HK':
-            '看看計分板：這副牌是四組順子，加一對不是番子的眼，食別人打出的五筒。全部是順子，計「平糊」1 番；沒有吃過、碰過，再計「門前清」1 番。這是最簡單、番數最低的食糊，平時很常見。',
+            '對手打出的五筒湊成四組順子加一對眼，計「平糊」1 番。那對眼不能是三元牌、門風或圈風，其他風牌就可以。沒有上、碰、明槓或加槓，再加「門前清」1 番，合共 2 番。',
           'zh-Hans':
-            '看看计分板：这副牌是四组顺子，加一对不是字牌的将，靠别人打出的五筒和牌。全部是顺子，计“平和”1 番；没有吃过、碰过，再计“门前清”1 番。这是最简单、番数最低的和牌，平时很常见。',
+            '对手打出的五筒凑成四组顺子加一对将，计“平和”1 番。那对将不能是三元牌、门风或圈风，其他风牌就可以。没有吃、碰、明杠或加杠，再加“门前清”1 番，合计 2 番。',
         },
       },
       // Anchor the caption to the staged ResultPanel so the
@@ -468,11 +468,9 @@ export const scoringIntroLesson: Lesson = {
           'zh-Hans': '2 / 6 — 对对和（全部刻子）',
         },
         body: {
-          en: 'Same idea, opposite extreme: 4 triplets + a pair. The exposed 9-sou peng was claimed from another seat, so the engine credits 對對和 (3 faan) but not 門前清. Three times the weight of a plain 平和 — triplets are stronger than chows in HK scoring.',
-          'zh-HK':
-            '剛好相反：四組刻子加一對眼。翻開的九索是碰回來的，所以計「對對糊」3 番，但沒有「門前清」。番數是平糊的三倍，因為刻子比順子值錢。',
-          'zh-Hans':
-            '刚好相反：四组刻子加一对将。翻开的九索是碰来的，所以计“对对和”3 番，但没有“门前清”。番数是平和的三倍，因为刻子比顺子值钱。',
+          en: 'Four triplets and a pair score 3 faan for 對對和. You claimed the 9 sou triplet, so this hand loses its concealed bonus.',
+          'zh-HK': '四組刻子加一對眼，計「對對糊」3 番。九索刻子是碰回來的，所以沒有「門前清」。',
+          'zh-Hans': '四组刻子加一对将，计“对对和”3 番。九索刻子是碰来的，所以没有“门前清”。',
         },
       },
       targetId: 'result-panel',
@@ -483,15 +481,15 @@ export const scoringIntroLesson: Lesson = {
       caption: {
         title: {
           en: '3 / 6 — 混一色 (mixed one-suit)',
-          'zh-HK': '3 / 6 — 混一色（一色加番子）',
+          'zh-HK': '3 / 6 — 混一色（一色加字牌）',
           'zh-Hans': '3 / 6 — 混一色（一色加字牌）',
         },
         body: {
-          en: "All man tiles plus a single honor pair. One suit + honors only = 混一色 (3 faan). The engine also credits 門前清 (1 faan) for the concealed shape. Building toward a single suit is one of the easier ways to push your faan up — every tile of another suit becomes a discard you'd rather not draw.",
+          en: 'All the suited tiles are man. The dragon pair makes this a half flush (混一色), worth 3 faan. The concealed hand adds 1 faan for 門前清.',
           'zh-HK':
-            '整副都是萬子，只多一對番子。只有一種花色和番子，就是「混一色」3 番；沒有吃過、碰過，再計「門前清」1 番。專心做一種花色，是加番比較容易的方法，不過摸到其他花色就要打走。',
+            '所有數字牌都是萬子，加上紅中對子，計「混一色」3 番。沒有上、碰、明槓或加槓，再加「門前清」1 番，合共 4 番。',
           'zh-Hans':
-            '整副都是万子，只多一对字牌。只有一种花色和字牌，就是“混一色”3 番；没有吃过、碰过，再计“门前清”1 番。专心做一种花色，是加番比较容易的办法，不过摸到其他花色就要打掉。',
+            '所有数字牌都是万子，加上红中对子，计“混一色”3 番。没有吃、碰、明杠或加杠，再加“门前清”1 番，合计 4 番。',
         },
       },
       targetId: 'result-panel',
@@ -506,11 +504,11 @@ export const scoringIntroLesson: Lesson = {
           'zh-Hans': '4 / 6 — 清一色（全部同一花色）',
         },
         body: {
-          en: "Same idea as 混一色, but no honor tiles at all — every tile in the hand is pin. 清一色 weighs in at 7 faan, much harder to build because you can't fall back on dragons or winds. Plus 門前清 (1 faan) for staying concealed. A big-deck swing when it lands.",
+          en: 'All 14 tiles belong to the pin suit. This full flush (清一色) earns 7 faan. Keeping the sets concealed adds 1 faan for 門前清.',
           'zh-HK':
-            '跟混一色差不多，但連番子都沒有，整副牌都是筒子。「清一色」有 7 番，難做得多，因為不能靠番子幫手；沒有吃過、碰過，再加「門前清」1 番。一做成就是大牌。',
+            '14 隻牌全部都是筒子，沒有字牌，計「清一色」7 番。沒有上、碰、明槓或加槓，再加「門前清」1 番，合共 8 番。',
           'zh-Hans':
-            '跟混一色差不多，但连字牌都没有，整副牌都是筒子。“清一色”有 7 番，难做得多，因为不能靠字牌帮忙；没有吃过、碰过，再加“门前清”1 番。一做成就是大牌。',
+            '14 张牌全部都是筒子，没有字牌，计“清一色”7 番。没有吃、碰、明杠或加杠，再加“门前清”1 番，合计 8 番。',
         },
       },
       targetId: 'result-panel',
@@ -525,11 +523,11 @@ export const scoringIntroLesson: Lesson = {
           'zh-Hans': '5 / 6 — 自摸（自己摸到）',
         },
         body: {
-          en: "Same all-chow shape as example 1, but this time you drew your own winning tile (9m) off the wall instead of claiming it off someone's discard. The engine adds 自摸 (1 faan) on top of 平和 + 門前清 — three small patterns stacking. Self-draws are worth more because you're not at the mercy of opponents' discards.",
+          en: 'You drew 9 man to finish the last run. Each pattern adds 1 faan here. 自摸 rewards the self-draw, 平和 the four runs and 門前清 the concealed hand.',
           'zh-HK':
-            '跟第一副一樣全部是順子，但這次最後的九萬是自己從牌牆摸到，不是別人打出來的。所以「平糊」和「門前清」之外，再加「自摸」1 番，三個小番種加在一起。自摸多計番，因為不用靠對手打出來。',
+            '自己摸到九萬湊成最後一組順子。這副牌有「自摸」1 番、「平糊」1 番，以及沒有上、碰、明槓或加槓的「門前清」1 番，合共 3 番。',
           'zh-Hans':
-            '跟第一副一样全部是顺子，但这次最后的九万是自己从牌墙摸到，不是别人打出来的。所以“平和”和“门前清”之外，再加“自摸”1 番，三个小番种加在一起。自摸多计番，因为不用靠对手打出来。',
+            '自己摸到九万凑成最后一组顺子。这副牌有“自摸”1 番、“平和”1 番，以及没有吃、碰、明杠或加杠的“门前清”1 番，合计 3 番。',
         },
       },
       targetId: 'result-panel',
@@ -544,11 +542,11 @@ export const scoringIntroLesson: Lesson = {
           'zh-Hans': '6 / 6 — 海底捞月（最后一张牌）',
         },
         body: {
-          en: "An all-chow self-draw — but the wall is empty. The very last tile from the wall completed your hand, and the engine credits 海底撈月 (1 faan) on top of 自摸 + 平和 + 門前清. Reading 'how many tiles are left' becomes a real scoring lever as the wall winds down.",
+          en: 'The last tile in the wall was the 5 sou you needed for the pair. 海底撈月 adds 1 faan to 自摸, 平和 and 門前清, bringing the total to 4 faan.',
           'zh-HK':
-            '又是全部順子加自摸，不過這次牌牆已經空了。你靠牌牆最後一隻牌食糊，所以「自摸」、「平糊」和「門前清」之外，再加「海底撈月」1 番。牌牆快摸完時，記得留意還剩幾隻牌。',
+            '牌牆最後一隻牌剛好是你需要的五索。「海底撈月」1 番加到「自摸」、「平糊」和「門前清」上，合共 4 番。',
           'zh-Hans':
-            '又是全部顺子加自摸，不过这次牌墙已经空了。你靠牌墙最后一张牌和牌，所以“自摸”、“平和”和“门前清”之外，再加“海底捞月”1 番。牌墙快摸完时，记得留意还剩几张牌。',
+            '牌墙最后一张牌刚好是你需要的五索。“海底捞月”1 番加到“自摸”、“平和”和“门前清”上，合计 4 番。',
         },
       },
       targetId: 'result-panel',
@@ -559,11 +557,11 @@ export const scoringIntroLesson: Lesson = {
       caption: {
         title: LESSON_COMPLETE,
         body: {
-          en: "That's six common faan rules. The full HK scoring set is larger — the next lesson, Pattern gallery, walks through rarer big hands such as 大三元, 字一色 and 十三幺. For now, just being able to spot 平和 / 對對和 / 混一色 / 清一色 / 自摸 / 海底撈月 in your own hand puts you ahead of a casual table.",
+          en: 'You’ve seen how patterns combine. Open Pattern gallery next to try seven less common hands, including 大三元, 字一色 and 十三幺.',
           'zh-HK':
-            '六個常見番種都看過了。香港麻雀的番種還有很多，下一課「大牌圖鑑」會看大三元、字一色、十三幺這些罕見的大牌。現在只要認得出平糊、對對糊、混一色、清一色、自摸和海底撈月，跟朋友打牌已經很夠用。',
+            '你已經看過番數怎樣相加。下一課去「大牌圖鑑」，看看七款較罕見的牌型，包括大三元、字一色和十三幺。',
           'zh-Hans':
-            '六个常见番种都看过了。港式麻将的番种还有很多，下一课“大牌图鉴”会看大三元、字一色、十三幺这些罕见的大牌。现在只要认得出平和、对对和、混一色、清一色、自摸和海底捞月，跟朋友打牌已经很够用。',
+            '你已经看过番数怎么相加。下一课去“大牌图鉴”，看看七种较罕见的牌型，包括大三元、字一色和十三幺。',
         },
       },
     },

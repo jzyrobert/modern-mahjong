@@ -33,9 +33,9 @@ export const ronLesson: Lesson = {
     'zh-Hans': '别人点炮，你和牌',
   },
   blurb: {
-    en: "Claim 'hu' when an opponent throws away the tile your hand is waiting on.",
-    'zh-HK': '對手打出你聽的那隻牌，就可以食糊。',
-    'zh-Hans': '对手打出你听的那张牌，就可以和牌。',
+    en: 'Win with another player’s discard.',
+    'zh-HK': '用對手打出的牌食糊。',
+    'zh-Hans': '用对手打出的牌和牌。',
   },
   seed: 16355,
   dealer: 0,
@@ -85,11 +85,11 @@ export const ronLesson: Lesson = {
           'zh-Hans': '别人点炮，你和牌',
         },
         body: {
-          en: "You can win by claiming an opponent's discard — it's called 'ron' (or just 'hu' for any win). When an opponent throws away the exact tile your hand is waiting on, the claim bar lights up with a gold Win button.",
+          en: 'You can win with another player’s discard if it completes your hand and meets the table’s minimum faan. Try it with this hand.',
           'zh-HK': ({ hu }) =>
-            `別人打出的牌也可以用來食糊，對方打出這隻牌，就叫「出沖」。對手一打出你聽的那隻牌，就會彈出金色的「${hu.label}」按鈕。`,
+            `對手打出能湊齊你牌型的牌（俗稱「出沖」），只要達到起糊番數，就可以按金色的「${hu.label}」食糊。這副牌先來試一次。`,
           'zh-Hans': ({ hu }) =>
-            `别人打出的牌也可以用来和牌，对方打出这张牌，就叫“点炮”。对手一打出你听的那张牌，就会弹出金色的“${hu.label}”按钮。`,
+            `对手打出能凑齐你牌型的牌（俗称“点炮”），只要达到起和番数，就可以点金色的“${hu.label}”和牌。这副牌先来试一次。`,
         },
       },
     },
@@ -102,20 +102,18 @@ export const ronLesson: Lesson = {
           'zh-Hans': '准备听牌',
         },
         body: {
-          en: 'Your hand is one tile away from winning. Tap the West wind (西) at the end of your hand to discard it — that leaves you waiting on a single tile a bot is about to throw.',
-          'zh-HK':
-            '你還差一隻牌就食糊。按手牌最尾的西風打出去，之後就只等一隻牌，很快會有電腦打出來。',
-          'zh-Hans':
-            '你还差一张牌就和牌。点手牌最后的西风打出去，之后就只等一张牌，很快会有电脑打出来。',
+          en: 'Discard the West wind (西). The tiles you keep need just one more tile to win.',
+          'zh-HK': '打出手牌最尾的西風，留下的牌只差一隻就能食糊。',
+          'zh-Hans': '打出手牌最后的西风，留下的牌只差一张就能和牌。',
         },
       },
       targetId: 'own-hand',
       onlyDiscard: {
         allows: (tile) => tile.kind === 'honor' && tile.honor === 'W',
         otherwise: {
-          en: 'Keep that tile: this lesson is about the wait you get without the West wind (西). Tap that one, at the end of your hand.',
-          'zh-HK': '這隻先留着。這一課要你打走西風來叫糊，請按手牌最尾那隻西風。',
-          'zh-Hans': '这张先留着。这一课要你打出西风来听牌，请点手牌最后那张西风。',
+          en: 'Keep that tile for your winning hand. Discard the West wind (西) instead.',
+          'zh-HK': '這隻牌先留着，打走手牌最尾的西風。',
+          'zh-Hans': '这张牌先留着，打出手牌最后的西风。',
         },
       },
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
@@ -129,11 +127,11 @@ export const ronLesson: Lesson = {
           'zh-Hans': '看电脑打牌',
         },
         body: {
-          en: "The other seats take their turns. We've rigged the next bot's discard to be your wait tile — when it lands, the claim bar pops up with the Win option.",
+          en: 'Watch the next discard. The bot will play the exact tile you need.',
           'zh-HK': ({ hu }) =>
-            `電腦輪流打牌。我們安排好下一個電腦會打出你聽的牌，一打出來，「${hu.label}」的按鈕就會彈出來。`,
+            `留意接下來打出的牌，下一個電腦會打出你聽的那隻牌，然後就會出現「${hu.label}」。`,
           'zh-Hans': ({ hu }) =>
-            `电脑轮流打牌。我们安排好下一个电脑会打出你听的牌，一打出来，“${hu.label}”的按钮就会弹出来。`,
+            `留意接下来打出的牌，下一个电脑会打出你听的那张牌，然后就会出现“${hu.label}”。`,
         },
       },
       // Anchor on the shared discard pool so the user sees tiles
@@ -169,7 +167,7 @@ export const ronLesson: Lesson = {
           'zh-Hans': '和牌！',
         },
         body: {
-          en: 'Tap "Win" — the gold button — to declare ron on the discarded tile.',
+          en: ({ hu }) => `Select “${hu.label}” to win with the discarded tile.`,
           'zh-HK': ({ hu }) => `按金色的「${hu.label}」，就用這隻牌食糊。`,
           'zh-Hans': ({ hu }) => `点金色的“${hu.label}”，就用这张牌和牌。`,
         },
@@ -192,11 +190,11 @@ export const ronLesson: Lesson = {
       caption: {
         title: LESSON_COMPLETE,
         body: {
-          en: "That's ron. Anytime your hand is at tenpai (one tile away from winning) and an opponent throws your wait tile, the claim bar offers Win — same flow as chi or peng, but with the gold button on top.",
+          en: 'You won on a discard. In your next game, check the minimum faan before you commit to a wait. Some tiles score enough only on a self-draw.',
           'zh-HK': ({ chi, hu }) =>
-            `別人出沖，你食糊，就是這樣。只要你已經叫糊（還差一隻牌），對手打出你聽的牌，就會出現「${hu.label}」。做法跟「${chi.label}」和「碰」一樣，只是按鈕是金色的。`,
+            `你用別人打出的牌按「${hu.label}」食糊了。下次對局決定叫糊前，記得先看起糊番數，因為有些牌可能要自摸才夠番。做法跟「${chi.label}」、「碰」或「槓」一樣。`,
           'zh-Hans': ({ chi, hu }) =>
-            `别人点炮，你和牌，就是这样。只要你已经听牌（还差一张牌），对手打出你听的牌，就会出现“${hu.label}”。做法跟“${chi.label}”和“碰”一样，只是按钮是金色的。`,
+            `你用别人打出的牌点“${hu.label}”和牌了。下次对局决定听牌前，记得先看起和番数，因为有些牌可能要自摸才够番。做法跟“${chi.label}”、“碰”或“杠”一样。`,
         },
       },
     },

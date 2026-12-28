@@ -27,7 +27,7 @@ const ZH_HK: Words = {
   comma: '、',
   strength: ({ efficiency, claims, defense, tenpai }, waits) => ({
     efficiency: `捨牌很有效率（準確率 ${efficiency.accuracyPct}%，${efficiency.exactOptimalRatePct}% 是最佳選擇）。`,
-    claims: `吃碰槓取捨得宜（${claims.totalWindows} 次機會，準確率 ${claims.accuracyPct}%）。`,
+    claims: `上碰槓取捨得宜（${claims.totalWindows} 次機會，準確率 ${claims.accuracyPct}%）。`,
     defense: `受威脅時防守沉着（低危捨牌 ${defense.safeDiscardRatePct}%，出沖 ${defense.dealInCount} 次）。`,
     tenpai: `叫糊後表現出色（${
       tenpai.wins > 0
@@ -37,7 +37,7 @@ const ZH_HK: Words = {
   }),
   focus: ({ efficiency, defense, tenpai }, waits, mistakes) => ({
     efficiency: `提高捨牌效率（準確率 ${efficiency.accuracyPct}%，失誤 ${efficiency.blunderCount} 次，每次捨牌平均增加 ${efficiency.avgShantenCost} 向聽）。`,
-    claims: `改善吃碰槓取捨：番數低時忍手，能叫到好糊才吃碰${mistakes && `（${mistakes}）`}。`,
+    claims: `改善上碰槓取捨：番數低時忍手，能叫到好糊才上或碰${mistakes && `（${mistakes}）`}。`,
     defense: `留意對手的威脅（低危捨牌 ${defense.safeDiscardRatePct}%，打出高危牌 ${defense.highDangerDiscardsMade} 次，出沖 ${defense.dealInCount} 次）。`,
     tenpai: `爭取有效牌更多、番數更高的叫糊（${
       tenpai.gradedTenpaiEntries === 0
@@ -47,7 +47,7 @@ const ZH_HK: Words = {
   }),
   claimMistakes: (claims) => [
     [claims.missedWinCount, `錯過食糊 ${claims.missedWinCount} 次`],
-    [claims.overCallCount, `不必要的吃碰槓 ${claims.overCallCount} 次`],
+    [claims.overCallCount, `不必要的上碰槓 ${claims.overCallCount} 次`],
     [
       claims.missedTenpaiCount - claims.missedWinCount,
       `錯過叫糊機會 ${claims.missedTenpaiCount - claims.missedWinCount} 次`,
@@ -59,7 +59,7 @@ const ZH_HK: Words = {
   },
   lowest: ({ efficiency, claims, defense }, waits) => ({
     efficiency: `捨牌效率是你最弱的一環（準確率 ${efficiency.accuracyPct}%，每次捨牌平均增加 ${efficiency.avgShantenCost} 向聽）。練習叫糊判斷，保留更多有效牌。`,
-    claims: `吃碰槓取捨是你最弱的一環（準確率 ${claims.accuracyPct}%）。練習番子取捨，分清何時該碰、何時該過。`,
+    claims: `上碰槓取捨是你最弱的一環（準確率 ${claims.accuracyPct}%）。練習番子取捨，分清何時該碰、何時該過。`,
     defense: `防守是你最弱的一環（受威脅時低危捨牌 ${defense.safeDiscardRatePct}%，${
       defense.highDangerDiscardsMade > 0
         ? `打出高危牌 ${defense.highDangerDiscardsMade} 次`
