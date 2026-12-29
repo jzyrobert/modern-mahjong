@@ -66,14 +66,22 @@ describe('scripts/run-bounded.mjs — CPU & RSS enforcement', () => {
     const dir = makeTempDir();
     const telPath = path.join(dir, 'tel-detached.json');
     const pidFile = path.join(dir, 'grandchild.pid');
+    const grandchildCode = [
+      'process.on("SIGTERM", () => {});',
+      `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
+      'setTimeout(() => {',
+      '  const b = Buffer.alloc(128 * 1024 * 1024, 1);',
+      '  setTimeout(() => console.log(b[0]), 6000);',
+      '}, 150);',
+    ].join(' ');
     const childCode = `
       const { spawn } = require('node:child_process');
-      const g = spawn(process.execPath, [
-        '-e',
-        'process.on("SIGTERM", () => {}); require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); const b = Buffer.alloc(96 * 1024 * 1024, 1); setTimeout(() => console.log(b[0]), 4000);',
-      ], { detached: true, stdio: 'ignore' });
+      const g = spawn(process.execPath, ['-e', ${JSON.stringify(grandchildCode)}], {
+        detached: true,
+        stdio: 'ignore',
+      });
       g.unref();
-      setTimeout(() => process.exit(0), 2500);
+      setTimeout(() => process.exit(0), 4000);
     `;
 
     let gcPid = null;
@@ -82,7 +90,7 @@ describe('scripts/run-bounded.mjs — CPU & RSS enforcement', () => {
         '--cpus',
         '0,1',
         '--max-rss-mb',
-        '80',
+        '150',
         '--sample-ms',
         '50',
         '--telemetry',
