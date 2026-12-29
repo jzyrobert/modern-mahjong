@@ -284,12 +284,35 @@ function readProcStatus(pid) {
   }
 }
 
-function collectProcessTree(rootPid, trackedStartTimes) {
+/**
+ * CPU masks of a process's threads other than its leader. Each thread has a mask
+ * of its own, which a library may set without touching the leader's. A thread that
+ * ends while this reads is left out.
+ */
+function readThreadMasks(pid) {
+  let tids;
+  try {
+    tids = readdirSync(`/proc/${pid}/task`).map(Number);
+  } catch {
+    return [];
+  }
+  const masks = [];
+  for (const tid of tids) {
+    if (tid === pid) continue;
+    const status = readProcStatus(`${pid}/task/${tid}`);
+    if (status?.cpusAllowedList) {
+      masks.push({ pid, tid, cpusAllowedList: status.cpusAllowedList });
+    }
+  }
+  return masks;
+}
+
+function collectProcessTree(rootPid, trackedStartTimes, withThreads = false) {
   let entries;
   try {
     entries = readdirSync('/proc');
   } catch {
-    return { activePids: new Set(), totalRssKb: 0, cpuStatuses: [] };
+    return { activePids: new Set(), totalRssKb: 0, cpuStatuses: [], threadCount: 0 };
   }
 
   const statByPid = new Map();
@@ -340,6 +363,7 @@ function collectProcessTree(rootPid, trackedStartTimes) {
   trackedStartTimes.clear();
   let totalRssKb = 0;
   const cpuStatuses = [];
+  let threadCount = 0;
 
   for (const pid of activePids) {
     const stat = statByPid.get(pid);
@@ -347,13 +371,19 @@ function collectProcessTree(rootPid, trackedStartTimes) {
     trackedStartTimes.set(pid, stat.startTimeTicks);
     const status = readProcStatus(pid);
     if (!status) continue;
+    // Threads share their process's memory, so only the leader's figure counts.
     totalRssKb += status.rssKb;
     if (status.cpusAllowedList) {
-      cpuStatuses.push({ pid, cpusAllowedList: status.cpusAllowedList });
+      cpuStatuses.push({ pid, tid: pid, cpusAllowedList: status.cpusAllowedList });
+    }
+    if (withThreads) {
+      const threads = readThreadMasks(pid);
+      threadCount += 1 + threads.length;
+      cpuStatuses.push(...threads);
     }
   }
 
-  return { activePids, totalRssKb, cpuStatuses };
+  return { activePids, totalRssKb, cpuStatuses, threadCount };
 }
 
 function cpuMaskWithinSet(maskStr, allowedCpuSet) {
@@ -407,6 +437,9 @@ async function main() {
 
   let peakRssMb = 0;
   let peakProcs = 0;
+  let peakThreads = 0;
+  let sampleCount = 0;
+  let affinityViolation = null;
   let budgetExceeded = false;
   let killing = false;
   let childExited = false;
@@ -494,17 +527,20 @@ async function main() {
 
   function sampleTree() {
     if (!child.pid || killing || childExited) return;
-    const { activePids, totalRssKb, cpuStatuses } = collectProcessTree(
+    const { activePids, totalRssKb, cpuStatuses, threadCount } = collectProcessTree(
       child.pid,
       trackedStartTimes,
+      true,
     );
     if (activePids.size === 0) return;
+    sampleCount++;
 
     const rssMb = Math.round((totalRssKb / 1024) * 100) / 100;
     if (rssMb > peakRssMb) peakRssMb = rssMb;
     if (activePids.size > peakProcs) peakProcs = activePids.size;
+    if (threadCount > peakThreads) peakThreads = threadCount;
 
-    for (const { pid, cpusAllowedList } of cpuStatuses) {
+    for (const { pid, tid, cpusAllowedList } of cpuStatuses) {
       cpuMasksObserved.add(cpusAllowedList);
       let affinityOk = false;
       try {
@@ -514,8 +550,10 @@ async function main() {
       }
       if (!affinityOk) {
         budgetExceeded = true;
+        affinityViolation = { pid, tid, cpusAllowedList };
+        const who = tid === pid ? `PID ${pid}` : `TID ${tid} of PID ${pid}`;
         killDescendantTree(
-          `PID ${pid} Cpus_allowed_list="${cpusAllowedList}" escapes allowed CPUs "${opts.cpus}"`,
+          `${who} Cpus_allowed_list="${cpusAllowedList}" escapes allowed CPUs "${opts.cpus}"`,
         );
         return;
       }
@@ -569,8 +607,11 @@ async function main() {
     maxRssMbLimit: opts.maxRssMbLimit,
     peakRssMb,
     peakProcs,
+    peakThreads,
+    sampleCount,
     wallMs: Date.now() - startedAt,
     cpuMasksObserved: [...cpuMasksObserved].sort(),
+    affinityViolation,
     exitCode,
     budgetExceeded,
   };

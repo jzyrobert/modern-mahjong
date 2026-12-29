@@ -23,6 +23,12 @@ import { expect, hermeticTest, test, visitPreviewLobby } from './_helpers';
 
 const TEST_SEED = 5;
 
+/**
+ * The first preview on a page also has to load the 3D code and start WebGL. With
+ * software graphics on a loaded machine that takes a little over the usual 5 s.
+ */
+const FIRST_PREVIEW = { timeout: 20_000 };
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript((seed) => {
     (globalThis as { __MAHJONG_TEST_SEED__?: number }).__MAHJONG_TEST_SEED__ = seed;
@@ -179,8 +185,8 @@ test.describe('3D settings panel', () => {
 
     // Live preview canvas is mounted inside the panel.
     const preview = page.getByTestId('settings-preview-3d');
-    await expect(preview).toBeVisible();
-    await expect(preview.locator('canvas')).toBeVisible();
+    await expect(preview).toBeVisible(FIRST_PREVIEW);
+    await expect(preview.locator('canvas')).toBeVisible(FIRST_PREVIEW);
 
     // Every control exists as DOM with stable testids / roles.
     for (const id of ['renderer-auto', 'renderer-3d', 'renderer-classic']) {
@@ -369,7 +375,7 @@ test.describe('3D settings panel', () => {
     for (let i = 0; i < 5; i++) {
       await page.getByTestId('lobby-settings-button').click();
       const preview = page.getByTestId('settings-preview-3d');
-      await expect(preview.locator('canvas')).toBeVisible();
+      await expect(preview.locator('canvas')).toBeVisible(i === 0 ? FIRST_PREVIEW : undefined);
       if (i === 0) {
         // Docked to the right edge, full height.
         const box = await page.getByTestId('settings-panel').boundingBox();
@@ -414,7 +420,7 @@ test.describe('3D settings panel', () => {
     await visitPreviewLobby(page);
     await page.getByTestId('lobby-settings-button').click();
     const preview = page.getByTestId('settings-preview-3d');
-    await expect(preview.locator('canvas')).toBeVisible();
+    await expect(preview.locator('canvas')).toBeVisible(FIRST_PREVIEW);
     await waitForPerfSample(page, 2);
     await page.waitForFunction(() => globalThis.__MAHJONG_PERF__?.idle === true, null, {
       timeout: 10_000,
@@ -465,7 +471,8 @@ test.describe('3D settings panel', () => {
     });
     await visitPreviewLobby(page);
     await page.getByTestId('lobby-settings-button').click();
-    await expect(page.getByTestId('settings-preview-3d').locator('canvas')).toBeVisible();
+    const canvas = page.getByTestId('settings-preview-3d').locator('canvas');
+    await expect(canvas).toBeVisible(FIRST_PREVIEW);
     // With animations off nothing sways, so after the first sample the
     // loop must report idle with zero renders in the last second.
     await waitForPerfSample(page, 2);
