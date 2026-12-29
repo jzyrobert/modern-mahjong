@@ -1,10 +1,20 @@
-import { emptyState, type GameState, type Seat, startHand, tileId } from '@mahjong/game-logic';
+import {
+  emptyState,
+  type GameState,
+  type Meld,
+  type Seat,
+  startHand,
+  tileId,
+} from '@mahjong/game-logic';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
 import type { CameraPreset } from '../core/camera';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
 import {
   cameraFor,
+  heldHandFrameFor,
+  heldHandTopPx,
+  PORTRAIT_APRON_MIN,
   projectPreset,
   rowOverhangFeltFor,
   sideSeamFeltFor,
@@ -14,6 +24,7 @@ import { slotQuaternion } from './choreography';
 import {
   CHIP_FRONT_GAP,
   CHIP_HEEL_OVERLAP,
+  CHIP_RAIL_SPOT,
   computeLayout,
   DEAD_WALL_OFFSET,
   DRAWN_GAP,
@@ -28,6 +39,7 @@ import {
   HELD_ROW_UNITS,
   heldHandSlots,
   heldRowSplit,
+  KONG_TOP_STEP_HELD,
   type LayoutOptions,
   layoutMeld,
   layoutMeldStanding,
@@ -42,6 +54,7 @@ import {
   OWN_ROW_OVERHANG_FELT,
   OWN_ROW_OVERHANG_GAP,
   orderOwnHand,
+  ownChipOnRail,
   quatFromBasis,
   RAIL_MELD_Z,
   RAIL_TOP,
@@ -92,6 +105,7 @@ import {
   ZOOM_BLOCK_PAD,
   zoomMeldShelf,
 } from './layout';
+import { RAIL_CHAMFER } from './rail';
 
 function dealt(seed = 5, dealer: Seat = 0): GameState {
   return startHand(emptyState(), seed, dealer).state;
@@ -1027,23 +1041,151 @@ describe('held hand (phone portrait)', () => {
       expect(m!.z).toBeCloseTo(OWN_MELD_Z_HELD, 5);
       expect(m!.x).toBeLessThanOrEqual(OWN_MELD_RIGHT + 0.01);
       expect(m!.x).toBeGreaterThan(5);
-      // Portrait: 1.3× so a meld tile reads at ~39 px, not ~30 — and the
-      // scaled tile still sits between the near wall and the rail.
+      // Portrait: 1.3× so a meld tile reads at ~39 px, not ~30.
       expect(m!.scale).toBeCloseTo(OWN_MELD_SCALE_HELD, 5);
-      expect(m!.y).toBeCloseTo((TILE_D / 2) * OWN_MELD_SCALE_HELD, 5);
-      const halfDepth = (TILE_H / 2) * OWN_MELD_SCALE_HELD;
-      // Clear of the yawed near wall's outermost stack and of the rail.
-      expect(m!.z - halfDepth).toBeGreaterThan(WALL_OVERHANG_OUTER + 0.18);
-      expect(m!.z + halfDepth).toBeLessThan(FELT_HALF - 0.05);
+      // Resting on the near rail, not sunk into it or floating over it.
+      expect(m!.y - (TILE_D / 2) * OWN_MELD_SCALE_HELD).toBeCloseTo(RAIL_TOP, 5);
     }
-    // The group's right edge stays at the rail-side bound.
+    // The group's right edge stays at its bound.
     const rightmost = melds.reduce((a, b) => (a!.x > b!.x ? a : b))!;
     expect(rightmost.x + (TILE_W / 2) * OWN_MELD_SCALE_HELD).toBeLessThanOrEqual(
       OWN_MELD_RIGHT + 0.01,
     );
   });
+  test('the held melds rest on the near rail and clear the wall, the hand and the screen edge', () => {
+    const sizes: [number, number][] = [
+      [320, 568],
+      [360, 640],
+      [375, 667],
+      [412, 700],
+      [360, 780],
+      [412, 915],
+      [430, 932],
+      [480, 800],
+      [599, 960],
+    ];
+    const hands: Record<string, Meld['kind'][]> = {
+      peng: ['peng'],
+      'peng and two kongs': ['peng', 'gang-exposed', 'gang-concealed'],
+      'four pengs': ['peng', 'peng', 'peng', 'peng'],
+      'four kongs': ['gang-exposed', 'gang-promoted', 'gang-exposed', 'gang-concealed'],
+    };
+    const s = dealt();
+    const pool = [...s.hands[0], ...s.hands[1], ...s.hands[2]];
+    for (const [name, kinds] of Object.entries(hands)) {
+      let used = 0;
+      const melds = kinds.map((kind): Meld => {
+        const tiles = pool.slice(used, used + (kind === 'peng' ? 3 : 4));
+        used += tiles.length;
+        return kind === 'gang-concealed' ? { kind, tiles } : { kind, tiles, from: 1 };
+      });
+      const state: GameState = {
+        ...s,
+        hands: { 0: pool.slice(used, used + 13 - 3 * melds.length), 1: [], 2: [], 3: s.hands[3] },
+        melds: { ...s.melds, 0: melds },
+      };
+      for (const [w, h] of sizes) {
+        const label = `${name} at ${w}×${h}`;
+        const cam = cameraFor(w, h);
+        const px = (x: number, y: number, z: number) => projectPreset(cam, w, h, [x, y, z]);
+        // The near wall's foot, run on past both its ends.
+        const foot = (x: number) =>
+          px(x, 0, Math.min(WALL_OVERHANG_OUTER, wallInnerFaceAt(x) + 2 * WALL_ACROSS_HALF));
+        /** Its screen y in column `sx`. */
+        const footY = (sx: number) => {
+          let lo = -16;
+          let hi = 16;
+          for (let i = 0; i < 40; i++) {
+            const mid = (lo + hi) / 2;
+            if (foot(mid).x < sx) lo = mid;
+            else hi = mid;
+          }
+          return foot(lo).y;
+        };
+        const slots = computeLayout(state, 0, {
+          ...OPTS,
+          heldHand: heldHandFrameFor(cam, w, h),
+        }).filter((sl): sl is TileSlot => sl?.zone === 'meld' && sl.seat === 0);
+        expect(slots, label).toHaveLength(used);
+        for (const sl of slots) {
+          const scale = sl.scale ?? 1;
+          expect(scale, label).toBeCloseTo(OWN_MELD_SCALE_HELD, 9);
+          const turned = Math.abs(Math.sin(sl.yaw)) > 0.5;
+          const halfX = ((turned ? TILE_H : TILE_W) / 2) * scale;
+          const halfZ = ((turned ? TILE_W : TILE_H) / 2) * scale;
+          const bottom = sl.y - (TILE_D / 2) * scale;
+          const top = sl.y + (TILE_D / 2) * scale;
+          // On the rail, or on the kong's tile that is.
+          const stacked = bottom > RAIL_TOP + 0.01;
+          expect(bottom, label).toBeCloseTo(RAIL_TOP + (stacked ? TILE_D * scale : 0), 9);
+          // What it rests on: the wood, or the tile below.
+          let [from, to] = [FELT_HALF, FELT_HALF + RAIL_WIDTH];
+          let balance = sl.z;
+          if (stacked) {
+            const below = slots.find((o) => o !== sl && Math.abs(o.x - sl.x) < 1e-9)!;
+            const long = Math.abs(Math.sin(below.yaw)) < 0.5;
+            const half = ((long ? TILE_H : TILE_W) / 2) * scale;
+            [from, to] = [below.z - half, below.z + half];
+            expect(sl.z, label).toBeGreaterThan(below.z);
+            expect(sl.z, label).toBeLessThan(to);
+            balance = (sl.z + below.z) / 2;
+          }
+          const resting = Math.min(sl.z + halfZ, to) - Math.max(sl.z - halfZ, from);
+          expect(resting / (2 * halfZ), label).toBeGreaterThan(0.6);
+          // The tile, or the kong's pair together, balances on the rail's flat top.
+          expect(balance, label).toBeGreaterThan(FELT_HALF + RAIL_CHAMFER);
+          expect(balance, label).toBeLessThan(FELT_HALF + RAIL_WIDTH - RAIL_CHAMFER);
+          for (const x of [sl.x - halfX, sl.x + halfX]) {
+            const far = px(x, top, sl.z - halfZ);
+            // Felt at the wall's foot.
+            expect(far.y - footY(far.x), label).toBeGreaterThan(stacked ? 2.5 : 3);
+            for (const y of [bottom, top]) {
+              const near = px(x, y, sl.z + halfZ);
+              expect(heldHandTopPx(w, h) - near.y, label).toBeGreaterThan(PORTRAIT_APRON_MIN);
+              expect(near.x, label).toBeGreaterThan(6);
+              expect(near.x, label).toBeLessThan(w - 6);
+            }
+          }
+        }
+      }
+    }
+  });
+  test("only the rail steps a kong's fourth tile; the zoom shelf and other seats keep it square", () => {
+    const s = dealt();
+    for (const kind of ['gang-exposed', 'gang-concealed'] as const) {
+      const kong = (seat: Seat): Meld => {
+        const tiles = s.hands[seat].slice(0, 4);
+        return kind === 'gang-concealed'
+          ? { kind, tiles }
+          : { kind, tiles, from: ((seat + 1) % 4) as Seat };
+      };
+      const state: GameState = {
+        ...s,
+        hands: { ...s.hands, 0: s.hands[0].slice(4), 1: s.hands[1].slice(4) },
+        melds: { ...s.melds, 0: [kong(0)], 1: [kong(1)] },
+      };
+      const pair = (seat: Seat, opts: Partial<LayoutOptions>) => {
+        const slots = computeLayout(state, 0, { ...OPTS, heldHand: FRAME, ...opts }).filter(
+          (sl): sl is TileSlot => sl?.zone === 'meld' && sl.seat === seat,
+        );
+        const top = slots.reduce((a, b) => (b.y > a.y ? b : a));
+        const below = slots.find(
+          (sl) => sl !== top && Math.hypot(sl.x - top.x, sl.z - top.z) < TILE_W / 2,
+        )!;
+        return { top, below };
+      };
+      const rail = pair(0, {});
+      expect(rail.top.z - rail.below.z).toBeCloseTo(KONG_TOP_STEP_HELD * OWN_MELD_SCALE_HELD, 9);
+      expect(Math.abs(Math.sin(rail.top.yaw))).toBeCloseTo(1, 9);
+      for (const { top, below } of [pair(0, { heldMeldsShelf: true }), pair(1, {})]) {
+        expect(top.x).toBeCloseTo(below.x, 9);
+        expect(top.z).toBeCloseTo(below.z, 9);
+        expect(top.yaw).toBeCloseTo(below.yaw, 9);
+      }
+    }
+  });
   test('zoomMeldShelf: a row past the river at 1.3×, shrunk to fit four melds, no depth without melds', () => {
-    // Round-FB5: in the plan-view zoom the rack line (`OWN_MELD_Z_HELD`)
+    // Round-FB5: in the plan-view zoom the near rail (`OWN_MELD_Z_HELD`)
     // lies under the held hand on screen; the shelf sits just past the
     // near river's last row, inside the zoom block's side edge.
     const scale = 1.36;
@@ -1152,7 +1294,7 @@ describe('held hand (phone portrait)', () => {
       const b = plain.filter((sl) => sl?.zone === zone).map((sl) => [sl!.x, sl!.y, sl!.z]);
       expect(a).toEqual(b);
     }
-    // Without the flag the melds stay on the rack line.
+    // Without the flag the melds stay on the near rail.
     for (const m of plain.filter((sl) => sl?.zone === 'meld' && sl.seat === 0))
       expect(m!.z).toBeCloseTo(OWN_MELD_Z_HELD, 5);
   });
@@ -1650,7 +1792,7 @@ describe('wall yaw', () => {
                   if (st.rel === sl.rel) {
                     // The row behind its own wall: never touching.
                     same = Math.min(same, gap);
-                    expect(gap, label).toBeGreaterThan(0.08);
+                    expect(gap, label).toBeGreaterThan(0.35);
                   } else if (seat === 0) {
                     perp.own = Math.min(perp.own, gap);
                     expect(gap, label).toBeGreaterThanOrEqual(OWN_ROW_OVERHANG_GAP);
@@ -1671,7 +1813,9 @@ describe('wall yaw', () => {
     // sliding right when it must).
     expect(perp.own).toBeGreaterThanOrEqual(OWN_ROW_OVERHANG_GAP);
     expect(perp.opp).toBeCloseTo(ROW_OVERHANG_GAP, 1);
-    expect(same).toBeLessThan(0.3);
+    // The tightest row behind its own wall. The held melds had only 0.19 here
+    // before they moved onto the near rail.
+    expect(same).toBeCloseTo(0.37, 2);
   });
   test('an opponent’s row slides right when its left end would reach the overhang; a 14-tile rack stays centred', () => {
     const along = (sl: TileSlot) => toLocal(sl.rel, sl.x, sl.z)[0];
@@ -1726,7 +1870,7 @@ describe('wall yaw', () => {
       2,
     );
   });
-  test('the portrait side / far / held-meld steps are what the yaw needs and stay in frame', () => {
+  test('the portrait side / far steps are what the yaw needs and stay in frame', () => {
     // Left seat's 1.15× melds (its near end = the out-swinging half).
     const meldInner = MELD_Z + SIDE_SEAT_OUT_PORTRAIT - (TILE_H / 2) * SIDE_MELD_SCALE_PORTRAIT;
     expect(meldInner - WALL_OVERHANG_OUTER).toBeGreaterThan(0.08);
@@ -1737,11 +1881,6 @@ describe('wall yaw', () => {
     // Far seat's flat melds.
     expect(MELD_Z + FAR_SEAT_OUT - TILE_H / 2 - WALL_OVERHANG_OUTER).toBeGreaterThan(0.2);
     expect(HAND_Z + FAR_SEAT_OUT + TILE_D / 2).toBeLessThan(FELT_HALF - 0.7);
-    // Held hand's melds.
-    expect(
-      OWN_MELD_Z_HELD - (TILE_H / 2) * OWN_MELD_SCALE_HELD - WALL_OVERHANG_OUTER,
-    ).toBeGreaterThan(0.18);
-    expect(OWN_MELD_Z_HELD + (TILE_H / 2) * OWN_MELD_SCALE_HELD).toBeLessThan(FELT_HALF - 0.05);
     // Racks' leaning tops (OPP_TILT) clear the out-swinging stacks' top edge.
     const rackFaceAtStackTop = HAND_Z - TILE_D / 2 - 2 * TILE_D * Math.tan(0.14);
     expect(rackFaceAtStackTop - WALL_OVERHANG_OUTER).toBeGreaterThan(0.15);
@@ -1817,15 +1956,83 @@ describe('dealer chip pocket', () => {
     for (const poly of arm(1.36)) expect(discGap([x, z], chipR, poly)).toBeGreaterThan(1);
     const m = riverMetrics(1.36);
     expect(z - chipR).toBeGreaterThan(m.farEdge);
-    // … nor under the held hand's right-aligned melds: three groups of
-    // any kind, or four concealed gangs, stay to its right.
-    const rotated = 2 * TILE_W + TILE_H + 2 * 0.03;
-    const three = OWN_MELD_RIGHT - (3 * rotated + 2 * 0.3) * OWN_MELD_SCALE_HELD;
-    const fourGangs =
-      OWN_MELD_RIGHT - (4 * (3 * TILE_W + 2 * 0.03) + 3 * 0.3) * OWN_MELD_SCALE_HELD;
-    expect(three - (x + chipR)).toBeGreaterThan(2);
-    expect(fourGangs - (x + chipR)).toBeGreaterThan(0.3);
-    expect(OWN_MELD_Z_HELD - (TILE_H / 2) * OWN_MELD_SCALE_HELD).toBeLessThan(z + chipR);
+    // … nor under the held hand’s melds, which lie on the rail.
+    expect(OWN_MELD_Z_HELD - (TILE_H / 2) * OWN_MELD_SCALE_HELD - (z + chipR)).toBeGreaterThan(0.5);
+  });
+  test('a fourth own meld moves the chip onto the near rail, clear of the melds, the wall and the hand', () => {
+    const s = dealt();
+    const pool = [...s.hands[0], ...s.hands[1]];
+    /** `count` melds of the user's, each claimed from the left: the widest. */
+    const withMelds = (kind: 'peng' | 'gang-exposed', count: number): GameState => {
+      const size = kind === 'peng' ? 3 : 4;
+      const melds = Array.from({ length: count }, (_, i): Meld => {
+        return { kind, tiles: pool.slice(i * size, (i + 1) * size), from: 3 };
+      });
+      const hands = { ...s.hands, 0: pool.slice(-2), 1: [] };
+      return { ...s, hands, melds: { ...s.melds, 0: melds } };
+    };
+    const four = withMelds('peng', 4);
+    expect(ownChipOnRail(four, 0, true)).toBe(true);
+    // Not for fewer melds, another view, another seat or another dealer.
+    expect(ownChipOnRail(withMelds('peng', 3), 0, true)).toBe(false);
+    expect(ownChipOnRail(four, 0, false)).toBe(false);
+    expect(ownChipOnRail(four, 1, true)).toBe(false);
+    expect(ownChipOnRail({ ...four, dealer: 1 }, 0, true)).toBe(false);
+
+    const meldEdge = (state: GameState, frame: LayoutOptions['heldHand']) =>
+      computeLayout(state, 0, { ...OPTS, heldHand: frame })
+        .filter((sl): sl is TileSlot => sl?.zone === 'meld' && sl.seat === 0)
+        .map((sl) => {
+          const turned = Math.abs(Math.sin(sl.yaw)) > 0.5;
+          return { sl, left: sl.x - ((turned ? TILE_H : TILE_W) / 2) * (sl.scale ?? 1) };
+        });
+    // Three melds stay well right of the chip's spot on the felt.
+    const felt = dealerChipLocal(1.36, chipR)[0] + chipR;
+    for (const { left } of meldEdge(withMelds('gang-exposed', 3), FRAME))
+      expect(left - felt).toBeGreaterThan(2);
+
+    const [x, z] = CHIP_RAIL_SPOT;
+    // Its middle and most of its width on the rail's flat top.
+    expect(z - chipR).toBeGreaterThan(FELT_HALF - 0.05);
+    expect(z + chipR).toBeLessThan(FELT_HALF + RAIL_WIDTH + 0.05);
+    const top = RAIL_TOP + 0.22;
+    for (const [w, h] of [
+      [320, 568],
+      [360, 640],
+      [412, 700],
+      [360, 780],
+      [412, 915],
+      [430, 932],
+      [599, 960],
+    ] as const) {
+      const cam = cameraFor(w, h);
+      const px = (p: [number, number, number]) => projectPreset(cam, w, h, p);
+      const rim = [RAIL_TOP, top].flatMap((y) =>
+        Array.from({ length: 24 }, (_, i) => {
+          const a = (i / 24) * Math.PI * 2;
+          return px([x + Math.cos(a) * chipR, y, z + Math.sin(a) * chipR]);
+        }),
+      );
+      const right = Math.max(...rim.map((p) => p.x));
+      const above = Math.min(...rim.map((p) => p.y));
+      const below = Math.max(...rim.map((p) => p.y));
+      expect(Math.min(...rim.map((p) => p.x)), `${w}×${h}`).toBeGreaterThan(6);
+      expect(heldHandTopPx(w, h) - below, `${w}×${h}`).toBeGreaterThan(PORTRAIT_APRON_MIN);
+      // Under the foot of the left wall's near tip.
+      for (const poly of ring)
+        for (const [wx, wz] of poly)
+          if (wx < -8) expect(above - px([wx, 0, wz]).y, `${w}×${h}`).toBeGreaterThan(2);
+      for (const kind of ['peng', 'gang-exposed'] as const)
+        for (const { sl, left } of meldEdge(withMelds(kind, 4), heldHandFrameFor(cam, w, h))) {
+          const scale = sl.scale ?? 1;
+          for (const dy of [-1, 1])
+            for (const dz of [-1, 1]) {
+              const half = (Math.abs(Math.sin(sl.yaw)) > 0.5 ? TILE_W : TILE_H) / 2;
+              const corner = px([left, sl.y + (dy * TILE_D * scale) / 2, sl.z + dz * half * scale]);
+              expect(corner.x - right, `${kind} ${w}×${h}`).toBeGreaterThan(2);
+            }
+        }
+    }
   });
   test('every preset scale leaves the chip clear of walls and rivers', () => {
     for (const scale of [1, 1.15, 1.36]) {

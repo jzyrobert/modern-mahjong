@@ -13,6 +13,9 @@ interface LobbyBackdropProps {
    *  library turns them off — its shelf illustration is the focal
    *  object there. */
   backs?: boolean;
+  /** Draw any classic tiles, fan included (default on). The narrowest
+   *  landscape lobby has no room for them clear of its cards. */
+  tiles?: boolean;
   /** Centre of the warm radial glow, as viewport fractions. Defaults
    *  to the hero band; the replay library aims it at its centred card. */
   glow?: { x: number; y: number } | undefined;
@@ -39,6 +42,7 @@ export const BACKDROP_OVERSHOOT_PX = 160;
 export function LobbyBackdrop({
   scene = true,
   backs = true,
+  tiles = true,
   glow = { x: 0.5, y: 0.3 },
 }: LobbyBackdropProps) {
   const rendererSetting = useGame((s) => s.settings.renderer);
@@ -111,7 +115,7 @@ export function LobbyBackdrop({
         testID="lobby-backdrop-hero"
         style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: overshoot }}
       >
-        {!use3d && (backs || scene) ? <ScatteredTiles fan={scene} /> : null}
+        {tiles && !use3d && (backs || scene) ? <ScatteredTiles fan={scene} /> : null}
       </View>
     </View>
   );

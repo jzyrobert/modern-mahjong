@@ -58,12 +58,15 @@ import { DRAG_LIFT, DRAG_TILT } from './dragReorder';
 import { settleHiddenTiles, type TableView } from './hiddenTiles';
 import {
   CENTRE_PLATE_RADIUS,
+  CHIP_RAIL_SPOT,
   computeLayout,
   dealerChipLocal,
   FELT_HALF,
   type HeldHandFrame,
   type Layout,
+  ownChipOnRail,
   RAIL_H,
+  RAIL_TOP,
   RAIL_WIDTH,
   type Rel,
   type RowTuning,
@@ -266,8 +269,8 @@ export const TABLE_BACK_GRADIENT = 0.55;
  * `layout.dealerChipLocal`). At the wide presets' river scale it sits at
  * z ≈ 5.1, which keeps its near edge above the near wall's inner top
  * edge from the low phone-landscape camera, so the glyph is never
- * half-occluded; on portrait it moves into the pocket between the left
- * wall and the near wall's retreated end.
+ * half-occluded; on portrait it sits in front of the near wall's heel, or
+ * on the near rail beside the user's fourth meld (`layout.ownChipOnRail`).
  */
 export const CHIP_RADIUS = 0.56;
 export const CHIP_H = 0.22;
@@ -327,7 +330,8 @@ const RAIL_SINK = RAIL_H + 0.1;
  * found it on the hand's first tile (a full 7-tile row overlapped it by
  * ~30 px). It goes down through the felt with the walls and rail on the
  * same beat and comes back with them; nothing marks the dealer while
- * the zoom lasts (the seat strip's badges carry the wind).
+ * the zoom lasts (the seat strip's badges carry the wind). From the rail it
+ * sinks the rail's height more.
  */
 const CHIP_SINK = CHIP_H + 0.1;
 /**
@@ -425,6 +429,8 @@ export class TableScene {
   private marker: Mesh;
   private markerRel: Rel | null = null;
   private markerScale = 1;
+  /** Height of the surface the chip rests on: the felt, or the near rail. */
+  private markerBase = 0;
   private dice: InstancedMesh;
   private diceValues: [number, number] | null = null;
   /**
@@ -776,6 +782,7 @@ export class TableScene {
     this.marker.visible = false;
     this.markerRel = null;
     this.markerScale = 1;
+    this.markerBase = 0;
     this.zoomTarget = 0;
     this.applyZoomBlend(0);
     this.interiorPublished = false;
@@ -1048,18 +1055,26 @@ export class TableScene {
     );
     const rel = relOf(state.dealer, me);
     const riverScale = input.riverScale ?? 1;
+    const markerBase = ownChipOnRail(state, me, !!input.heldHand) ? RAIL_TOP : 0;
     if (waiting) {
       this.marker.visible = false;
       this.markerRel = null;
-    } else if (rel !== this.markerRel || riverScale !== this.markerScale) {
+    } else if (
+      rel !== this.markerRel ||
+      riverScale !== this.markerScale ||
+      markerBase !== this.markerBase
+    ) {
       this.markerRel = rel;
       this.markerScale = riverScale;
+      this.markerBase = markerBase;
       // Parked in the dealer's near-left corner, glyph facing the dealer
       // (`dealerChipLocal`: beside the arm's end on the wide presets, in
-      // the walls' corner pocket on portrait).
-      const [lx, lz] = dealerChipLocal(riverScale, CHIP_RADIUS);
+      // front of the near wall's heel on portrait), or on the near rail
+      // where the user's fourth meld would cover that. `applyZoomBlend`
+      // below sets its height.
+      const [lx, lz] = markerBase > 0 ? CHIP_RAIL_SPOT : dealerChipLocal(riverScale, CHIP_RADIUS);
       const [mx, mz] = toWorld(rel, lx, lz);
-      this.marker.position.set(mx, CHIP_H / 2, mz);
+      this.marker.position.set(mx, markerBase + CHIP_H / 2, mz);
       this.marker.quaternion.setFromAxisAngle(Y_AXIS, (rel * Math.PI) / 2);
     }
     const rolls = waiting ? undefined : state.openingRolls;
@@ -1106,7 +1121,7 @@ export class TableScene {
     this.feltMesh.scale.setScalar(1 + (ZOOM_FELT_SCALE - 1) * blend);
     this.railMesh.position.y = blend === 0 ? 0 : -RAIL_SINK * blend;
     this.railMesh.visible = blend < 1;
-    this.marker.position.y = CHIP_H / 2 - CHIP_SINK * blend;
+    this.marker.position.y = this.markerBase + CHIP_H / 2 - (this.markerBase + CHIP_SINK) * blend;
     this.marker.visible = this.markerRel !== null && blend < 1;
     this.marker.castShadow = this.marker.position.y + CHIP_H / 2 > SHADOW_CAST_FLOOR;
   }

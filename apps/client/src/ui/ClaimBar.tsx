@@ -1,6 +1,14 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { type ReactNode, type Ref, useEffect, useRef } from 'react';
-import { Animated, Platform, Pressable, Text, View } from 'react-native';
+import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  Platform,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
 import { claimOffer } from './match/claimOffer';
@@ -8,6 +16,7 @@ import { CLAIM_KEYS, claimForKey } from './match/keyboardShortcuts';
 import { GLASS_SHEET } from './match/sheetTheme';
 import { MENU } from './menu/theme';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from './Tile';
+import { type TouchSlop, TouchTarget } from './TouchTarget';
 import { isDialogOpen } from './useDismissLayer';
 
 interface ClaimBarProps {
@@ -15,8 +24,9 @@ interface ClaimBarProps {
   seat: Seat;
   /** Layout switch. Portrait lays the bar as a single horizontal row;
    *  landscape and desktop stack the option groups in a narrow vertical
-   *  column. Desktop also bumps tile + button sizes for the larger
-   *  viewport. Defaults to 'portrait'. */
+   *  column. Landscape fills the 2D table's low side rail, so it keeps
+   *  Pass in view and packs the rest; desktop bumps tile + button sizes
+   *  for the larger viewport. Defaults to 'portrait'. */
   orientation?: 'portrait' | 'landscape' | 'desktop';
   /** Portrait orientation only: a single ~56 px strip — no CLAIM?
    *  sublabel under the live tile, meld previews inline beside each
@@ -26,13 +36,15 @@ interface ClaimBarProps {
   dense?: boolean;
   /**
    * Glass-strip scale (portrait orientation only). `footer` is the
-   * phone-landscape footer variant: a 37 px strip that replaces the
+   * phone-landscape footer variant: a 39 px strip that replaces the
    * sort control in the row under the hand, so a claim never lies on
    * the near wall's tile backs. `large` is the desktop footer strip:
    * 44 px buttons, 22 px meld previews, 18 px glyphs, for a primary CTA
    * that reads at 1440 px instead of the phone's compact sizing.
+   * `tray` is the slot under the 3D portrait hand: the default strip
+   * while its options fit one row, else two low rows in the same height.
    */
-  size?: 'default' | 'footer' | 'large';
+  size?: 'default' | 'footer' | 'large' | 'tray';
 }
 
 const G = GLASS_SHEET;
@@ -67,6 +79,43 @@ const GLASS_BTN = {
 
 type CallKind = 'chi' | 'peng' | 'gang' | 'hu' | 'pass';
 
+const NO_SLOP: TouchSlop = {};
+/** Window height below which the 39 px footer strip would reach the hand. */
+const FOOTER_SHORT_H = 370;
+/** Height of the footer strip's buttons and run chips. */
+const FOOTER_BUTTON_H = 29;
+/** Window height below which the landscape rail has no room for the runs' heading. */
+const RAIL_SHORT_H = 350;
+/** Above the height of one row of options, and below that of two. */
+const TRAY_ONE_ROW_H = 66;
+/** The last step by which a footer strip makes room for its options. */
+const FOOTER_TIGHTEST = 4;
+
+/** Px of a landscape window that lie under the hand. */
+function underHand(windowH: number): number {
+  return Math.floor(windowH * 0.127);
+}
+
+/**
+ * Px kept free under the landscape claim footer: 5, and less in a window under
+ * 315 px tall, where the strip would reach the hand.
+ */
+export function claimFooterPad(windowH: number): number {
+  // Around the buttons: 2 px of strip below and above, then the countdown's edge.
+  return Math.max(0, Math.min(5, underHand(windowH) - FOOTER_BUTTON_H - 6));
+}
+
+/**
+ * The footer strip's buttons and run chips take taps from 8 px above them down
+ * to the screen's edge. A claim can't be undone, so that area stops short of
+ * the hand: on a 320 px tall phone it is 40 px.
+ */
+function footerSlop(windowH: number): TouchSlop {
+  // From the buttons' top edge to the bottom of the window.
+  const buttonTop = claimFooterPad(windowH) + (windowH < FOOTER_SHORT_H ? 2 : 5) + FOOTER_BUTTON_H;
+  return { top: Math.max(0, Math.min(8, underHand(windowH) - buttonTop)), bottom: 10 };
+}
+
 /**
  * Claim flow buttons, V2.
  *
@@ -77,17 +126,20 @@ type CallKind = 'chi' | 'peng' | 'gang' | 'hu' | 'pass';
  *     top-of-actions (landscape / desktop) with a gold halo ring so the
  *     player can see what they're claiming without parsing the
  *     individual previews.
- *   - **Meld previews** under Peng / Chi / Gang buttons show the
+ *   - **Meld previews** by the Peng / Chi / Gang buttons show the
  *     exact 3- or 4-tile shape that would form if the player commits.
- *     Multi-chi degrades to a row of meld-chip buttons in place of the
- *     ambiguous "Chi" → picker flow the original bar used.
+ *     Peng and Gang go without where room is short: theirs only repeat
+ *     the live tile. Multi-chi degrades to a row of meld-chip buttons in
+ *     place of the ambiguous "Chi" → picker flow the original bar used.
  *   - **Win is amplified** with a gold-glow box-shadow; **Pass is
  *     de-emphasised** with a hairline ghost outline — the visual
  *     weight matches the actual stakes of each action.
- *   - **Countdown bar** at the top of the card animates the remaining
- *     claim window via `pendingClaims.deadlineMs` (soft floor) or
- *     `hardDeadlineMs` (hard fallback) when present; absent in solo
- *     (no deadline) → bar hidden.
+ *   - **Countdown bar** at the top of the card animates the time left
+ *     until `pendingClaims.hardDeadlineMs`; absent in solo (no
+ *     deadline) → bar hidden.
+ *
+ * The fullest offer is Peng, three runs, Gang and Pass: a Win leaves only
+ * itself and Pass (`claimOffer`).
  */
 export function ClaimBar({
   onAction,
@@ -96,7 +148,7 @@ export function ClaimBar({
   dense = false,
   size = 'default',
 }: ClaimBarProps) {
-  const { m } = useI18n();
+  const { m, claims, locale } = useI18n();
   const state = useGame((s) => s.state);
   const offer = state && claimOffer(state, seat);
   const huFaan = offer?.huFaan ?? null;
@@ -142,20 +194,52 @@ export function ClaimBar({
           ? 'chi'
           : null;
 
+  // The footer strip is one row: a second would lie on the hand. When its
+  // options don't fit, it makes room one step at a time:
+  //   1. no peng and gang previews (copies of the tile at its head)
+  //   2. no heading over the runs
+  //   3. less space in and between the buttons, which stay 44 px wide
+  //   4. no tile at its head, as long as a run shows it
+  // The portrait tray takes a step when a second row starts: `compact`, without
+  // the previews and the heading, makes two rows as low as one was.
+  const { width: windowW, height: windowH } = useWindowDimensions();
+  const optionsRow = useRef<View>(null);
+  const words = `${locale}|${claims.peng.label}`;
+  const fitKey = `${windowW}|${words}|${chiOpts.length}|${showPeng}|${showGang}|${showHu}`;
+  const [fit, setFit] = useState({ key: fitKey, dropped: 0 });
+  const dropped = fit.key === fitKey ? fit.dropped : 0;
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const row = optionsRow.current as unknown as HTMLElement | null;
+    if (!row) return;
+    const full =
+      size === 'footer'
+        ? dropped < FOOTER_TIGHTEST && row.scrollWidth > row.clientWidth + 1
+        : size === 'tray' && dropped === 0 && row.offsetHeight > TRAY_ONE_ROW_H;
+    if (full) setFit({ key: fitKey, dropped: dropped + 1 });
+  });
+
+  const compact = size === 'tray' && dropped > 0;
+  const headTile = !(dropped === FOOTER_TIGHTEST && showChi);
+
   const isVertical = orientation === 'landscape' || orientation === 'desktop';
   const isDesktop = orientation === 'desktop';
+  const rail = orientation === 'landscape';
+  const shortRail = rail && windowH < RAIL_SHORT_H;
   // Desktop's claim panel floats over the felt with more pixel budget
   // than a phone shell. The visual weight tilts toward the meld
   // previews — the tiles are what the user is parsing ("am I peng-ing
   // 5m or 5p?"), so previews read large while the button chrome stays
   // near mobile-compact sizing rather than dominating the card.
   //
-  // Landscape rail (Match Alt D): live tile 32×44 with gold halo, meld
+  // Landscape rail (Match Alt D): live tile 32×44 with gold halo, run
   // previews 13×18 — matches the V2 handoff so the rail's claim card
-  // reads with the same hierarchy as the portrait bar's tile preview
-  // rather than shrinking the live tile to a thumbnail.
+  // reads with the same hierarchy as the portrait bar's tile preview.
+  // Only a very low window shrinks the live tile.
   const large = size === 'large';
   const footer = size === 'footer';
+  // Lower the strip to its buttons' height (33 px) by shrinking the offered tile.
+  const short = footer && windowH < FOOTER_SHORT_H;
   // `large` (the 1440 px desktop footer strip): a 48 × 66 live tile, 24 ×
   // 33 meld previews, 20 px glyphs on 48 px gold buttons — the user's
   // call is the primary CTA on the screen and reads as one from across
@@ -163,20 +247,22 @@ export function ClaimBar({
   // ≤ 84 px tall (`Table3DShell.CLAIM_STRIP_LARGE_H`) so it fits the
   // void band under the desktop hand row instead of climbing onto the
   // tiles' bottom edge.
-  const tileW = large ? 48 : isDesktop ? 44 : footer ? 26 : 32;
-  const tileH = large ? 66 : isDesktop ? 60 : footer ? 35 : 44;
+  const tileW = large ? 48 : isDesktop ? 44 : short ? 21 : footer || shortRail ? 26 : 32;
+  const tileH = large ? 66 : isDesktop ? 60 : short ? 28 : footer || shortRail ? 35 : 44;
   const previewW = large ? 24 : isDesktop ? 22 : footer ? 12 : 13;
   const previewH = large ? 33 : isDesktop ? 30 : footer ? 16 : 18;
   const buttonPadV = large ? 12 : footer ? 4 : dense ? 6 : 7;
-  const buttonPadH = large ? 18 : isDesktop ? 11 : 10;
+  const tight = dropped >= 3;
+  const buttonPadH = large ? 18 : isDesktop ? 11 : tight ? 6 : 10;
   const glyphSize = large ? 20 : isDesktop ? 15 : footer ? 13 : 14;
   const labelSize = large ? 13 : 10;
-  /** Vertical padding of the dense strip: 37 px footer (incl. border), ~83 px large. */
-  const stripPadV = footer ? 1 : large ? 6 : dense ? 6 : 10;
+  /** Vertical padding of the dense strip: 39 px footer (incl. border), ~83 px large. */
+  const stripPadV = footer || compact ? 1 : large ? 6 : dense ? 6 : 10;
 
   // Header tile + CLAIM? sublabel. Same content in every orientation;
   // the surrounding layout decides whether to stack with the actions
-  // (portrait) or sit above them (landscape / desktop).
+  // (portrait) or sit above them (landscape / desktop). In the low
+  // landscape rail the sublabel stands beside the tile, not below it.
   // Match the live-tile halo's corner curve to the Tile face's actual
   // rounded silhouette (Tile uses `width * TILE_CORNER_RADIUS_RATIO`).
   // Without this, the hard-coded 6 px halo radius traced a tighter
@@ -184,7 +270,14 @@ export function ClaimBar({
   // the gold ring stuck out at each corner.
   const haloRadius = tileW * TILE_CORNER_RADIUS_RATIO;
   const tileHeader = discard ? (
-    <View style={{ alignItems: 'center', gap: 4, flexShrink: 0 }}>
+    <View
+      style={{
+        flexDirection: rail ? 'row' : 'column',
+        alignItems: 'center',
+        gap: rail ? 10 : 4,
+        flexShrink: 0,
+      }}
+    >
       <View
         style={{
           width: tileW,
@@ -195,7 +288,7 @@ export function ClaimBar({
       >
         <Tile tile={discard} width={tileW} height={tileH} />
       </View>
-      {dense ? null : (
+      {dense || compact ? null : (
         <Text style={{ fontSize: 9, fontWeight: '800', color: G.text2, letterSpacing: 0.4 }}>
           {m.claimPrompt}
         </Text>
@@ -214,7 +307,13 @@ export function ClaimBar({
     labelSize,
     previewW,
     previewH,
-    inline: dense && !isVertical,
+    inline: rail || compact || (dense && !isVertical),
+    // 36 px buttons and chips in rows 8 px apart: 44 px each. The slop counts from
+    // inside their 1 px border.
+    slop: footer ? footerSlop(windowH) : compact ? { top: 5, bottom: 5 } : NO_SLOP,
+    chipPadV: footer ? 0 : compact ? 3.5 : 5,
+    chipPadH: tight || rail || compact ? 3 : 8,
+    chipGap: tight ? 2 : 4,
   } as const;
   const buttons: ReactNode[] = [];
   if (showPeng && discard) {
@@ -223,7 +322,7 @@ export function ClaimBar({
         key="peng"
         kind="peng"
         primary={primaryKind === 'peng'}
-        meldTiles={[discard, discard, discard]}
+        meldTiles={dropped > 0 || rail ? null : [discard, discard, discard]}
         fullWidth={isVertical}
         sizing={actionSizing}
         onPress={() => answer('peng')}
@@ -253,25 +352,28 @@ export function ClaimBar({
           discard={discard}
           options={chiOpts}
           fullWidth={isVertical}
+          sideBySide={rail}
+          low={footer || compact}
+          heading={dropped < 2 && !shortRail && !compact}
           sizing={actionSizing}
           onPick={(opt) => onAction({ t: 'declareClaim', seat, claim: { kind: 'chi', with: opt } })}
         />,
       );
     }
   }
-  if (showGang && discard) {
-    buttons.push(
+  const gangButton =
+    showGang && discard ? (
       <ClaimAction
         key="gang"
         kind="gang"
         primary={primaryKind === 'gang'}
-        meldTiles={[discard, discard, discard, discard]}
+        meldTiles={dropped > 0 || rail ? null : [discard, discard, discard, discard]}
         fullWidth={isVertical}
         sizing={actionSizing}
         onPress={() => answer('gang')}
-      />,
-    );
-  }
+      />
+    ) : null;
+  if (gangButton && !rail) buttons.push(gangButton);
   if (showHu) {
     buttons.push(
       <ClaimAction
@@ -286,25 +388,19 @@ export function ClaimBar({
       />,
     );
   }
-  if (showPass) {
-    buttons.push(
-      <ClaimAction
-        key="pass"
-        kind="pass"
-        meldTiles={null}
-        ghost
-        fullWidth={isVertical}
-        sizing={actionSizing}
-        onPress={() => answer('pass')}
-      />,
-    );
-  }
+  const passButton = showPass ? (
+    <ClaimAction
+      key="pass"
+      kind="pass"
+      meldTiles={null}
+      ghost
+      fullWidth={isVertical}
+      sizing={actionSizing}
+      onPress={() => answer('pass')}
+    />
+  ) : null;
+  if (passButton && !rail) buttons.push(passButton);
 
-  // Landscape: the rail hosts the bar as the only thing in the
-  // remaining vertical slot, so the card grows to flex: 1 and centers
-  // its contents (large empty space above + below the actions reads
-  // as "claim takeover" without padding the content out artificially).
-  const landscapeFill = orientation === 'landscape';
   return (
     <View
       testID="claim-bar"
@@ -314,22 +410,63 @@ export function ClaimBar({
         borderWidth: 1,
         borderColor: CLAIM_GLASS.panelBorder,
         boxShadow: CLAIM_GLASS.cardShadow,
-        overflow: 'hidden',
-        ...(landscapeFill ? { flex: 1, minHeight: 0 } : {}),
+        // The touch areas of these two reach past the strip.
+        overflow: footer || compact ? 'visible' : 'hidden',
+        ...(rail ? { flex: 1, minHeight: 0 } : {}),
       }}
     >
-      <CountdownBar
-        hardDeadlineMs={state?.pendingClaims?.hardDeadlineMs ?? null}
-        totalWindowMs={state?.rules.claimHardWindowMs ?? null}
-      />
-      {isVertical ? (
+      {/* A low strip has no height to spare: there the bar lies on its top edge,
+          above the tile and the buttons. */}
+      <View
+        style={
+          footer || compact
+            ? { position: 'absolute', top: -2, left: 12, right: 12, pointerEvents: 'none' }
+            : null
+        }
+      >
+        <CountdownBar
+          hardDeadlineMs={state?.pendingClaims?.hardDeadlineMs ?? null}
+          totalWindowMs={state?.rules.claimHardWindowMs ?? null}
+        />
+      </View>
+      {rail ? (
+        // The bar is all the rail holds, so the card fills it and centres its
+        // contents. Pass, with Gang before it, is always in view; the rest
+        // scrolls when the window is too low for it.
+        <View style={{ flex: 1, minHeight: 0, justifyContent: 'center' }}>
+          <ScrollView
+            style={{ flexGrow: 0, flexShrink: 1 }}
+            contentContainerStyle={{
+              alignItems: 'center',
+              gap: 6,
+              paddingTop: 8,
+              paddingHorizontal: 10,
+              paddingBottom: 6,
+            }}
+          >
+            {tileHeader}
+            {buttons}
+          </ScrollView>
+          <View
+            style={{
+              flexDirection: 'row',
+              flexShrink: 0,
+              gap: 8,
+              paddingHorizontal: 10,
+              paddingBottom: 8,
+            }}
+          >
+            {gangButton ? <View style={{ flex: 1, minWidth: 0 }}>{gangButton}</View> : null}
+            {passButton ? <View style={{ flex: 1, minWidth: 0 }}>{passButton}</View> : null}
+          </View>
+        </View>
+      ) : isVertical ? (
         <View
           style={{
             paddingVertical: 8,
             paddingHorizontal: 10,
             gap: 6,
             alignItems: 'center',
-            ...(landscapeFill ? { flex: 1, justifyContent: 'center' } : {}),
           }}
         >
           {tileHeader}
@@ -340,18 +477,19 @@ export function ClaimBar({
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            gap: large ? 16 : 10,
+            gap: large ? 16 : tight ? 6 : compact ? 8 : 10,
             paddingVertical: stripPadV,
-            paddingHorizontal: footer ? 10 : large ? 16 : 12,
+            paddingHorizontal: tight || compact ? 6 : footer ? 10 : large ? 16 : 12,
           }}
         >
-          {tileHeader}
+          {headTile ? tileHeader : null}
           <View
+            ref={optionsRow}
             style={{
               flexDirection: 'row',
-              flexWrap: 'wrap',
-              alignItems: dense ? 'center' : 'flex-start',
-              gap: 8,
+              flexWrap: footer ? 'nowrap' : 'wrap',
+              alignItems: dense || compact ? 'center' : 'flex-start',
+              gap: tight ? 4 : 8,
               flex: 1,
               minWidth: 0,
             }}
@@ -376,15 +514,21 @@ interface ClaimActionSizing {
   labelSize: number;
   previewW: number;
   previewH: number;
-  /** Meld previews sit beside the button (dense strip) instead of below it. */
+  /** Meld previews sit beside the button (dense strip, landscape rail) instead of below it. */
   inline?: boolean;
+  /** How far past its edges a button takes taps. */
+  slop: TouchSlop;
+  /** Space over and beside the tiles of a run chip, and between two chips. */
+  chipPadV: number;
+  chipPadH: number;
+  chipGap: number;
 }
 
 interface ClaimActionProps {
   kind: CallKind;
   /** This option takes the gold fill. */
   primary?: boolean;
-  /** Inline tile previews rendered below the button. `null` skips
+  /** Tile previews rendered below or beside the button. `null` skips
    *  rendering — used for Win (no meld) and Pass (no shape). */
   meldTiles: readonly MTile[] | null;
   faan?: number | null;
@@ -421,7 +565,8 @@ function ClaimAction({
         width: fullWidth ? '100%' : undefined,
       }}
     >
-      <Pressable
+      <TouchTarget
+        slop={sizing.slop}
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={term.label}
@@ -435,7 +580,8 @@ function ClaimAction({
           paddingHorizontal: sizing.padH,
           minWidth: 44,
           borderRadius: 9,
-          width: fullWidth ? '100%' : undefined,
+          // Beside a preview, full width is what the preview leaves.
+          ...(fullWidth ? (sizing.inline ? { flex: 1 } : { width: '100%' }) : null),
           backgroundColor: surface
             ? pressed
               ? surface.pressed
@@ -471,7 +617,7 @@ function ClaimAction({
             {label}
           </Text>
         ) : null}
-      </Pressable>
+      </TouchTarget>
       {meldTiles && meldTiles.length > 0 ? (
         <View style={{ flexDirection: 'row', gap: 2 }}>
           {meldTiles.map((t, i) => (
@@ -494,6 +640,12 @@ interface ChiChipGroupProps {
   discard: MTile;
   options: [MTile, MTile][];
   fullWidth: boolean;
+  /** Full width, but with the chips sharing one row under the heading. */
+  sideBySide: boolean;
+  /** One row of chips as low as the strip's buttons. */
+  low: boolean;
+  /** Show the "Chi" heading; every chip names the call to a screen reader. */
+  heading: boolean;
   sizing: ClaimActionSizing;
   onPick: (option: [MTile, MTile]) => void;
 }
@@ -502,13 +654,17 @@ interface ChiChipGroupProps {
  *  instead of a "Chi" button that hides a picker behind a tap. The
  *  chip shows the three-tile sequence inline + a "3·4·5"-style numeric
  *  label so the player can pick from the visible options without
- *  uncovering anything. Portrait flexes into a wrap row; landscape /
- *  desktop stack full-width chips inside the vertical column. */
+ *  uncovering anything. Portrait flexes into a wrap row; the landscape
+ *  rail shares one row between the chips; desktop stacks full-width
+ *  chips inside the vertical column. */
 function ChiChipGroup({
   firstOptionRef,
   discard,
   options,
   fullWidth,
+  sideBySide,
+  low,
+  heading,
   sizing,
   onPick,
 }: ChiChipGroupProps) {
@@ -518,98 +674,113 @@ function ChiChipGroup({
   // is already showing 3 tiles + a numeric label inside a Pressable.
   const chipTileW = Math.max(12, sizing.previewW - 2);
   const chipTileH = Math.max(17, sizing.previewH - 1);
+  /** One chip a line, with the numbers beside the tiles. */
+  const stacked = fullWidth && !sideBySide;
+  const chips = options.map((opt, i) => {
+    const run = sortRun(discard, opt[0], opt[1]);
+    return (
+      <TouchTarget
+        // biome-ignore lint/suspicious/noArrayIndexKey: position-stable per discard
+        key={i}
+        ref={i === 0 ? firstOptionRef : null}
+        slop={sizing.slop}
+        testID="chi-option"
+        accessibilityRole="button"
+        accessibilityLabel={`${claims.chi.label} ${sequenceLabel(run)}`}
+        {...(i === 0 ? keyHint('chi') : {})}
+        onPress={() => onPick([opt[0], opt[1]])}
+        style={({ pressed }) => ({
+          flexDirection: stacked ? 'row' : 'column',
+          alignItems: 'center',
+          justifyContent: stacked ? 'space-between' : 'center',
+          gap: stacked ? 8 : low ? 1 : 3,
+          paddingVertical: sizing.chipPadV,
+          paddingHorizontal: sizing.chipPadH,
+          borderRadius: 8,
+          backgroundColor: pressed ? CLAIM_GLASS.chipBgPressed : G.surface,
+          borderWidth: 1,
+          borderColor: G.goldBorder,
+          ...(stacked ? { width: '100%' } : sideBySide ? { flex: 1 } : null),
+        })}
+      >
+        <View style={{ flexDirection: 'row', gap: 1 }}>
+          {run.map((t, j) => (
+            <Tile
+              // biome-ignore lint/suspicious/noArrayIndexKey: ordered run is positional
+              key={j}
+              tile={t}
+              width={chipTileW}
+              height={chipTileH}
+            />
+          ))}
+        </View>
+        <Text
+          style={{
+            fontSize: 8,
+            ...(low ? { lineHeight: 9 } : null),
+            fontWeight: '800',
+            color: G.gold,
+            letterSpacing: 0.3,
+          }}
+        >
+          {sequenceLabel(run)}
+        </Text>
+      </TouchTarget>
+    );
+  });
   return (
     <View
       style={{
         flexDirection: fullWidth ? 'column' : 'row',
-        flexWrap: 'wrap',
-        gap: 4,
+        flexWrap: low ? 'nowrap' : 'wrap',
+        gap: sizing.chipGap,
         width: fullWidth ? '100%' : undefined,
       }}
     >
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 6,
-          width: fullWidth ? '100%' : undefined,
-        }}
-      >
-        <View style={{ flex: 1, height: 1, backgroundColor: CLAIM_GLASS.divider, opacity: 0.6 }} />
-        <Text
+      {heading ? (
+        <View
           style={{
-            fontFamily: 'Noto Serif TC',
-            fontSize: 11,
-            fontWeight: '700',
-            color: G.gold,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            width: fullWidth ? '100%' : undefined,
           }}
         >
-          {claims.chi.glyph}
-        </Text>
-        {locale === 'en' ? (
+          <View
+            style={{ flex: 1, height: 1, backgroundColor: CLAIM_GLASS.divider, opacity: 0.6 }}
+          />
           <Text
             style={{
-              fontSize: 9,
-              fontWeight: '800',
+              fontFamily: 'Noto Serif TC',
+              fontSize: 11,
+              fontWeight: '700',
               color: G.gold,
-              letterSpacing: 0.5,
             }}
           >
-            {claims.chi.label.toUpperCase()}
+            {claims.chi.glyph}
           </Text>
-        ) : null}
-        <View style={{ flex: 1, height: 1, backgroundColor: CLAIM_GLASS.divider, opacity: 0.6 }} />
-      </View>
-      {options.map((opt, i) => {
-        const run = sortRun(discard, opt[0], opt[1]);
-        return (
-          <Pressable
-            // biome-ignore lint/suspicious/noArrayIndexKey: position-stable per discard
-            key={i}
-            ref={i === 0 ? firstOptionRef : null}
-            testID="chi-option"
-            accessibilityRole="button"
-            accessibilityLabel={`${claims.chi.label} ${sequenceLabel(run)}`}
-            {...(i === 0 ? keyHint('chi') : {})}
-            onPress={() => onPick([opt[0], opt[1]])}
-            style={({ pressed }) => ({
-              flexDirection: fullWidth ? 'row' : 'column',
-              alignItems: 'center',
-              justifyContent: fullWidth ? 'space-between' : 'center',
-              gap: fullWidth ? 8 : 3,
-              paddingVertical: 5,
-              paddingHorizontal: 8,
-              borderRadius: 8,
-              backgroundColor: pressed ? CLAIM_GLASS.chipBgPressed : G.surface,
-              borderWidth: 1,
-              borderColor: G.goldBorder,
-              width: fullWidth ? '100%' : undefined,
-            })}
-          >
-            <View style={{ flexDirection: 'row', gap: 1 }}>
-              {run.map((t, j) => (
-                <Tile
-                  // biome-ignore lint/suspicious/noArrayIndexKey: ordered run is positional
-                  key={j}
-                  tile={t}
-                  width={chipTileW}
-                  height={chipTileH}
-                />
-              ))}
-            </View>
+          {locale === 'en' ? (
             <Text
               style={{
-                fontSize: 8,
+                fontSize: 9,
                 fontWeight: '800',
                 color: G.gold,
-                letterSpacing: 0.3,
+                letterSpacing: 0.5,
               }}
             >
-              {sequenceLabel(run)}
+              {claims.chi.label.toUpperCase()}
             </Text>
-          </Pressable>
-        );
-      })}
+          ) : null}
+          <View
+            style={{ flex: 1, height: 1, backgroundColor: CLAIM_GLASS.divider, opacity: 0.6 }}
+          />
+        </View>
+      ) : null}
+      {sideBySide ? (
+        <View style={{ flexDirection: 'row', gap: sizing.chipGap }}>{chips}</View>
+      ) : (
+        chips
+      )}
     </View>
   );
 }
@@ -686,6 +857,8 @@ function CountdownBar({ hardDeadlineMs, totalWindowMs }: CountdownBarProps) {
     const anim = Animated.timing(fraction, {
       toValue: 0,
       duration: remaining,
+      // The default eases in and out, which shows more or less time than is left.
+      easing: Easing.linear,
       useNativeDriver: true,
     });
     anim.start();
@@ -693,7 +866,10 @@ function CountdownBar({ hardDeadlineMs, totalWindowMs }: CountdownBarProps) {
   }, [hardDeadlineMs, totalWindowMs, fraction]);
   if (hardDeadlineMs === null || totalWindowMs === null) return null;
   return (
-    <View style={{ height: 3, backgroundColor: G.hairline, width: '100%', overflow: 'hidden' }}>
+    <View
+      testID="claim-countdown"
+      style={{ height: 3, backgroundColor: G.hairline, width: '100%', overflow: 'hidden' }}
+    >
       <Animated.View
         style={{
           height: '100%',

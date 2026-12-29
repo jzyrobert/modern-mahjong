@@ -216,13 +216,29 @@ export function IdentityPill({
             color: MENU.text,
             flex: 1,
             minWidth: 0,
-            padding: 0,
-            ...(Platform.OS === 'web' && !focused ? { textOverflow: 'ellipsis' } : {}),
+            // Takes taps over the pill's full height. The margins give back
+            // what that and the room for the focus ring add to the layout.
+            height: 44,
+            marginVertical: -5,
+            paddingVertical: 0,
+            paddingHorizontal: 4,
+            marginHorizontal: -4,
+            ...(Platform.OS === 'web'
+              ? {
+                  // The page's focus ring, inside the box and without its dark
+                  // surround, which would lie over the pill's edge and the avatar.
+                  outlineOffset: -4,
+                  clipPath: 'inset(0)',
+                  ...(!focused ? { textOverflow: 'ellipsis' } : {}),
+                }
+              : {}),
           },
         ]}
       />
       <TouchTarget
-        slop={{ top: 8, bottom: 8, right: 6 }}
+        // 32 px and drawn after the name: fills the gap beside it and the
+        // pill's edge, which makes 44 px each way.
+        slop={{ top: 6, bottom: 6, left: 5, right: 7 }}
         {...webBlurGuard}
         onPress={onToggle}
         accessibilityRole="button"

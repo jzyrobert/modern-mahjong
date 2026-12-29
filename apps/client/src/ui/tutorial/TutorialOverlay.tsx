@@ -109,6 +109,7 @@ const EMPTY_SOFT_KEEP_OUTS: readonly {
 }[] = [];
 const getRiverInterior = () => tutorialSceneRects?.getRiverInterior() ?? null;
 const getSoftKeepOuts = () => tutorialSceneRects?.getSoftKeepOuts() ?? EMPTY_SOFT_KEEP_OUTS;
+const getClaimTile = () => tutorialSceneRects?.getClaimTile() ?? null;
 const getNull = () => null;
 const getEmptySoft = () => EMPTY_SOFT_KEEP_OUTS;
 
@@ -446,8 +447,15 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     getSoftKeepOuts,
     getEmptySoft,
   );
+  const claimBounds = useSyncExternalStore(
+    tutorialSceneRects?.subscribeClaimTile ?? noopSubscribe,
+    getClaimTile,
+    getNull,
+  );
   const overlayOrigin =
-    riverInterior || sceneSoftKeepOutsRaw.length > 0 ? originNode()?.getBoundingClientRect() : null;
+    riverInterior || claimBounds || sceneSoftKeepOutsRaw.length > 0
+      ? originNode()?.getBoundingClientRect()
+      : null;
   let riverBlock: HaloRect | null = null;
   if (riverInterior) {
     riverBlock = {
@@ -607,6 +615,17 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   // On a small portrait handset the parked 3D hand leaves a short
   // caption slot below the dice. Keep the dealer line in view too.
   const smallRoll = targetId === 'dice-ceremony' && window.height < 600;
+  // On a phone the card above the claim strip lies over the rivers: a claim
+  // lesson keeps it off the tile it asks the player to take.
+  const claimTile: HaloRect | null =
+    (shortViewport || window.width < 600) && targetId === 'claim-bar' && claimBounds
+      ? {
+          left: claimBounds.left - (overlayOrigin?.left ?? 0),
+          top: claimBounds.top - (overlayOrigin?.top ?? 0),
+          width: claimBounds.right - claimBounds.left,
+          height: claimBounds.bottom - claimBounds.top,
+        }
+      : null;
   const frame: CardFrame =
     shortViewport || smallRoll
       ? sideRoom < TIGHT_ROOM
@@ -808,6 +827,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
       keepClear,
       keepOut: cardKeepOut,
       keepOutSoft: cardKeepOutSoft,
+      claimTile,
     },
     (width) => {
       const height = measured?.key === measureKey ? measured.cardAt[Math.round(width)] : undefined;

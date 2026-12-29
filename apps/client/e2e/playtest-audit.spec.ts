@@ -276,7 +276,8 @@ test.describe('Playtest audit across all core flows', () => {
         { name: 'mobile-412', width: 412, height: 700 },
       ]) {
         await page.setViewportSize({ width: vp.width, height: vp.height });
-        await page.goto(`/?renderer=${renderer}`);
+        // Not on the lobby: reloading it could cancel its 3D chunk, a failed request.
+        await page.goto('/robots.txt');
         await page.evaluate(() => localStorage.clear());
         await page.goto(`/?renderer=${renderer}`);
         await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();

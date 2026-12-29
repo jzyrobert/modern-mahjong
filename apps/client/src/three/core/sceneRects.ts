@@ -58,6 +58,30 @@ export function subscribeRiverInterior(cb: () => void): () => void {
   };
 }
 
+// ── Claimed tile (additive, tutorial) ─────────────────────────────────
+// Client-px bounds of the tile a claim window is open on, where it comes to
+// rest. A claim lesson's card keeps off it on a phone.
+let claimTile: ScreenBounds | null = null;
+const claimListeners = new Set<() => void>();
+
+/** Publish the tile on offer (client px), or null. A near-identical write is a no-op. */
+export function publishClaimTile(bounds: ScreenBounds | null): void {
+  if (close(claimTile, bounds)) return;
+  claimTile = bounds ? { ...bounds } : null;
+  for (const l of claimListeners) l();
+}
+
+export function getClaimTile(): ScreenBounds | null {
+  return claimTile;
+}
+
+export function subscribeClaimTile(cb: () => void): () => void {
+  claimListeners.add(cb);
+  return () => {
+    claimListeners.delete(cb);
+  };
+}
+
 // ── Scene soft keep-outs (additive, desktop tutorial) ─────────────────
 // Projected bounds of secondary table landmarks (remaining near-wall &
 // left-wall runs, plus the dealer chip) in client CSS px. Treated as the

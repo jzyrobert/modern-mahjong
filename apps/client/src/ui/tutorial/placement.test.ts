@@ -6,8 +6,10 @@ import {
   CENTRE_DRIFT_MAX,
   CENTRE_MAX_WIDTH_SHORT,
   CHROME_GAP,
+  CLAIM_GAP_MIN,
   centredRoom,
   clearGrazers,
+  containedIn,
   encloseStraddlers,
   FEATHER_OUT,
   FEATHER_TIGHT,
@@ -21,6 +23,7 @@ import {
   intersectionArea,
   MAX_KEEPOUT_SHIFT,
   NARROW_STRIP_HEIGHT_ESTIMATE,
+  NARROW_STRIP_HEIGHT_MIN,
   NO_OPEN_SIDES,
   NOTCH_DEPTH,
   NOTCH_MAX_GAP,
@@ -34,12 +37,14 @@ import {
   STRADDLE_MAX,
   STRADDLE_PAD,
   STRIP_HEIGHT_ESTIMATE,
+  STRIP_HEIGHT_MIN,
   STRIP_MIN_BAND,
   STRIP_STRETCH_MAX,
   safeInset,
   sideDockRoom,
   sideIdealTop,
   slotRoom,
+  stripHeightEstimate,
   trimStraddlers,
   untrimmedCardHeight,
 } from './placement';
@@ -55,6 +60,323 @@ function inside(
 ) {
   return p.left >= 0 && p.top >= 0 && p.left + p.width <= vp.width && p.top + h <= vp.height;
 }
+
+describe('claimTile', () => {
+  // Measured on the 3D table, claims step 4 of 5.
+  const cases = [
+    {
+      viewport: landscape,
+      halo: { left: 330.5, top: 367, width: 254, height: 63 },
+      hand: { left: 161.2, top: 287.9, width: 633.3, height: 77.6 },
+      badges: [
+        { left: 804.2, top: 84, width: 98.8, height: 39 },
+        { left: 416.7, top: 8, width: 81.7, height: 30.8 },
+        { left: 12, top: 60, width: 84, height: 39 },
+      ],
+      tile: { left: 376.4, top: 135.5, width: 34.3, height: 21.5 },
+      height: 167,
+    },
+    {
+      viewport: { width: 700, height: 412 },
+      halo: { left: 223, top: 367, width: 254, height: 63 },
+      hand: { left: 0.9, top: 287.9, width: 631.4, height: 77.4 },
+      badges: [
+        { left: 599.9, top: 84, width: 88.1, height: 39 },
+        { left: 309, top: 8, width: 82, height: 30.8 },
+        { left: 12, top: 60, width: 84, height: 39 },
+      ],
+      tile: { left: 241.2, top: 135.7, width: 35.6, height: 21.5 },
+      height: 167,
+    },
+    {
+      viewport: { width: 412, height: 700 },
+      halo: { left: 93, top: 545, width: 226, height: 99 },
+      hand: { left: 34, top: 397, width: 344, height: 153 },
+      badges: [
+        { left: 12, top: 64, width: 84, height: 31 },
+        { left: 160, top: 64, width: 89, height: 31 },
+        { left: 312, top: 64, width: 88, height: 31 },
+      ],
+      tile: { left: 151, top: 204, width: 26, height: 22 },
+      height: 197,
+    },
+  ];
+  const inputFor = (c: (typeof cases)[number]) => ({
+    viewport: c.viewport,
+    halo: c.halo,
+    cardHeight: c.height,
+    avoid: c.badges,
+    keepOut: [c.hand],
+    keepOutSoft: [c.badges],
+  });
+
+  test.each(cases)('the lesson leaves the tile in view at $viewport', (c) => {
+    const input = inputFor(c);
+    // Without the rule the card hides it.
+    expect(intersectionArea(placementRect(placeCaption(input), input), c.tile)).toBeGreaterThan(0);
+    // The same before and after the card has been measured.
+    for (const cardHeight of [null, c.height]) {
+      const placed = placeCaption({ ...input, cardHeight, claimTile: c.tile });
+      const card = placementRect(placed, input);
+      expect(placed.kind).toBe('strip');
+      expect(card.top - (c.tile.top + c.tile.height)).toBeGreaterThanOrEqual(CHROME_GAP);
+      expect(placed.overlapsChrome).toBe(false);
+      for (const r of [...c.badges, c.hand, c.halo]) expect(intersectionArea(card, r)).toBe(0);
+    }
+  });
+
+  // Measured on the 3D table, step 4 of 5 of each lesson. The right-hand
+  // player's discard lies nearer the hand than the one in the claims lesson.
+  test.each([
+    {
+      lesson: 'peng',
+      halo: { left: 218.3, top: 367, width: 263.4, height: 63 },
+      badges: [
+        { left: 593.1, top: 84, width: 94.9, height: 39 },
+        { left: 309.6, top: 8, width: 80.8, height: 30.8 },
+        { left: 12, top: 60, width: 88.1, height: 39 },
+      ],
+    },
+    {
+      lesson: 'open-gang-claim',
+      halo: { left: 148.3, top: 367, width: 403.4, height: 63 },
+      badges: [
+        { left: 592.5, top: 84, width: 95.5, height: 39 },
+        { left: 305.6, top: 8, width: 88.8, height: 30.8 },
+        { left: 12, top: 60, width: 91.6, height: 39 },
+      ],
+    },
+  ])('$lesson: a band shorter than the strip estimate still holds the real strip', (c) => {
+    const hand = { left: 0.9, top: 287.9, width: 631.4, height: 77.4 };
+    const tile = { left: 372.7, top: 160.5, width: 37.2, height: 24.8 };
+    const viewport = { width: 700, height: 412 };
+    const input = inputFor({ ...c, viewport, hand, tile, height: 167 });
+    const band = hand.top - (tile.top + tile.height) - 2 * CHROME_GAP;
+    expect(band).toBeLessThan(stripHeightEstimate(viewport.width));
+    expect(intersectionArea(placementRect(placeCaption(input), input), tile)).toBeGreaterThan(0);
+
+    for (const cardHeight of [null, 167]) {
+      const at = (stripHeight: number | null) => ({ ...input, cardHeight, stripHeight });
+      // Placed as a strip first, or its height would never be known.
+      const first = placeCaption({ ...at(null), claimTile: tile });
+      expect(first.kind).toBe('strip');
+      expect(first.room).toBeCloseTo(band, 6);
+      // Measured, it stays exactly there, clear of everything.
+      const measured = at(STRIP_HEIGHT_MIN);
+      const placed = placeCaption({ ...measured, claimTile: tile });
+      expect(placed).toEqual(first);
+      const card = placementRect(placed, measured);
+      expect(card.top - (tile.top + tile.height)).toBeGreaterThanOrEqual(CHROME_GAP);
+      expect(placed.overlapsChrome).toBe(false);
+      for (const r of [...c.badges, hand, c.halo]) expect(intersectionArea(card, r)).toBe(0);
+      // A longer text that outgrows the band gives the card back, for good.
+      const tooTall = at(Math.ceil(band) + 1);
+      expect(placeCaption({ ...tooTall, claimTile: tile })).toEqual(placeCaption(tooTall));
+    }
+  });
+
+  // Measured on the 3D table. `handTop` is the tiles' own edge, 6 px inside
+  // their region, and `strip` the height with two lines of text.
+  const smallPhones = {
+    '568×320': {
+      viewport: { width: 568, height: 320 },
+      hand: { left: 20.3, top: 222.3, width: 494.6, height: 63 },
+      handTop: 228.3,
+      header: [
+        { left: 12, top: 8, width: 89.7, height: 40 },
+        { left: 109.7, top: 8, width: 38, height: 38 },
+        { left: 155.7, top: 8, width: 38, height: 38 },
+        { left: 344, top: 4, width: 88, height: 50 },
+      ],
+      // The chrome scan also reports the hand: its box, then a tile.
+      scanned: [
+        { left: 20.3, top: 222.3, width: 494.6, height: 63 },
+        { left: 100.4, top: 228.3, width: 44, height: 51 },
+      ],
+      strip: STRIP_HEIGHT_MIN,
+    },
+    '640×360': {
+      viewport: { width: 640, height: 360 },
+      hand: { left: 25.6, top: 250.8, width: 554.9, height: 69.3 },
+      handTop: 256.8,
+      header: [
+        { left: 12, top: 8, width: 89.7, height: 40 },
+        { left: 109.7, top: 8, width: 38, height: 38 },
+        { left: 155.7, top: 8, width: 38, height: 38 },
+        { left: 380, top: 4, width: 124, height: 50 },
+      ],
+      scanned: [
+        { left: 25.6, top: 250.8, width: 554.9, height: 69.3 },
+        { left: 115.4, top: 256.8, width: 48, height: 57 },
+      ],
+      strip: STRIP_HEIGHT_MIN,
+    },
+    '320×568': {
+      viewport: { width: 320, height: 568 },
+      hand: { left: 0, top: 273.5, width: 320, height: 145 },
+      handTop: 279.5,
+      header: [
+        { left: 12, top: 12, width: 152, height: 44 },
+        { left: 212, top: 12, width: 44, height: 44 },
+        { left: 264, top: 12, width: 44, height: 44 },
+      ],
+      // The zoom button over the discards, the offered one included.
+      scanned: [{ left: 90.9, top: 134, width: 138.1, height: 86.8 }],
+      strip: NARROW_STRIP_HEIGHT_MIN,
+    },
+  };
+  test.each([
+    {
+      lesson: 'peng',
+      size: '568×320' as const,
+      halo: { left: 154.8, top: 289.2, width: 258.4, height: 48.8 },
+      badges: [
+        { left: 467.5, top: 84, width: 88.5, height: 39 },
+        { left: 241, top: 8, width: 86.1, height: 30.8 },
+        { left: 12, top: 60, width: 88.1, height: 39 },
+      ],
+      tile: { left: 306.9, top: 124.4, width: 29.3, height: 19.4 },
+      height: 167,
+      overBadges: false,
+    },
+    {
+      lesson: 'open-gang-claim',
+      size: '568×320' as const,
+      halo: { left: 84.8, top: 289.2, width: 398.4, height: 48.8 },
+      badges: [
+        { left: 458.5, top: 84, width: 97.5, height: 39 },
+        { left: 242.7, top: 8, width: 82.7, height: 30.8 },
+        { left: 12, top: 60, width: 95.5, height: 39 },
+      ],
+      tile: { left: 306.9, top: 124.4, width: 29.3, height: 19.4 },
+      height: 167,
+      overBadges: false,
+    },
+    {
+      lesson: 'peng',
+      size: '640×360' as const,
+      halo: { left: 190.8, top: 321, width: 251.4, height: 57 },
+      badges: [
+        { left: 539.5, top: 84, width: 88.5, height: 39 },
+        { left: 277, top: 8, width: 86.1, height: 30.8 },
+        { left: 12, top: 60, width: 88.1, height: 39 },
+      ],
+      tile: { left: 346.6, top: 140, width: 33, height: 21.8 },
+      height: 167,
+      overBadges: false,
+    },
+    {
+      lesson: 'open-gang-claim',
+      size: '640×360' as const,
+      halo: { left: 126.9, top: 321, width: 392.3, height: 57 },
+      badges: [
+        { left: 530.5, top: 84, width: 97.5, height: 39 },
+        { left: 278.7, top: 8, width: 82.7, height: 30.8 },
+        { left: 12, top: 60, width: 95.5, height: 39 },
+      ],
+      tile: { left: 346.6, top: 140, width: 33, height: 21.8 },
+      height: 167,
+      overBadges: false,
+    },
+    {
+      lesson: 'claims',
+      size: '320×568' as const,
+      halo: { left: 47.4, top: 412.5, width: 225.2, height: 99 },
+      badges: [
+        { left: 12, top: 64, width: 84.1, height: 30.8 },
+        { left: 113.2, top: 64, width: 91.6, height: 30.8 },
+        { left: 221.9, top: 64, width: 86.1, height: 30.8 },
+      ],
+      tile: { left: 126.2, top: 160.3, width: 16.2, height: 13.2 },
+      height: 167,
+      overBadges: false,
+    },
+    {
+      lesson: 'peng',
+      size: '320×568' as const,
+      halo: { left: 42.7, top: 412.5, width: 234.6, height: 99 },
+      badges: [
+        { left: 12, top: 64, width: 81.3, height: 30.8 },
+        { left: 116.8, top: 64, width: 86.1, height: 30.8 },
+        { left: 226.3, top: 64, width: 81.7, height: 30.8 },
+      ],
+      tile: { left: 177.9, top: 174.6, width: 16.6, height: 13.5 },
+      height: 188,
+      // Three lines of text.
+      strip: 112,
+      overBadges: true,
+    },
+    {
+      lesson: 'open-gang-claim',
+      size: '320×568' as const,
+      halo: { left: 12, top: 416.5, width: 296, height: 95.5 },
+      badges: [
+        { left: 12, top: 64, width: 88.4, height: 30.8 },
+        { left: 117.8, top: 64, width: 82.7, height: 30.8 },
+        { left: 217.7, top: 64, width: 90.3, height: 30.8 },
+      ],
+      tile: { left: 177.9, top: 174.6, width: 16.6, height: 13.5 },
+      height: 167,
+      overBadges: true,
+    },
+  ])('$lesson at $size: the strip squeezes in beside the tile', (c) => {
+    const { viewport, hand, handTop, header, scanned, strip: twoLines } = smallPhones[c.size];
+    const strip = c.strip ?? twoLines;
+    const input = {
+      ...inputFor({ ...c, viewport, hand }),
+      avoid: [...header, ...scanned, ...c.badges],
+    };
+    for (const cardHeight of [null, c.height]) {
+      const at = (stripHeight: number | null) => ({
+        ...input,
+        cardHeight,
+        stripHeight,
+        claimTile: c.tile,
+      });
+      // A strip before it is measured, or its height would never be known.
+      expect(placeCaption(at(null)).kind).toBe('strip');
+      const placed = placeCaption(at(strip));
+      expect(placed.kind).toBe('strip');
+      expect(placed.room).toBeGreaterThanOrEqual(strip);
+      const card = placementRect(placed, at(strip));
+      expect(inside(placed, card.height, viewport)).toBe(true);
+
+      const cardBottom = card.top + card.height;
+      const toTile = c.overBadges
+        ? c.tile.top - cardBottom
+        : card.top - (c.tile.top + c.tile.height);
+      expect(toTile).toBeGreaterThanOrEqual(CLAIM_GAP_MIN);
+      expect(handTop - cardBottom).toBeGreaterThanOrEqual(CLAIM_GAP_MIN);
+      for (const r of [...header, c.halo]) expect(intersectionArea(card, r)).toBe(0);
+      for (const badge of c.badges) {
+        // Covered whole on a solid card, or not touched.
+        if (c.overBadges) expect(containedIn(badge, card)).toBe(true);
+        else expect(intersectionArea(card, badge)).toBe(0);
+      }
+      if (c.overBadges) expect(placed.overlapsChrome).toBe(true);
+      if (viewport.width > viewport.height) expect(placed.overlapsChrome).toBe(false);
+    }
+  });
+
+  test('a tall phone keeps the full card when it fits under the tile', () => {
+    const input = {
+      viewport: phone,
+      halo: { left: 93, top: 760, width: 226, height: 99 },
+      cardHeight: 197,
+      keepOut: [{ left: 34, top: 612, width: 344, height: 153 }],
+    };
+    const tile = { left: 151, top: 300, width: 26, height: 22 };
+    const placed = placeCaption({ ...input, claimTile: tile });
+    expect(placed.kind).toBe('above');
+    expect(intersectionArea(placementRect(placed, input), tile)).toBe(0);
+  });
+
+  test('with no free band the card stays where it was', () => {
+    const input = inputFor(cases[0]!);
+    const tile = { left: 440, top: 190, width: 36, height: 30 };
+    expect(placeCaption({ ...input, claimTile: tile })).toEqual(placeCaption(input));
+  });
+});
 
 describe('haloFor', () => {
   test('pads symmetrically and clamps to the origin', () => {

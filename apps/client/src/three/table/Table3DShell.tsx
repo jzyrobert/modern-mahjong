@@ -8,7 +8,7 @@ import { useI18n } from '../../i18n';
 import type { TransportStatus } from '../../net/transport';
 import { type LobbyState, nameForSeat, useGame } from '../../state/game';
 import { useActiveTutorialStep, useTutorial } from '../../state/tutorial';
-import { ClaimBar } from '../../ui/ClaimBar';
+import { ClaimBar, claimFooterPad } from '../../ui/ClaimBar';
 import { ChatBubbles } from '../../ui/match/ChatBubbles';
 import { ClaimAnnouncementToast } from '../../ui/match/ClaimAnnouncementToast';
 import { ClaimMissedToast } from '../../ui/match/ClaimMissedToast';
@@ -23,6 +23,7 @@ import { GLASS, GlassButton, isLowQualityTier } from '../../ui/match/tableGlass'
 import { TutorialTarget } from '../../ui/tutorial/TargetRegistry';
 import { useReducedMotion } from '../../ui/tutorial/useReducedMotion';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
+import { publishClaimTile } from '../core/sceneRects';
 import { TILE_H } from '../tiles/geometry';
 import {
   cameraFor,
@@ -319,6 +320,12 @@ const CHROME_H_LANDSCAPE = 38;
  * and the tiles' bottom edge.
  */
 const LANDSCAPE_FOOTER_PAD = 5;
+/** Landscape footer width below which the user's badge is only its wind while a claim is open. */
+const CLAIM_BADGE_MIN_W = 700;
+/** The same with a ready-hand badge, which then takes the user's badge's place. */
+const CLAIM_READY_MIN_W = 900;
+/** Room for the claim strip at its fullest: peng, gang, pass and three runs. */
+const CLAIM_STRIP_FULL_W = 470;
 /**
  * Desktop footer: 12 px safe pad (the chrome keeps 24). The footer's one
  * row grows upward from here into the void band under the hand row; see
@@ -554,6 +561,10 @@ export function Table3DShell(props: Table3DShellProps) {
   const tutorialWallAnchor = tutorialStep?.step.targetId === 'wall-draw';
   const tutorialWallAnchorRef = useRef(false);
   tutorialWallAnchorRef.current = tutorialWallAnchor;
+  // Only a claim lesson's card needs the bounds of the tile on offer.
+  const tutorialClaimTile = tutorialStep?.step.targetId === 'claim-bar';
+  const tutorialClaimTileRef = useRef(false);
+  tutorialClaimTileRef.current = tutorialClaimTile;
   // Portrait toasts that have taken the seat strip's row (see `toastTop`).
   const [announceUp, setAnnounceUp] = useState(false);
   const [missedUp, setMissedUp] = useState(false);
@@ -822,6 +833,29 @@ export function Table3DShell(props: Table3DShellProps) {
       // Keep a full touch target centred on the wall tile even on short phones.
       hitRef.current?.setWallRect(wallRect ? padRect(wallRect, 6, 44, 44) : null);
 
+      // The tile a claim window is open on, where it comes to rest: a claim
+      // lesson keeps its card off it. In page px, like the other scene bounds.
+      // Never outside such a step: reading the canvas position here, after the
+      // style writes above, can force a layout.
+      const offered =
+        tutorialClaimTileRef.current && p.state.phase === 'awaitingClaims'
+          ? p.state.lastDiscard
+          : undefined;
+      const offeredRect = offered
+        ? (scene.handSlotRects(tileId(offered.tile), goalCamera)?.goal ?? null)
+        : null;
+      if (offeredRect) {
+        const canvas = ctx.renderer.domElement.getBoundingClientRect();
+        const left = canvas.left + offeredRect.left;
+        const top = canvas.top + offeredRect.top;
+        publishClaimTile({
+          left,
+          top,
+          right: left + offeredRect.width,
+          bottom: top + offeredRect.height,
+        });
+      } else publishClaimTile(null);
+
       // River region: the square inside the walls.
       const w = ctx.size.width;
       const h = ctx.size.height;
@@ -948,13 +982,14 @@ export function Table3DShell(props: Table3DShellProps) {
       reprojectRef.current('immediate', performance.now());
     }
   }, [compact]);
-  // The forced wall anchor is not a scene input: re-project when it flips
-  // so the `wall-draw` rect appears / clears with the lesson step.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the anchor flag is read via its ref
+  // The forced wall anchor and the claim step are not scene inputs: re-project
+  // when either flips so the `wall-draw` rect and the tile on offer appear /
+  // clear with the lesson step, also on a table that has come to rest.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: both flags are read via their refs
   useEffect(() => {
     settleFrames.current = 0;
     reprojectRef.current('immediate', performance.now());
-  }, [tutorialWallAnchor]);
+  }, [tutorialWallAnchor, tutorialClaimTile]);
 
   const build = useCallback(
     (ctx: SceneContext): SceneHandle => {
@@ -1033,6 +1068,7 @@ export function Table3DShell(props: Table3DShellProps) {
         setQuality: (q) => scene.setQuality(q),
         dispose: () => {
           releaseTableScene(ctx, scene);
+          publishClaimTile(null);
           sceneRef.current = null;
           ctxRef.current = null;
         },
@@ -1238,6 +1274,16 @@ export function Table3DShell(props: Table3DShellProps) {
   // `sortAlign="replace"`).
   const trayActions = portrait && (props.hasClaimOption || showCtas);
   const landscapeFooterClaim = landscape && (props.hasClaimOption || showCtas);
+  // On a narrow phone the claim strip needs the badge's room too.
+  const waits = props.readyWaits.length;
+  const claimRowW = width - insets.left - insets.right - 2 * pad;
+  const tightClaim =
+    landscape &&
+    props.hasClaimOption &&
+    claimRowW < (waits > 0 ? CLAIM_READY_MIN_W : CLAIM_BADGE_MIN_W);
+  const readyLeads = tightClaim && waits > 0;
+  // 22 px a wait beside the 聽 and the badge's padding.
+  const readyCountOnly = claimRowW - 8 - (44 + 22 * waits) < CLAIM_STRIP_FULL_W;
   // Landscape zoom: the hand rail takes the footer's centre slot (the
   // sort control is moot while the hand is out of frame).
   const landscapeRail = landscape && zoomed && !landscapeFooterClaim;
@@ -1257,7 +1303,13 @@ export function Table3DShell(props: Table3DShellProps) {
   // Desktop: the void band between the hand row's projected bottom and
   // the footer's bottom edge. Everything the footer hosts must fit in
   // it — a control that grows past it lands on the tiles.
-  const footerPad = landscape ? LANDSCAPE_FOOTER_PAD : portrait ? pad : DESKTOP_FOOTER_PAD;
+  const footerPad = landscapeFooterClaim
+    ? claimFooterPad(height)
+    : landscape
+      ? LANDSCAPE_FOOTER_PAD
+      : portrait
+        ? pad
+        : DESKTOP_FOOTER_PAD;
   const handBottom = hudRects.ownHand ? hudRects.ownHand.top + hudRects.ownHand.height : null;
   const desktopBand =
     !compact && handBottom !== null
@@ -1838,7 +1890,12 @@ export function Table3DShell(props: Table3DShellProps) {
                         className="mj-hud-fade"
                         style={{ pointerEvents: 'auto', maxWidth: '100%' }}
                       >
-                        <ClaimBar onAction={props.onAction} seat={seat} orientation="portrait" />
+                        <ClaimBar
+                          onAction={props.onAction}
+                          seat={seat}
+                          orientation="portrait"
+                          size="tray"
+                        />
                       </div>
                     </TutorialTarget>
                   ) : null}
@@ -1948,6 +2005,7 @@ export function Table3DShell(props: Table3DShellProps) {
                   <ReadyBadgeCta waits={props.readyWaits} compact dense />
                 ) : undefined
               }
+              centreFills={landscapeFooterClaim}
               sortAlign={
                 landscapeFooterClaim || landscapeRail
                   ? 'replace'
@@ -1960,13 +2018,21 @@ export function Table3DShell(props: Table3DShellProps) {
                       : 'end'
               }
               leading={
-                compact && youBadge ? (
+                readyLeads ? (
+                  <ReadyBadgeCta
+                    waits={props.readyWaits}
+                    compact
+                    dense
+                    countOnly={readyCountOnly}
+                  />
+                ) : compact && youBadge ? (
                   <SeatBadge
                     model={youBadge}
                     lobby={lobby}
                     compact={compact}
                     dense={landscape || narrowFooter}
                     shortName={narrowFooter}
+                    glyphOnly={tightClaim}
                     fluid
                     style={
                       landscape
@@ -2046,11 +2112,18 @@ export function Table3DShell(props: Table3DShellProps) {
                       </div>
                     ) : null}
                     {(landscapeFooterClaim || desktopCtas) && showCtas ? (
-                      <ActionCtas {...ctaProps} readyBadge={!desktopCtas} />
+                      <ActionCtas
+                        {...ctaProps}
+                        readyBadge={!desktopCtas && !readyLeads}
+                        dense={landscape}
+                      />
                     ) : null}
                     {coach}
                     {props.hasClaimOption ? (
-                      <TutorialTarget id="claim-bar" style={{ maxWidth: '100%', minWidth: 0 }}>
+                      <TutorialTarget
+                        id="claim-bar"
+                        style={{ maxWidth: '100%', minWidth: 0, flexShrink: 1 }}
+                      >
                         <div
                           className="mj-hud-fade"
                           style={{ pointerEvents: 'auto', maxWidth: '100%' }}

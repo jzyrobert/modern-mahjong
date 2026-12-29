@@ -1,11 +1,14 @@
 import { describe, expect, test } from 'vitest';
 import {
+  getClaimTile,
   getRiverInterior,
   getSoftKeepOuts,
+  publishClaimTile,
   publishRiverInterior,
   publishSoftKeepOuts,
   riverInteriorVersion,
   softKeepOutsVersion,
+  subscribeClaimTile,
   subscribeRiverInterior,
   subscribeSoftKeepOuts,
 } from './sceneRects';
@@ -37,6 +40,22 @@ describe('sceneRects: river interior', () => {
     publishRiverInterior(b);
     expect(calls).toBe(3);
     publishRiverInterior(null);
+  });
+
+  test('publishes the claimed tile until its claim window closes', () => {
+    let calls = 0;
+    const off = subscribeClaimTile(() => calls++);
+    const tile = { left: 376, top: 135, right: 411, bottom: 157 };
+    publishClaimTile(tile);
+    const held = getClaimTile();
+    expect(held).toEqual(tile);
+    publishClaimTile({ ...tile, left: 376.2 });
+    expect(getClaimTile()).toBe(held);
+    expect(calls).toBe(1);
+    publishClaimTile(null);
+    expect(getClaimTile()).toBeNull();
+    expect(calls).toBe(2);
+    off();
   });
 
   test('publishes desktop soft keep-outs with stable snapshot reference and sub-pixel dedup', () => {

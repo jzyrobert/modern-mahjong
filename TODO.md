@@ -110,8 +110,8 @@ Every subsystem passed its art-director critic before the manual play-tests; the
   - [x] [low] [mobile] Zoom meld shelf reads attached to the hand with a one-row near river — _round 6: the shelf lies in the block's reserved row just past the user's own river's last row (`ZoomShelfBlock.ownNear`); 3.4 / 2.7 / 5.5 px under the river at 412×700 / 360×640 / 412×915._
   - [x] [low] [mobile] Tall phone zoom with melds out: toast slot falls back to the header strip — _round 6: the toast sits on the felt under the shelf on the tall phone._
   - [x] [low] [mobile] Four-meld shelf verified geometrically only — _round 6: `match-river-zoom-four-melds` recipe; 12 tiles on one shelf row in frame at 412×700 and 360×640._
-  - [ ] [low] [mobile] Held 1.3× melds meet the near wall's yawed tip on the 55° / 51° portrait cameras (0 px of felt at 412×700 / 360×640, 1–3 px at 412×915; `match-own-meld-near-wall`) — a design residual, not a layout one: the strip between the yawed wall's outer face (9.88) and the rail (11.9) is 2.02 units, a 1.3× flat tile takes 1.77 and its top face casts 0.57 more toward the wall; no step, alignment or scale ≥ 1× shows felt on both sides (CLAUDE.md). Needs the near wall lower or the held melds elsewhere — _portrait, own melds while the near overhang stands_
-  - [ ] [low] [mobile] The left seat's meld → rack seam is wide by construction (≈ 1.75–2 tile widths of felt on the 55° camera); `SIDE_SEAM_FELT_PX` (4) is the knob if the critic prefers a tighter seam — _match-left-meld @ phone, phone-small (round-6 portrait follow-up)_
+  - [x] [low] [mobile] Held 1.3× melds lie on the near rail in portrait, with visible felt between them and the near wall (`match-own-meld-near-wall`). With four sets the dealer marker moves onto the rail to their left.
+  - [x] [low] [mobile] Kept the left seat's meld to rack seam because it already measures about 4.3 px at 412×700 and 360×640 and about 5.9 px on the tall phone (`match-left-meld`).
   - [x] [low] [mobile] Under a strip toast the 西 disc is partly behind the toast's left edge at 360×640 (8 px visible) — _fixed in #503 (`stripToastLayout.ts` compact toast + `[66..W-40]` horizontal insets on `<= 380 px` phones, removed double `marginLeft: 6` on top disc)._
 - **tutorial** (latest critic: **8.9/10, pass**; 8.3 → 8.7 → 8.5 → 7.5 → 9.0 → 8.9):
   - [x] Two three-table.spec tests failing under host load — _stale: both were reworked (waitForFunction / HOLD_DICE) and pass on CI._
@@ -122,10 +122,10 @@ Every subsystem passed its art-director critic before the manual play-tests; the
   - [x] [low] Landscape claim strip and tsumo ring are flush with the viewport bottom — _round 6: the ring opens toward the edge (no bottom stroke)._
   - [x] [low] Landscape dice step leaves a sliver of hand tile tops between modal and card — _round 6: the strip covers the tops whole (8 px of scrim between)._
   - [x] [low] Last live wall tile spotlight reads as a plain cream slab — _round 6: the spotlit back keeps its shade (`SPOTLIGHT_LEVEL_BACK`)._
-  - [ ] [low] Landscape own-hand ring halo grazes the footer badge border (5.5 px) — _tutorial-basics-2 @ phone-landscape_
-  - [ ] [low] Phone dice step card / landscape strip hides the footer badge, sort control and turn pills — _tutorial-basics-0 @ phone, phone-landscape_
-  - [ ] [low] Phone no-target cards (basics-1, claims-0, scoring-0) still park over the plate and rivers at 412×700 — no band clears the river; text is whole — _phone (round-6 critic)_
-  - [ ] [low] Landscape claims-3 / win-1 centred card sits over the plate and the river where the claimable discard just landed — _phone-landscape (round-6 critic)_
+  - [x] [low] The landscape own-hand ring halo clears the footer badge by more than 2 px in `tutorial-basics-2`, and a test guards the gap.
+  - [x] [low] Kept the dice step card over the footer badge, sort control and turn pills on phones because it covers them whole (`tutorial-basics-0`, portrait and landscape).
+  - [x] [low] Kept the phone intro cards for basics-1, claims-0 and scoring-0 over the plate and rivers at 412×700 because the instructions stay readable and the rivers are still empty.
+  - [x] [low] The landscape claims-3 card keeps the claimable discard visible. Kept the win-1 card in place because that step had no offered tile in any baseline.
   - [x] [low] 'Watch the wall run out' side-docked card's lower band covers the remaining near-wall stacks (only the ringed tile stays visible) — _fixed in #514 (`publishSoftKeepOuts` publishes projected near/left wall runs + dealer chip as trailing desktop soft keep-outs; regression-pinned in `wave16-features.spec.ts`)._
   - [x] [low] The turn pill's rounded cap peeks ~6 px above the phone bottom strip — _fixed in #503 (`bottomStripActive` hides `TurnChip` at `opacity: 0` + `STRIP_STRETCH_MAX` 48 → 56; regression-pinned in `wave13-features.spec.ts`)._
   - [x] [low] [desktop] Left-column cards cover the left wall run's near end and the basics-4 card's right edge grazes the dealer chip — _fixed in #514 (`publishSoftKeepOuts` appends wall runs + dealer chip after `riverBlock` and `badgeRects` on desktop; regression-pinned in `wave16-features.spec.ts`)._
@@ -149,7 +149,7 @@ Every subsystem passed its art-director critic before the manual play-tests; the
   - [x] [low] Phone bottom sheets opened at ~90 % height, hiding the table peek — _round 6 follow-up: capped at 78 % (`SHEET_PHONE_MAX_FRAC`)._
   - [x] [low] The lobby Rules card's "No turn timer" toggle still coral / teal — _round 6 follow-up: the glass switch._
   - [x] [low] A 412×700 → 700×412 rotation fitted the rack into a 216 px column and truncated the row titles — _round 6 follow-up: a landscape viewport with a short edge ≤ 480 is a landscape phone (`classifyViewport`); the Replays row wraps to its own line; `phone-landscape-short` shot viewport._
-  - [ ] [low] The 700×412 lobby still scrolls slightly (the wrapped Replays row) — _menu @ phone-landscape-short (round-6 follow-up)_
+  - [x] [low] The 700×412 home screen fits without scrolling in English, zh-HK and zh-Hans, down from 80 px of scroll (`phone-landscape-short`).
   - [x] [low] Settings preview budget lifted to 18 programs / 20 textures with the page measured at 17 / 19 — _deduplicated `settings/textures.ts` onto `table/textures.ts` (≤ 256²) and hardened `PreviewScene.dispose()` texture/material cleanup (#469)._
 - **settings** (latest critic: **8.8/10, pass**; 8.6 → 8.6 → 8.8):
   - [x] [medium] Desktop: Players and Game log are phone bottom-sheets pasted onto a 1440×900 canvas — _round 6: centred 516 px glass panels on desktop; phones keep bottom sheets._

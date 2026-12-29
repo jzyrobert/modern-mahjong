@@ -48,7 +48,7 @@ import { LobbyBackdrop } from './LobbyBackdrop';
 import { BrandMark, IdentityPill, TitleBlock } from './LobbyHeader';
 import { LobbyPreview } from './LobbyPreview';
 import { GlassButton, GoldButton, MenuTextField, Pill } from './MenuButtons';
-import { AppBarIconButtons, MobileLobby, useIsPhoneViewport } from './MobileLobby';
+import { AppBarIconButtons, landscapeStacks, MobileLobby, useIsPhoneViewport } from './MobileLobby';
 import { Columns, ModeCard } from './ModeCard';
 import { Reveal } from './Reveal';
 import { MENU, TYPE } from './theme';
@@ -212,7 +212,7 @@ export function Lobby() {
   const cardProps = {
     compact: isPhone,
     radius: isPhone ? 12 : 16,
-    style: sideways && width >= 640 ? { flex: 1 } : !isPhone ? { minHeight: 270 } : undefined,
+    style: sideways ? { flex: 1 } : !isPhone ? { minHeight: 270 } : undefined,
   };
   const pairedButton = {
     flex: 1,
@@ -579,7 +579,7 @@ export function Lobby() {
 
   return (
     <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
-      <LobbyBackdrop />
+      <LobbyBackdrop tiles={!(sideways && landscapeStacks(width))} />
       <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }}>
         {isPhone ? (
           <MobileLobby
@@ -782,6 +782,8 @@ export function Footer({
 }) {
   const { t, locale } = useI18n();
   const items = align === 'center' ? 'center' : align === 'left' ? 'flex-start' : 'flex-end';
+  // Sideways phone: one line of links, with the credits wrapping beside them.
+  const oneLine = inline && compact;
   const occluder = useMenuOccluder('solid');
   return (
     <View
@@ -790,14 +792,14 @@ export function Footer({
       role="contentinfo"
       style={{
         alignSelf: items,
-        alignItems: items,
+        alignItems: oneLine ? 'center' : items,
         gap: 4,
         flexDirection: inline ? 'row' : 'column',
         justifyContent: items,
         maxWidth: '100%',
-        flexWrap: inline ? 'wrap' : 'nowrap',
+        flexWrap: inline && !compact ? 'wrap' : 'nowrap',
         columnGap: 22,
-        marginTop: inline ? 10 : compact ? 4 : 16,
+        marginTop: compact ? 4 : inline ? 10 : 16,
         paddingHorizontal: compact ? 12 : 24,
       }}
     >

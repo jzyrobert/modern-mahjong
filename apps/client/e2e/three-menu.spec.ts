@@ -627,8 +627,8 @@ test.describe('three: menu backdrop', () => {
     // 700×412 is aspect 1.7 — `wide` by aspect alone, so the hero got the
     // one-row rack (216×34 px in the title column) while the card column,
     // 440 px split three ways, broke "Replays" mid-word (round-6 menu
-    // critic). The class now follows the viewport's size and the third
-    // secondary row wraps to its own line.
+    // critic). The class now follows the viewport's size, and the three
+    // secondary rows share a line without their swatches and chevrons.
     const errors = collectErrors(page);
     await page.setViewportSize({ width: 700, height: 412 });
     await page.goto('/');
@@ -678,10 +678,172 @@ test.describe('three: menu backdrop', () => {
         expect(Math.min(overlapX, overlapY)).toBeLessThanOrEqual(0);
       }
     }
+    // A first visit fits without scrolling, footer included, with every row
+    // label whole and the rows and guide links at least 44 px tall.
+    for (const locale of ['en', 'zh-HK', 'zh-Hans']) {
+      await page.evaluate((l) => {
+        const g = globalThis as unknown as {
+          __MAHJONG_TEST_GET_STATE__: () => { setSettings: (s: { locale: string }) => void };
+        };
+        g.__MAHJONG_TEST_GET_STATE__().setSettings({ locale: l });
+      }, locale);
+      await expect(page.locator('html')).toHaveAttribute('lang', locale);
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const problems: string[] = [];
+              const footer = document.querySelector('[role="contentinfo"], footer')!;
+              let scroller = footer.parentElement;
+              while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+                scroller = scroller.parentElement;
+              }
+              if (!scroller) return ['no scroller'];
+              const spare = scroller.clientHeight - scroller.scrollHeight;
+              if (spare < 0) problems.push(`scrolls by ${-spare}`);
+              const end = footer.getBoundingClientRect();
+              if (end.bottom > innerHeight || end.right > innerWidth || end.left < 0) {
+                problems.push('footer off screen');
+              }
+              const rows = ['tutorial', 'lan', 'replays'].map(
+                (id) => document.querySelector(`[data-testid="mode-${id}"]`)!,
+              );
+              for (const el of [...rows, ...Array.from(footer.querySelectorAll('a'))]) {
+                if (el.getBoundingClientRect().height < 44) problems.push(`low: ${el.textContent}`);
+              }
+              for (const el of rows.flatMap((row) => Array.from(row.querySelectorAll('*')))) {
+                if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) {
+                  problems.push(`cut: ${el.textContent}`);
+                }
+              }
+              return problems;
+            }),
+          { message: locale },
+        )
+        .toEqual([]);
+    }
     const perf = await readPerf(page);
     expect(perf.drawCalls).toBeLessThanOrEqual(MENU_BUDGET.drawCalls);
     expect(errors()).toEqual([]);
   });
+
+  for (const renderer of ['3d', 'classic'] as const) {
+    test(`small landscape phones show both ways to play first (${renderer})`, async ({ page }) => {
+      const errors = collectErrors(page);
+      await page.addInitScript((r) => {
+        (globalThis as { __MAHJONG_TEST_RENDERER__?: string }).__MAHJONG_TEST_RENDERER__ = r;
+      }, renderer);
+      await page.setViewportSize({ width: 667, height: 375 });
+      await page.goto('/');
+      await expect(page.getByTestId('quick-match-button')).toBeVisible();
+      const hero =
+        renderer === '3d'
+          ? page.getByTestId('menu-3d-hero').locator('canvas')
+          : page.getByTestId('hero-fan');
+      await expect(hero).toBeAttached({ timeout: 15_000 });
+      await expect.poll(() => allRevealsSettled(page), { timeout: 2500 }).toBe(true);
+
+      for (const vp of [
+        { width: 667, height: 375, inView: ['mode-replays'], maxScroll: 60 },
+        { width: 640, height: 360, inView: ['mode-replays'], maxScroll: 75 },
+        { width: 568, height: 320, inView: [], maxScroll: 180 },
+      ]) {
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        // Too narrow for the tiles: no canvas left running, no fan behind the cards.
+        if (vp.width < 640) {
+          await expect(page.locator('canvas')).toHaveCount(0);
+          await expect(page.getByTestId('hero-fan')).toHaveCount(0);
+        }
+        for (const [locale, playLabel] of [
+          ['en', 'Play vs bots'],
+          ['zh-HK', '開始練習'],
+          ['zh-Hans', '开始人机练习'],
+        ] as const) {
+          const expected = { ...vp, playLabel };
+          await page.evaluate((l) => {
+            const g = globalThis as unknown as {
+              __MAHJONG_TEST_GET_STATE__: () => { setSettings: (s: { locale: string }) => void };
+            };
+            g.__MAHJONG_TEST_GET_STATE__().setSettings({ locale: l });
+          }, locale);
+          await expect(page.locator('html')).toHaveAttribute('lang', locale);
+          await expect
+            .poll(
+              () =>
+                page.evaluate(({ inView, maxScroll, playLabel }) => {
+                  const problems: string[] = [];
+                  const find = (id: string) => document.querySelector(`[data-testid="${id}"]`)!;
+                  const cards = [find('mode-practice'), find('mode-online')];
+                  const rows = ['mode-tutorial', 'mode-lan', 'mode-replays'].map(find);
+                  const buttons = cards.flatMap((card) =>
+                    Array.from(card.querySelectorAll('[role="button"], button')),
+                  );
+                  if (buttons.length !== 7) problems.push(`${buttons.length} card buttons`);
+
+                  const play = buttons.find((b) => b.getAttribute('aria-label') === playLabel);
+                  if (!play || !cards[0]!.contains(play)) return ['no Play button'];
+                  const first = [play, find('quick-match-button'), ...inView.map(find)];
+                  for (const el of first) {
+                    const box = el.getBoundingClientRect();
+                    if (box.top < 0 || box.bottom > innerHeight) {
+                      problems.push(`below the screen: ${el.textContent}`);
+                    }
+                  }
+                  const learn = find('learn-mahjong');
+                  for (const el of [...buttons, ...rows, learn]) {
+                    const box = el.getBoundingClientRect();
+                    // Layout rounding can leave a hair under 44.
+                    if (box.height < 43.9) problems.push(`low: ${el.textContent}`);
+                    if (box.left < 0 || box.right > innerWidth) {
+                      problems.push(`off the side: ${el.textContent}`);
+                    }
+                  }
+                  if (
+                    new Set(rows.map((r) => Math.round(r.getBoundingClientRect().top))).size > 1
+                  ) {
+                    problems.push('rows wrap');
+                  }
+                  const heading = document.querySelector('h1')!;
+                  const texts = [...cards, ...rows, learn].flatMap((el) =>
+                    Array.from(el.querySelectorAll('*')),
+                  );
+                  for (const el of [heading, ...texts]) {
+                    if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1) {
+                      problems.push(`cut: ${el.textContent}`);
+                    }
+                  }
+                  for (const el of [
+                    heading,
+                    ...rows.map((r) => r.querySelector('[dir="auto"]')!),
+                  ]) {
+                    if (el.getBoundingClientRect().height > 32) {
+                      problems.push(`title wraps: ${el.textContent}`);
+                    }
+                  }
+
+                  let scroller = cards[0]!.parentElement;
+                  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+                    scroller = scroller.parentElement;
+                  }
+                  if (!scroller) return [...problems, 'no scroller'];
+                  const scroll = scroller.scrollHeight - scroller.clientHeight;
+                  if (scroll > maxScroll) problems.push(`scrolls by ${scroll}`);
+                  if (scroller.scrollWidth > scroller.clientWidth)
+                    problems.push('scrolls sideways');
+                  return problems;
+                }, expected),
+              { message: `${vp.width}x${vp.height} ${locale}` },
+            )
+            .toEqual([]);
+        }
+      }
+
+      // Room again, so the tiles come back.
+      await page.setViewportSize({ width: 667, height: 375 });
+      await expect(hero).toBeAttached({ timeout: 15_000 });
+      expect(errors()).toEqual([]);
+    });
+  }
 
   for (const vp of [
     { name: 'phone', width: 412, height: 915 },

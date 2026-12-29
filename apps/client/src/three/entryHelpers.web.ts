@@ -1,8 +1,10 @@
 import {
   getCameraMotion,
+  getClaimTile,
   getRiverInterior,
   getSoftKeepOuts,
   subscribeCameraMotion,
+  subscribeClaimTile,
   subscribeRiverInterior,
   subscribeSoftKeepOuts,
 } from './core/sceneRects';
@@ -56,6 +58,8 @@ export const tutorialSceneRects: TutorialSceneRects | null = {
   getRiverInterior,
   subscribeSoftKeepOuts,
   getSoftKeepOuts,
+  subscribeClaimTile,
+  getClaimTile,
   subscribeCamera: subscribeCameraMotion,
   getCameraMotion,
 };
