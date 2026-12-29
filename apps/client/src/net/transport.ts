@@ -41,6 +41,9 @@ export const DEFAULT_PING_INTERVAL_MS = 25_000;
 export const DEFAULT_PONG_TIMEOUT_MS = 10_000;
 /** How long an online connection may take to deliver the match before it counts as lost. */
 export const FIRST_STATE_TIMEOUT_MS = 12_000;
+/** How long, and how many, messages wait for the first listener of a new connection. */
+export const EARLY_MESSAGES_MS = 5_000;
+export const EARLY_MESSAGES_MAX = 32;
 
 /**
  * Generic WebSocket-backed `Transport` factory shared by online + LAN flows.
@@ -48,6 +51,10 @@ export const FIRST_STATE_TIMEOUT_MS = 12_000;
  * for `pingIntervalMs`; if no inbound message arrives within `pongTimeoutMs`,
  * closes the socket so the caller's backoff reconnect loop recovers zombie
  * connections (e.g. silent NAT / mobile radio drops).
+ *
+ * The app listens from React effects, which can run after a fast server has
+ * answered. Messages from before the first listener wait for it, for a short
+ * while, and so does the news that the server has closed the connection.
  */
 export function createWsTransport(opts: WsTransportOptions): Transport {
   const WS = opts.WebSocketImpl ?? WebSocket;
@@ -55,7 +62,12 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
   const messageListeners = new Set<(m: ServerMessage) => void>();
   const statusListeners = new Set<(s: TransportStatus) => void>();
   let _status: TransportStatus = 'connecting';
+  /** What status listeners know. Behind `_status` while early messages wait. */
+  let shownStatus: TransportStatus = _status;
   let closed = false;
+  /** Messages nobody has heard yet, or null once the first listener has been served. */
+  let early: ServerMessage[] | null = [];
+  let earlyTimer: ReturnType<typeof setTimeout> | null = null;
 
   const pingIntervalMs = opts.heartbeat?.pingIntervalMs ?? DEFAULT_PING_INTERVAL_MS;
   const pongTimeoutMs = opts.heartbeat?.pongTimeoutMs ?? DEFAULT_PONG_TIMEOUT_MS;
@@ -110,9 +122,66 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
   }
 
   function setStatus(s: TransportStatus) {
-    if (_status === s) return;
     _status = s;
-    for (const cb of statusListeners) cb(s);
+    if (s === 'closed' && early !== null && early.length > 0) {
+      if (messageListeners.size > 0) flushEarly();
+      return;
+    }
+    showStatus();
+  }
+
+  function showStatus() {
+    if (shownStatus === _status) return;
+    shownStatus = _status;
+    for (const cb of statusListeners) cb(_status);
+  }
+
+  function deliver(m: ServerMessage) {
+    try {
+      for (const cb of messageListeners) {
+        if (closed) break;
+        cb(m);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function dropEarly() {
+    early = null;
+    if (earlyTimer !== null) {
+      clearTimeout(earlyTimer);
+      earlyTimer = null;
+    }
+  }
+
+  /** Nobody came for them. */
+  function giveUpEarly() {
+    dropEarly();
+    showStatus();
+  }
+
+  function flushEarly() {
+    if (early === null) return;
+    // A listener may close the connection, which drops the rest.
+    for (let i = 0; early !== null && i < early.length; i++) deliver(early[i] as ServerMessage);
+    if (closed) return;
+    dropEarly();
+    showStatus();
+  }
+
+  function receive(m: ServerMessage) {
+    if (messageListeners.size > 0) flushEarly();
+    if (early === null) {
+      deliver(m);
+      return;
+    }
+    if (early.length >= EARLY_MESSAGES_MAX) {
+      giveUpEarly();
+      return;
+    }
+    early.push(m);
+    earlyTimer ??= setTimeout(giveUpEarly, EARLY_MESSAGES_MS);
   }
 
   ws.addEventListener('open', () => {
@@ -148,10 +217,7 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
       // `BAD_MESSAGE`, which still confirms the TCP socket is alive.
       // Swallow that synthetic probe error so UI/wire-router logs stay clean.
       if (hadPendingPing && m.t === 'error' && m.code === 'BAD_MESSAGE') return;
-      for (const cb of messageListeners) {
-        if (closed) break;
-        cb(m);
-      }
+      receive(m);
     } catch {
       /* ignore */
     } finally {
@@ -166,6 +232,8 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
     },
     onMessage(cb) {
       if (closed) return () => {};
+      // In a microtask, so that listeners added together all hear them.
+      if (early !== null && messageListeners.size === 0) void Promise.resolve().then(flushEarly);
       messageListeners.add(cb);
       return () => messageListeners.delete(cb);
     },
@@ -175,7 +243,7 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
         return () => {};
       }
       statusListeners.add(cb);
-      cb(_status);
+      cb(shownStatus);
       return () => statusListeners.delete(cb);
     },
     status() {
@@ -186,6 +254,7 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
       closed = true;
       _status = 'closed';
       clearHeartbeat();
+      dropEarly();
       // Closing takes a moment, and a room that ends because this player left
       // it still says goodbye: that message is for the others. Also clear
       // status listeners so an explicit close does not fire a stale async

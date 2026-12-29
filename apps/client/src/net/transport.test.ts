@@ -1,7 +1,13 @@
 import type { ClientMessage, LobbySummary, ServerMessage } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSoloTransport } from './solo-transport';
-import { createWsTransport, fetchLobbyList, type TransportStatus } from './transport';
+import {
+  createWsTransport,
+  EARLY_MESSAGES_MAX,
+  EARLY_MESSAGES_MS,
+  fetchLobbyList,
+  type TransportStatus,
+} from './transport';
 
 class FakeWebSocket {
   sent: ClientMessage[] = [];
@@ -137,6 +143,181 @@ describe('createWsTransport close lifecycle', () => {
     expect(transport.status()).toBe('closed');
     expect(statuses).toEqual(['connecting', 'open', 'closed']);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('createWsTransport before anyone listens', () => {
+  // The app listens from React effects, which can run after the server's answer.
+  const setUp = () => {
+    let socket!: FakeWebSocket;
+    class StubWS extends FakeWebSocket {
+      constructor(url: string) {
+        super(url);
+        socket = this;
+      }
+    }
+    const transport = createWsTransport({
+      wsUrl: 'ws://example.test/ws',
+      hello: { t: 'hello', playerId: 'p1', displayName: 'Tester', matchCode: 'ABCDE' },
+      heartbeat: { pingIntervalMs: 0 },
+      WebSocketImpl: StubWS as unknown as typeof WebSocket,
+    });
+    const receive = (code: string) =>
+      socket.emit('message', { data: JSON.stringify({ t: 'error', code }) });
+    return { socket, transport, receive };
+  };
+  const codeOf = (m: ServerMessage) => (m.t === 'error' ? m.code : m.t);
+
+  it('gives early messages to both first listeners, once each and in order', async () => {
+    const { socket, transport, receive } = setUp();
+    socket.emit('open');
+    receive('FIRST');
+    receive('SECOND');
+
+    const router: string[] = [];
+    const sideChannel: string[] = [];
+    transport.onMessage((m) => router.push(codeOf(m)));
+    transport.onMessage((m) => sideChannel.push(codeOf(m)));
+    await Promise.resolve();
+    receive('THIRD');
+
+    expect(router).toEqual(['FIRST', 'SECOND', 'THIRD']);
+    expect(sideChannel).toEqual(['FIRST', 'SECOND', 'THIRD']);
+  });
+
+  it('gives an early message before the news that the server has closed', async () => {
+    const { socket, transport, receive } = setUp();
+    socket.emit('open');
+    receive('ROOM_FULL');
+    socket.emit('close');
+
+    const heard: string[] = [];
+    transport.onStatus((s) => heard.push(s));
+    transport.onMessage((m) => heard.push(codeOf(m)));
+    await Promise.resolve();
+
+    expect(heard.filter((h) => h !== 'open')).toEqual(['ROOM_FULL', 'closed']);
+    expect(transport.status()).toBe('closed');
+  });
+
+  it('drops early messages when it is closed here first', async () => {
+    const { socket, transport, receive } = setUp();
+    socket.emit('open');
+    receive('FIRST');
+
+    const heard: string[] = [];
+    transport.onMessage((m) => heard.push(codeOf(m)));
+    transport.close();
+    transport.onMessage((m) => heard.push(codeOf(m)));
+    await Promise.resolve();
+    receive('SECOND');
+
+    expect(heard).toEqual([]);
+    expect(transport.status()).toBe('closed');
+  });
+
+  it('keeps nothing for later once the first listener has come and gone', async () => {
+    const { socket, transport, receive } = setUp();
+    socket.emit('open');
+    receive('FIRST');
+
+    const before: string[] = [];
+    const stop = transport.onMessage((m) => before.push(codeOf(m)));
+    await Promise.resolve();
+    stop();
+    receive('SECOND');
+
+    const after: string[] = [];
+    transport.onMessage((m) => after.push(codeOf(m)));
+    await Promise.resolve();
+    receive('THIRD');
+
+    expect(before).toEqual(['FIRST']);
+    expect(after).toEqual(['THIRD']);
+  });
+
+  it('drops the rest when a listener closes it on an early message', async () => {
+    const { socket, transport, receive } = setUp();
+    socket.emit('open');
+    receive('FIRST');
+    receive('SECOND');
+
+    const heard: string[] = [];
+    transport.onMessage((m) => {
+      heard.push(codeOf(m));
+      transport.close();
+    });
+    transport.onMessage((m) => heard.push(codeOf(m)));
+    await Promise.resolve();
+
+    expect(heard).toEqual(['FIRST']);
+  });
+
+  describe('with nobody listening for messages', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('still tells a status listener that the server has closed, and sends nothing more', () => {
+      const { socket, transport, receive } = setUp();
+      const statuses: TransportStatus[] = [];
+      transport.onStatus((s) => statuses.push(s));
+      socket.emit('open');
+      receive('ROOM_FULL');
+      socket.emit('close');
+
+      expect(transport.status()).toBe('closed');
+      transport.send({ t: 'leave' });
+      expect(socket.sent).toHaveLength(1);
+
+      vi.advanceTimersByTime(EARLY_MESSAGES_MS);
+      expect(statuses).toEqual(['connecting', 'open', 'closed']);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('forgets early messages after a while', async () => {
+      const { socket, transport, receive } = setUp();
+      socket.emit('open');
+      receive('FIRST');
+      vi.advanceTimersByTime(EARLY_MESSAGES_MS);
+      receive('SECOND');
+
+      const heard: string[] = [];
+      transport.onMessage((m) => heard.push(codeOf(m)));
+      await Promise.resolve();
+      receive('THIRD');
+
+      expect(heard).toEqual(['THIRD']);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('gives up on a flood of early messages', async () => {
+      const { socket, transport, receive } = setUp();
+      socket.emit('open');
+      for (let i = 0; i <= EARLY_MESSAGES_MAX; i++) receive(`EARLY_${i}`);
+      expect(vi.getTimerCount()).toBe(0);
+
+      const heard: string[] = [];
+      transport.onMessage((m) => heard.push(codeOf(m)));
+      await Promise.resolve();
+      receive('LATER');
+
+      expect(heard).toEqual(['LATER']);
+    });
+
+    it('leaves no timer behind when it is closed here', () => {
+      const { socket, transport, receive } = setUp();
+      socket.emit('open');
+      receive('FIRST');
+      expect(vi.getTimerCount()).toBe(1);
+      transport.close();
+      vi.advanceTimersByTime(0);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });
 
