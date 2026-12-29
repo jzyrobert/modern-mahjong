@@ -323,12 +323,11 @@ describe('useConfirmLeaveMatch', () => {
   let host: HTMLDivElement;
   let root: DomRoot;
   let hook!: ReturnType<typeof useConfirmLeaveMatch>;
-  const setCode = vi.fn();
   const onStartQuickMatch = vi.fn();
   const onStartHostLan = vi.fn();
 
   function Harness() {
-    hook = useConfirmLeaveMatch({ setCode, onStartQuickMatch, onStartHostLan });
+    hook = useConfirmLeaveMatch({ onStartQuickMatch, onStartHostLan });
     return null;
   }
 
@@ -382,7 +381,10 @@ describe('useConfirmLeaveMatch', () => {
     expect(mockTransport.joinSolo).toHaveBeenCalledTimes(1);
     expect(mockTransport.joinOnline).toHaveBeenNthCalledWith(1, 'ABCDE', undefined);
     expect(mockTransport.joinOnline).toHaveBeenNthCalledWith(2, 'WXYZ9', { asSpectator: true });
-    expect(setCode).toHaveBeenCalledWith(expect.stringMatching(/^[A-Z2-9]{5}$/));
+    expect(mockTransport.joinOnline).toHaveBeenNthCalledWith(
+      3,
+      expect.stringMatching(/^[A-Z2-9]{5}$/),
+    );
     expect(onStartQuickMatch).toHaveBeenCalledTimes(1);
     expect(mockTransport.joinLan).toHaveBeenCalledWith('http://10.0.0.2:7777', 'HKMNP');
     expect(onStartHostLan).toHaveBeenCalledTimes(1);
@@ -409,7 +411,6 @@ describe('useConfirmLeaveMatch', () => {
     expect(mockTransport.joinSoloTutorial).not.toHaveBeenCalled();
     expect(onStartQuickMatch).not.toHaveBeenCalled();
     expect(onStartHostLan).not.toHaveBeenCalled();
-    expect(setCode).not.toHaveBeenCalled();
 
     await act(async () => hook.confirmLeaveAndProceed());
     expect(hook.confirmLeaveOpen).toBe(false);
@@ -417,7 +418,6 @@ describe('useConfirmLeaveMatch', () => {
     if (action.kind === 'solo') expect(mockTransport.joinSolo).toHaveBeenCalledTimes(1);
     else if (action.kind === 'join') expect(mockTransport.joinOnline).toHaveBeenCalledTimes(1);
     else if (action.kind === 'create') {
-      expect(setCode).toHaveBeenCalledTimes(1);
       expect(mockTransport.joinOnline).toHaveBeenCalledTimes(1);
     } else if (action.kind === 'quickMatch') expect(onStartQuickMatch).toHaveBeenCalledTimes(1);
     else if (action.kind === 'lan') expect(mockTransport.joinLan).toHaveBeenCalledTimes(1);

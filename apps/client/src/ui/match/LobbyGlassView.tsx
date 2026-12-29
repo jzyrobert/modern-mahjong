@@ -268,6 +268,28 @@ function GlassDisclosure({
   );
 }
 
+/** Ticks on its own, so the rest of the room doesn't render every second. */
+function QuickMatchCountdown({ deadlineMs }: { deadlineMs: number }) {
+  const { m } = useI18n();
+  const seconds = useSecondsUntil(deadlineMs) ?? 0;
+  return (
+    // A timer is silent in screen readers unless the player goes to it.
+    <span
+      role="timer"
+      data-testid="quick-match-countdown"
+      style={{
+        fontSize: 15,
+        fontWeight: 700,
+        lineHeight: 1.25,
+        fontVariantNumeric: 'tabular-nums',
+        color: GLASS.gold,
+      }}
+    >
+      {m.quickMatchCountdown(seconds)}
+    </span>
+  );
+}
+
 /**
  * Shared web waiting room in the parlour's dark glass language.
  * Pure DOM with zero Three.js value dependencies: 2D renders centered on
@@ -304,6 +326,13 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
   const stacked = compact && !twoCol;
   const sideScene = is3D && !compact && width >= 1100;
   const merged = twoCol && !sideScene;
+  const matchmaking = lobby?.matchmaking ?? null;
+  // The seat arrives just before the lobby, so go by how the player joined till then.
+  const isQuickMatch = lobby
+    ? matchmaking !== null
+    : joinInfo?.kind === 'online' && joinInfo.quickMatch === true;
+  // The 3D tablet room scrolls as a page, unless it has a countdown to keep in view.
+  const pinMerged = merged && (!is3D || shortWide || isQuickMatch);
   // On a laptop the space below the seats fits all three bot controls.
   // A separate full-width row would put the last choice behind the footer.
   const botsUnderSeats = merged && isSolo && !is3D && !compact && width >= 960;
@@ -314,7 +343,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
   const useAccordion = (!is3D && compact) || shortStack;
   const autoFold = is3D && stacked && !shortStack;
   const { isOpen, toggleSection } = usePersistedOpenSections();
-  const pinFrame = !is3D || shortWide || stacked || sideScene;
+  const pinFrame = !is3D || pinMerged || stacked || sideScene;
   const pad = compact ? (stacked ? 10 : 12) : sideScene ? 16 : 24;
   const bottomPad =
     is3D && !shortStack && liveHeight >= 320
@@ -325,16 +354,12 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
           : pad + insets.bottom
       : pad + insets.bottom;
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const moreBelow = useOverflowBelow(
-    panelRef,
-    stacked ? 'portrait' : shortWide || (merged && !is3D) ? 'merged' : null,
-  );
+  const moreBelow = useOverflowBelow(panelRef, stacked ? 'portrait' : pinMerged ? 'merged' : null);
   const isLanHost = !!(isHost && joinInfo?.kind === 'lan' && joinInfo.hostUrl && matchCode);
   const editable = (lobby?.players ?? []).filter(
     (p) => p.seat !== null && p.seat !== seat && (p.isBot || !p.connected),
   );
   const hasBots = isHost && seat !== null && editable.length > 0;
-  const matchmaking = lobby?.matchmaking ?? null;
   const portraitSizeKey = `${width}x${height}+${insets.top}+${insets.bottom}`;
   const portraitLayoutKey = `${portraitSizeKey}|${matchmaking ? 'qm' : ''}|${
     isLanHost ? 'inv' : ''
@@ -361,99 +386,6 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
   const humans = lobby?.players.filter((p) => !p.isBot && p.connected).length ?? 0;
   const botCount = lobby?.players.filter((p) => p.isBot).length ?? 0;
   const timerSecs = rules.turnTimeoutMs === 0 ? null : rules.turnTimeoutMs / 1000;
-  const quickMatchRemaining = useSecondsUntil(matchmaking?.deadlineMs ?? null);
-
-  const quickMatchBanner = matchmaking ? (
-    <div
-      data-testid="quick-match-banner"
-      data-lobby-row=""
-      style={{
-        borderRadius: 10,
-        padding: compact ? '6px 10px' : '8px 12px',
-        background: 'rgba(216,168,90,0.12)',
-        border: GLASS.borderGold,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: compact ? 8 : 12,
-        minWidth: 0,
-      }}
-    >
-      <div style={{ display: 'grid', gap: 2, minWidth: 0, flex: 1 }}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            flexWrap: 'wrap',
-            minWidth: 0,
-          }}
-        >
-          <span
-            className="mj-pulse"
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: 4,
-              background: GLASS.gold,
-              flexShrink: 0,
-            }}
-          />
-          <span style={{ ...labelStyle, color: GLASS.gold }}>{m.quickMatchQueue}</span>
-          <span
-            data-testid="quick-match-countdown"
-            style={{
-              fontSize: compact ? 13 : 14,
-              fontWeight: 700,
-              fontVariantNumeric: 'tabular-nums',
-              color: GLASS.text,
-            }}
-          >
-            {m.quickMatchCountdown(quickMatchRemaining ?? 0)}
-          </span>
-          <span
-            data-testid="quick-match-humans"
-            style={{
-              fontSize: 11,
-              fontWeight: 600,
-              color: GLASS.text2,
-            }}
-          >
-            · {m.playersOfFour(humans)}
-          </span>
-        </div>
-        <div
-          style={{
-            fontSize: 11,
-            fontWeight: 500,
-            color: GLASS.text2,
-            lineHeight: 1.25,
-          }}
-        >
-          {m.quickMatchBotFillNote}
-        </div>
-      </div>
-      <GlassButton
-        kind="ghost"
-        minHeight={44}
-        testID="quick-match-cancel"
-        ariaLabel={m.cancel}
-        onClick={onLeave}
-        style={{
-          flexShrink: 0,
-          minWidth: 44,
-          padding: '0 12px',
-          fontSize: 13,
-          fontWeight: 650,
-          letterSpacing: 0,
-          border: GLASS.borderGold,
-          color: GLASS.text,
-        }}
-      >
-        {m.cancel}
-      </GlassButton>
-    </div>
-  ) : null;
 
   const players = SEATS.map((s) => lobby?.players.find((p) => p.seat === s) ?? null);
 
@@ -797,7 +729,78 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
     />
   );
 
-  const actions = (
+  const startMatch = () => onAction({ t: 'startHand', seed: randomSeed() });
+  const quickMatchBar = (
+    <section
+      aria-label={m.quickMatchQueue}
+      data-testid="quick-match-banner"
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+        minWidth: 0,
+        // The merged panel already frames its footer.
+        ...(merged
+          ? null
+          : {
+              padding: '8px 10px',
+              borderRadius: 12,
+              border: GLASS.borderGold,
+              // Opaque, to stay readable over the 3D table.
+              background: `linear-gradient(rgba(216,168,90,0.12), rgba(216,168,90,0.12)), ${MENU.voidMid}`,
+            }),
+      }}
+    >
+      <div
+        style={{
+          flex: '1 1 150px',
+          minWidth: 0,
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'baseline',
+          gap: '2px 10px',
+        }}
+      >
+        {matchmaking ? (
+          <>
+            <QuickMatchCountdown deadlineMs={matchmaking.deadlineMs} />
+            <span
+              data-testid="quick-match-humans"
+              style={{ fontSize: 12, fontWeight: 600, color: GLASS.text }}
+            >
+              {m.playersOfFour(humans)}
+            </span>
+          </>
+        ) : null}
+        {filled ? null : (
+          <span style={{ fontSize: 12, fontWeight: 500, lineHeight: 1.25, color: GLASS.text2 }}>
+            {m.quickMatchBotFillNote}
+          </span>
+        )}
+      </div>
+      {isHost && filled ? (
+        <GlassButton
+          kind="primary"
+          onClick={startMatch}
+          style={{ fontSize: 14, letterSpacing: 0.2 }}
+        >
+          {m.startMatch}
+        </GlassButton>
+      ) : null}
+      <GlassButton
+        testID="quick-match-cancel"
+        onClick={onLeave}
+        style={{ border: GLASS.borderGold, fontSize: 14, letterSpacing: 0.2 }}
+      >
+        {m.cancel}
+      </GlassButton>
+    </section>
+  );
+
+  const actions = isQuickMatch ? (
+    quickMatchBar
+  ) : (
     <div
       style={{
         display: 'grid',
@@ -817,7 +820,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
         <GlassButton
           kind="primary"
           disabled={!isHost || !filled}
-          onClick={() => onAction({ t: 'startHand', seed: randomSeed() })}
+          onClick={startMatch}
           style={{
             flex: 1,
             minWidth: 160,
@@ -937,9 +940,9 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                   color: GLASS.text,
                 }}
               >
-                {m.lobby}
+                {isQuickMatch ? m.quickMatchQueue : m.lobby}
               </h1>
-              {!landscapeHeader && (
+              {!landscapeHeader && !isQuickMatch && (
                 <span
                   style={{
                     fontSize: compact ? 12 : 13,
@@ -1007,7 +1010,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
           {merged ? (
             <div
               style={
-                !is3D || shortWide
+                pinMerged
                   ? {
                       display: 'flex',
                       flexDirection: 'column',
@@ -1049,20 +1052,10 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                       gridTemplateColumns: shortWide && botsBody ? '1fr 1fr 1fr' : '1fr 1fr',
                       gap: 0,
                       minHeight: 0,
-                      overflowY: shortWide || !is3D ? 'auto' : 'visible',
+                      overflowY: pinMerged ? 'auto' : 'visible',
                       scrollPaddingBottom: PANEL_FADE_H + 6,
                     }}
                   >
-                    {quickMatchBanner ? (
-                      <div
-                        style={{
-                          gridColumn: '1 / -1',
-                          marginBottom: shortWide ? 4 : compact ? 6 : 10,
-                        }}
-                      >
-                        {quickMatchBanner}
-                      </div>
-                    ) : null}
                     {!is3D && inviteBody ? (
                       <div
                         style={{
@@ -1227,7 +1220,6 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                       ...(foldMaxHeight !== undefined ? { maxHeight: foldMaxHeight } : null),
                     }}
                   >
-                    {quickMatchBanner}
                     {inviteCard}
                     <div style={column}>{seatsBody}</div>
                     {botsBody ? (
@@ -1329,7 +1321,6 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                   overflowY: 'auto',
                 }}
               >
-                {quickMatchBanner}
                 {inviteBody ? (
                   <div style={{ paddingBottom: 10, borderBottom: GLASS.border }}>{inviteBody}</div>
                 ) : null}

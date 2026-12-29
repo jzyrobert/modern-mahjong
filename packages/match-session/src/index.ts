@@ -15,6 +15,7 @@ export {
   type MatchSessionSnapshot,
   migrateMatchSessionSnapshot,
   type Outbound,
+  startsTooSoonToJoin,
 } from './MatchSession';
 export {
   addHandResult,

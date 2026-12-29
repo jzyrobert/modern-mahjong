@@ -155,6 +155,18 @@ export interface MatchSessionDiagnostics {
 
 const DEFAULT_BOT_PACE_MS = 3_000;
 export const DEFAULT_QUICK_MATCH_COUNTDOWN_MS = 20_000;
+/** A player sent to a room with less time than this left might find it already started. */
+const QUICK_MATCH_JOIN_MARGIN_MS = 2_000;
+
+/** True when matchmaking should send nobody new to this Quick Match room. */
+export function startsTooSoonToJoin(
+  { quickMatchDeadlineMs }: Pick<LobbySummary, 'quickMatchDeadlineMs'>,
+  nowMs: number,
+): boolean {
+  return (
+    quickMatchDeadlineMs !== undefined && quickMatchDeadlineMs - nowMs <= QUICK_MATCH_JOIN_MARGIN_MS
+  );
+}
 
 /**
  * How long a stand-in leaves the claims and turn of a player who dropped alone.
@@ -378,7 +390,8 @@ export class MatchSession {
   /**
    * Public-safe snapshot for the lobby browser. Returns null when the
    * session shouldn't be advertised (e.g. no connected humans, or waiting/resolved
-   * lobby whose host is offline and cannot start the hand).
+   * lobby whose host is offline and cannot start the hand). A Quick Match
+   * countdown starts the hand without the host.
    */
   publicSummary(matchCode: string): LobbySummary | null {
     if (this.hostPlayerId === null) return null;
@@ -400,7 +413,11 @@ export class MatchSession {
     }
     if (humanCount === 0) return null;
     const isInProgress = this.state.phase === 'turn' || this.state.phase === 'awaitingClaims';
-    if (!isInProgress && !hostConnected) return null;
+    const startsByItself =
+      this.isQuickMatch === true &&
+      this.state.phase === 'waiting' &&
+      this.quickMatchDeadlineMs !== null;
+    if (!isInProgress && !hostConnected && !startsByItself) return null;
     return {
       code: matchCode,
       hostName,
@@ -732,7 +749,6 @@ export class MatchSession {
       this.quickMatchDeadlineMs !== null &&
       nowMs >= this.quickMatchDeadlineMs
     ) {
-      this.quickMatchDeadlineMs = null;
       this.markDirty();
       if (this.connectedHumanCount() >= 1) {
         for (const seat of SEATS) {
@@ -746,15 +762,9 @@ export class MatchSession {
             };
           }
         }
-        out.push(this.lobbyBroadcast());
-        try {
-          out.push(...this.apply({ t: 'startHand', seed: this.dealSeed() }, nowMs));
-          out.push(...this.runBots(nowMs));
-          out.push(...this.maybeFinishClaimWindow(nowMs));
-        } catch (e) {
-          console.error('alarm quick-match start error', e);
-        }
+        out.push(...this.startQuickMatch(nowMs));
       } else {
+        this.quickMatchDeadlineMs = null;
         out.push(this.lobbyBroadcast());
       }
     }
@@ -1233,6 +1243,12 @@ export class MatchSession {
     }
 
     const seat = this.findOrAssignSeat(msg.playerId);
+    if (msg.quickMatch === true && this.isTooLateForQuickMatch(seat, msg.playerId)) {
+      return [
+        errMsg(connectionId, 'ROOM_FULL', 'quick match already started or full'),
+        { kind: 'closeConnection', connectionId },
+      ];
+    }
     if (seat === null) {
       if (!this.spectators.has(connectionId) && this.spectators.size >= this.maxSpectators) {
         return [
@@ -1340,7 +1356,6 @@ export class MatchSession {
       const allReady =
         this.allSeatsFilled() && SEATS.every((s) => this.seats[s].disconnectedSinceMs === null);
       if (allReady) {
-        this.quickMatchDeadlineMs = null;
         this.refreshAbandonment(nowMs);
         this.markDirty();
         out.push(
@@ -1349,15 +1364,9 @@ export class MatchSession {
             connectionId,
             msg: this.stateMsgFor(seat, token),
           },
-          this.lobbyBroadcast(),
+          ...this.startQuickMatch(nowMs),
+          ...this.maybeScheduleAlarm(),
         );
-        try {
-          out.push(...this.apply({ t: 'startHand', seed: this.dealSeed() }, nowMs));
-          out.push(...this.runBots(nowMs));
-        } catch (e) {
-          console.error('quick-match auto-start error', e);
-        }
-        out.push(...this.maybeScheduleAlarm());
         return out;
       }
     }
@@ -1374,6 +1383,40 @@ export class MatchSession {
       this.lobbyBroadcast(),
     );
     out.push(...this.maybeScheduleAlarm());
+    return out;
+  }
+
+  /**
+   * Quick Match promises a new game, so once this one is full or under way a
+   * newcomer is turned away to search again, neither watching it nor taking
+   * over a seat somebody left. Players with a seat of their own come back to it.
+   */
+  private isTooLateForQuickMatch(seat: Seat | null, playerId: string): boolean {
+    if (this.isQuickMatch !== true) return false;
+    if (seat === null) return true;
+    const slot = this.seats[seat];
+    const isOwner = slot.playerId === playerId || slot.formerPlayerId === playerId;
+    return !isOwner && this.state.phase !== 'waiting';
+  }
+
+  /**
+   * Deals the first hand of a full Quick Match table. Clients need the names of
+   * everyone at the table before the hand, but a waiting room without a countdown
+   * looks like an ordinary one the host has to start. So the lobby goes out with
+   * the countdown still in it, and once more without it after the deal.
+   */
+  private startQuickMatch(nowMs: number): Outbound[] {
+    const out: Outbound[] = [this.lobbyBroadcast()];
+    try {
+      out.push(...this.apply({ t: 'startHand', seed: this.dealSeed() }, nowMs));
+      out.push(...this.runBots(nowMs));
+      out.push(...this.maybeFinishClaimWindow(nowMs));
+    } catch (e) {
+      console.error('quick-match start error', e);
+    }
+    // Also when the deal failed, or the expired countdown would fire again at once.
+    this.quickMatchDeadlineMs = null;
+    out.push(this.lobbyBroadcast());
     return out;
   }
 

@@ -1,3 +1,4 @@
+import { startsTooSoonToJoin } from '@mahjong/match-session';
 import {
   generateMatchCode,
   type ListLobbiesResponse,
@@ -355,6 +356,7 @@ export class LobbyRegistry implements DurableObject {
       if (s.isInProgress) return false;
       if (s.quickMatch === false) return false;
       if (s.humanCount <= 0) return false;
+      if (startsTooSoonToJoin(s, now)) return false;
       const activeJoins = this.activePendingJoinCount(s.code, now);
       if (s.humanCount + s.botCount + activeJoins >= s.totalSeats) return false;
       const effectiveFaanMin = this.effectiveFaanMinFor(s, now);

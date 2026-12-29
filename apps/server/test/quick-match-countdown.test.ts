@@ -135,6 +135,52 @@ function makeConn(id: string, server: string, initialState: unknown = null): Fak
   };
 }
 
+/** A real `MatchRoom` that lists itself in a real `LobbyRegistry`. */
+async function mountRoom(code: string, registry: LobbyRegistry) {
+  const backing = createFakeRoomStorage();
+  const env = {
+    QUICK_MATCH_COUNTDOWN_MS: '5000',
+    LobbyRegistry: {
+      idFromName: (name: string) => name,
+      get: () => ({
+        fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+          registry.fetch(input instanceof Request ? input : new Request(input, init)),
+      }),
+    },
+  };
+  const conns = new Map<string, FakeConn>();
+  const ctx = {
+    id: { toString: () => code },
+    storage: backing.storage,
+    getWebSockets: () => [],
+    waitUntil: () => undefined,
+    blockConcurrencyWhile: <T>(fn: () => Promise<T>) => fn(),
+  };
+  const room = new MatchRoom(ctx as unknown as DurableObjectState, env as never);
+  Object.defineProperty(room, 'getConnection', {
+    value: (id: string) => conns.get(id),
+    configurable: true,
+  });
+  Object.defineProperty(room, 'getConnections', {
+    value: () => conns.values(),
+    configurable: true,
+  });
+  Object.defineProperty(room, 'broadcast', {
+    value: (raw: string) => {
+      const parsed = JSON.parse(raw) as ServerMessage;
+      for (const c of conns.values()) c.sent.push(parsed);
+    },
+    configurable: true,
+  });
+  await room.setName(code);
+  return { room, conns };
+}
+
+async function quickMatch(registry: LobbyRegistry) {
+  const res = await registry.fetch(postJson('/quick-match', {}));
+  return (await res.json()) as { matchCode: string; created: boolean };
+}
+
 describe('LobbyRegistry & MatchRoom quick matchmaking', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -315,42 +361,7 @@ describe('LobbyRegistry & MatchRoom quick matchmaking', () => {
     expect(q1).toEqual({ matchCode: 'QM001', created: true });
 
     // Caller 1 opens MatchRoom('QM001') and sends hello before useLobbyPrefsApply sends setRules({ faanMin: 3 }).
-    const backing = createFakeRoomStorage();
-    const env = {
-      QUICK_MATCH_COUNTDOWN_MS: '5000',
-      LobbyRegistry: {
-        idFromName: (name: string) => name,
-        get: () => ({
-          fetch: (input: RequestInfo | URL, init?: RequestInit) =>
-            registry.fetch(input instanceof Request ? input : new Request(input, init)),
-        }),
-      },
-    };
-    const conns = new Map<string, FakeConn>();
-    const ctx = {
-      id: { toString: () => 'QM001' },
-      storage: backing.storage,
-      getWebSockets: () => [],
-      waitUntil: () => undefined,
-      blockConcurrencyWhile: <T>(fn: () => Promise<T>) => fn(),
-    };
-    const room = new MatchRoom(ctx as unknown as DurableObjectState, env as never);
-    Object.defineProperty(room, 'getConnection', {
-      value: (id: string) => conns.get(id),
-      configurable: true,
-    });
-    Object.defineProperty(room, 'getConnections', {
-      value: () => conns.values(),
-      configurable: true,
-    });
-    Object.defineProperty(room, 'broadcast', {
-      value: (raw: string) => {
-        const parsed = JSON.parse(raw) as ServerMessage;
-        for (const c of conns.values()) c.sent.push(parsed);
-      },
-      configurable: true,
-    });
-    await room.setName('QM001');
+    const { room, conns } = await mountRoom('QM001', registry);
 
     const c1 = makeConn('c1', 'QM001');
     conns.set(c1.id, c1);
@@ -378,5 +389,66 @@ describe('LobbyRegistry & MatchRoom quick matchmaking', () => {
       created: boolean;
     };
     expect(q3).toEqual({ matchCode: 'QM002', created: true });
+  });
+
+  it('keeps pairing players into a room whose host dropped, until everyone is gone', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(70_000_000);
+    const codes = ['QM001', 'QM002'];
+    const registry = new LobbyRegistry(
+      createRegistryState().state,
+      undefined,
+      () => codes.shift() ?? 'EXTRA',
+    );
+    expect(await quickMatch(registry)).toEqual({ matchCode: 'QM001', created: true });
+
+    const { room, conns } = await mountRoom('QM001', registry);
+    const join = async (id: string) => {
+      const conn = makeConn(id, 'QM001');
+      conns.set(id, conn);
+      const hello = { t: 'hello', playerId: id, displayName: id, matchCode: 'QM001' };
+      await room.onMessage(conn as never, JSON.stringify({ ...hello, quickMatch: true }));
+      return conn;
+    };
+    const drop = async (conn: FakeConn) => {
+      conns.delete(conn.id);
+      await room.onClose(conn as never);
+    };
+    const host = await join('host');
+    const guest = await join('guest');
+
+    await drop(host);
+    expect(await quickMatch(registry)).toEqual({ matchCode: 'QM001', created: false });
+
+    await drop(guest);
+    expect(await quickMatch(registry)).toEqual({ matchCode: 'QM002', created: true });
+  });
+
+  it('sends nobody new to a room that starts within two seconds', async () => {
+    vi.useFakeTimers();
+    const now = 80_000_000;
+    vi.setSystemTime(now);
+    const registry = new LobbyRegistry(createRegistryState().state, undefined, () => 'QM001');
+    const register = (code: string, msLeft: number) =>
+      registry.fetch(
+        postJson('/register', {
+          code,
+          summary: makeLobby(code, { quickMatch: true, quickMatchDeadlineMs: now + msLeft }),
+        }),
+      );
+
+    await register('SOON1', 2_000);
+    expect(await quickMatch(registry)).toEqual({ matchCode: 'QM001', created: true });
+    // The room just reserved has no countdown yet, so it goes on filling up.
+    expect(await quickMatch(registry)).toEqual({ matchCode: 'QM001', created: false });
+
+    await register('OPEN1', 2_001);
+    expect(await quickMatch(registry)).toEqual({ matchCode: 'OPEN1', created: false });
+
+    // Only the search passes it over: the lobby browser still shows it.
+    const list = (await (await registry.fetch(new Request('http://internal/list'))).json()) as {
+      lobbies: LobbySummary[];
+    };
+    expect(list.lobbies.map((l) => l.code)).toContain('SOON1');
   });
 });

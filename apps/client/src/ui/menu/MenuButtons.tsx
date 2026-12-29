@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, type Ref, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -135,11 +135,13 @@ export function GlassButton({
   icon,
   style,
   tone = 'glass',
-}: ButtonProps & { tone?: 'glass' | 'jade' }) {
+  ref,
+}: ButtonProps & { tone?: 'glass' | 'jade'; ref?: Ref<View> }) {
   const p = PAD[size];
   const [hovered, hoverProps] = useHover();
   return (
     <Pressable
+      ref={ref}
       onPress={disabled ? undefined : onPress}
       disabled={disabled}
       accessibilityRole="button"
@@ -238,6 +240,7 @@ interface MenuTextFieldProps {
   /** Hide the visible label (the accessible name still comes from `label`). */
   hideLabel?: boolean;
   compact?: boolean;
+  readOnly?: boolean;
 }
 
 /**
@@ -256,6 +259,7 @@ export function MenuTextField({
   autoCapitalize = 'none',
   hideLabel = false,
   compact = false,
+  readOnly = false,
 }: MenuTextFieldProps) {
   const [focused, setFocused] = useState(false);
   const monoEmpty = mono && value.length === 0;
@@ -267,6 +271,7 @@ export function MenuTextField({
       {hideLabel ? null : <Text style={[TYPE.label, { marginBottom: 6 }]}>{label}</Text>}
       <TextInput
         value={value}
+        readOnly={readOnly}
         onChangeText={onChangeText}
         onSubmitEditing={onSubmitEditing}
         returnKeyType={onSubmitEditing ? 'go' : 'done'}

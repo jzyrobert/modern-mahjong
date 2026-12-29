@@ -4,7 +4,7 @@ import {
   normalizeMatchCode,
 } from '@mahjong/protocol';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { parseInviteFromLocation } from '@/src/net/invite-url';
@@ -26,6 +26,7 @@ import { FullscreenPrompt } from '../FullscreenPrompt';
 import { JoinLanModal } from '../JoinLanModal';
 import { Main } from '../Main';
 import { SettingsPanel } from '../match/SettingsPanel';
+import { focusPanel } from '../modalFocus';
 import { PersonalStatsModal } from '../stats/PersonalStatsModal';
 import { useRefusal } from '../useRefusal';
 import { useStableViewportHeight } from '../useStableViewportHeight';
@@ -92,7 +93,6 @@ export function Lobby() {
   const [browseLobbiesOpen, setBrowseLobbiesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
-  const [quickMatching, setQuickMatching] = useState(false);
   const [quickMatchError, setQuickMatchError] = useState<QuickMatchFailure | null>(null);
   const [headers, setHeaders] = useState<readonly ReplayHeader[]>([]);
   const skills = useGame((s) => s.settings.botSkills);
@@ -105,17 +105,18 @@ export function Lobby() {
   const PlayButton = resumeMatch ? GlassButton : GoldButton;
 
   const onQuickMatch = async () => {
-    if (quickMatching) return;
-    setQuickMatching(true);
-    setQuickMatchError(null);
     const res = await transport.quickMatch(lobbyFaanMin);
-    setQuickMatching(false);
-    if (res.ok) {
-      setCode(res.matchCode);
-    } else if (res.errorCode !== 'aborted') {
-      setQuickMatchError(res);
-    }
+    if (!res.ok && res.errorCode !== 'aborted') setQuickMatchError(res);
   };
+
+  /** An online join is on its way to a table, so nothing else may start one. */
+  const joining = transport.joinPhase !== null;
+  // The room being joined stands in for what was typed, and goes when the join does.
+  const shownCode = (transport.joinPhase === 'connecting' ? transport.matchCode : null) ?? code;
+  useEffect(() => {
+    if (joining) setQuickMatchError(null);
+  }, [joining]);
+  const quickMatchButton = useRef<View>(null);
 
   const {
     confirmLeaveOpen,
@@ -124,7 +125,6 @@ export function Lobby() {
     stayInCurrentMatch,
     confirmLeaveAndProceed,
   } = useConfirmLeaveMatch({
-    setCode,
     onStartQuickMatch: () => void onQuickMatch(),
     onStartHostLan: () => void onHostLan(),
   });
@@ -221,7 +221,7 @@ export function Lobby() {
   } as const;
   const size = sideways ? 'sm' : 'md';
   const join = () => {
-    if (code.length === 5) runOrConfirmLeave({ kind: 'join', code });
+    if (!joining && code.length === 5) runOrConfirmLeave({ kind: 'join', code });
   };
 
   const onlineCard = (
@@ -252,7 +252,8 @@ export function Lobby() {
             <MenuTextField
               label={t.matchCode}
               hideLabel
-              value={code}
+              value={shownCode}
+              readOnly={joining}
               onChangeText={(v) => setCode(v.toUpperCase())}
               onSubmitEditing={join}
               placeholder="ABCDE"
@@ -264,7 +265,7 @@ export function Lobby() {
           <GoldButton
             accessibilityLabel={t.joinMatch}
             onPress={join}
-            disabled={code.length !== 5}
+            disabled={joining || code.length !== 5}
             size={size}
             style={
               isPhone && !sideways
@@ -282,48 +283,51 @@ export function Lobby() {
           </GoldButton>
         </View>
       </View>
-      {roomPreviewLabel ? (
+      {roomPreviewLabel && shownCode === code ? (
         <View testID="invite-room-preview" style={{ alignItems: 'flex-start' }}>
           <Pill tone="gold">{roomPreviewLabel}</Pill>
         </View>
       ) : null}
-      {invitedRoom === code ? (
+      {invitedRoom === shownCode ? (
         <Text style={[TYPE.small, { color: MENU.goldHi }]} testID="invite-query-hint">
-          {isPhone ? t.inviteReadyShort(code) : t.inviteReady(code)}
+          {isPhone ? t.inviteReadyShort(shownCode) : t.inviteReady(shownCode)}
         </Text>
       ) : null}
       <View style={{ gap: isPhone ? 6 : 8 }}>
         <GlassButton
+          ref={quickMatchButton}
           full
           tone="jade"
           style={{ minHeight: 44 }}
           size={size}
           testID="quick-match-button"
-          disabled={quickMatching}
-          onPress={() => {
-            if (!quickMatching) runOrConfirmLeave({ kind: 'quickMatch' });
-          }}
+          disabled={joining}
+          onPress={() => runOrConfirmLeave({ kind: 'quickMatch' })}
         >
-          {quickMatching ? t.findingMatch : t.quickMatch}
+          {t.quickMatch}
         </GlassButton>
-        <View style={{ flexDirection: 'row', gap: isPhone ? 6 : 8 }}>
-          <GlassButton
-            size={size}
-            accessibilityLabel={t.createNewMatch}
-            style={pairedButton}
-            onPress={() => runOrConfirmLeave({ kind: 'create' })}
-          >
-            {t.create}
-          </GlassButton>
-          <GlassButton
-            size={size}
-            accessibilityLabel={t.browseOpenLobbies}
-            style={pairedButton}
-            onPress={() => setBrowseLobbiesOpen(true)}
-          >
-            {t.browse}
-          </GlassButton>
-        </View>
+        {joining ? (
+          <PendingJoin returnFocusTo={quickMatchButton} />
+        ) : (
+          <View style={{ flexDirection: 'row', gap: isPhone ? 6 : 8 }}>
+            <GlassButton
+              size={size}
+              accessibilityLabel={t.createNewMatch}
+              style={pairedButton}
+              onPress={() => runOrConfirmLeave({ kind: 'create' })}
+            >
+              {t.create}
+            </GlassButton>
+            <GlassButton
+              size={size}
+              accessibilityLabel={t.browseOpenLobbies}
+              style={pairedButton}
+              onPress={() => setBrowseLobbiesOpen(true)}
+            >
+              {t.browse}
+            </GlassButton>
+          </View>
+        )}
       </View>
       {quickMatchError ? (
         <Text style={{ fontSize: 12, color: MENU.redHi, fontWeight: '700', lineHeight: 16 }}>
@@ -840,6 +844,55 @@ export function Footer({
 }
 
 /**
+ * Takes the place of Create and Browse while an online join looks for a table
+ * or waits for its seat. The pressed button is disabled or gone by then, so
+ * keyboard focus moves to Cancel, and to `returnFocusTo` if there is no seat.
+ * On a short phone the row can lie below the fold, so it scrolls into view.
+ */
+function PendingJoin({ returnFocusTo }: { returnFocusTo: RefObject<View | null> }) {
+  const transport = useTransport();
+  const { t } = useI18n();
+  const row = useRef<View>(null);
+  const cancel = useRef<View>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    if (cancel.current) focusPanel(cancel.current as unknown as HTMLElement);
+    const el = row.current as unknown as HTMLElement | null;
+    if (el) {
+      // Clear of the phone's sticky app bar and of the screen's edge.
+      el.style.scrollMargin = '72px 0 16px';
+      el.scrollIntoView({ block: 'nearest' });
+    }
+    return () => {
+      if (useGame.getState().state !== null || document.activeElement !== document.body) return;
+      const next = returnFocusTo.current as unknown as HTMLElement | null;
+      if (next) focusPanel(next);
+    };
+  }, [returnFocusTo]);
+  const { joinInfo } = transport;
+  const searching =
+    transport.joinPhase === 'finding' || (joinInfo?.kind === 'online' && joinInfo.quickMatch);
+  return (
+    <View
+      ref={row}
+      testID="join-pending"
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 }}
+    >
+      <Text
+        accessibilityLiveRegion="polite"
+        numberOfLines={2}
+        style={[TYPE.small, { flex: 1, color: MENU.text2 }]}
+      >
+        {searching ? t.findingMatch : t.connecting}
+      </Text>
+      <GlassButton ref={cancel} testID="join-cancel" onPress={transport.leave}>
+        {t.cancel}
+      </GlassButton>
+    </View>
+  );
+}
+
+/**
  * Inline status line under the Online match buttons: "Connecting…"
  * while the WebSocket opens, the server's reason when it turns the join
  * down, and a "Couldn't reach server" hint once the socket closes without
@@ -869,19 +922,20 @@ export function OnlineConnectionStatus({ compact = false }: { compact?: boolean 
         </Text>
         {refusal.action ? (
           <View style={{ flexDirection: 'row' }}>
-            <GlassButton size="sm" onPress={refusal.action.onPress}>
-              {refusal.action.label}
-            </GlassButton>
+            <GlassButton onPress={refusal.action.onPress}>{refusal.action.label}</GlassButton>
           </View>
         ) : null}
       </View>
     );
   }
-  if (transport.status === 'idle' || state) return null;
+  // `PendingJoin` has the word while a first online join is on its way.
+  if (transport.status === 'idle' || transport.joinPhase !== null || state) return null;
   if (transport.status === 'connecting') {
     return (
       <Text style={[TYPE.small, { color: MENU.text2 }]}>
-        {t.connectingTo} {transport.resolvedHost}…
+        {transport.joinInfo?.kind === 'lan'
+          ? `${t.connectingTo} ${transport.resolvedHost}…`
+          : t.connecting}
       </Text>
     );
   }
@@ -910,6 +964,11 @@ export function OnlineConnectionStatus({ compact = false }: { compact?: boolean 
             t.serverUnreachableHint
           )}
         </Text>
+        <View style={{ flexDirection: 'row', marginTop: 4 }}>
+          <GlassButton testID="join-retry" onPress={transport.reconnectNow}>
+            {t.tryAgain}
+          </GlassButton>
+        </View>
       </View>
     );
   }

@@ -2,11 +2,14 @@ import { type MutableRefObject, useEffect, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { useGame } from '../state/game';
 import type { JoinInfo } from './join-info';
+import type { Transport } from './transport';
 
 interface UseReconnectOnForegroundArgs {
   reconnectInfoRef: MutableRefObject<JoinInfo | null>;
   /** Why the server turned this client away, or null: only the player may retry then. */
   refusalRef: MutableRefObject<string | null>;
+  /** The connection in use, or null once it is lost. */
+  transportRef: MutableRefObject<Transport | null>;
   joinOnline: (code: string, opts?: { asSpectator?: boolean }) => void;
   joinLan: (hostUrl: string, code: string) => void;
 }
@@ -14,6 +17,8 @@ interface UseReconnectOnForegroundArgs {
 /**
  * Listens for `AppState` inactive/background → active transitions and
  * re-joins the last online or LAN match, unless the server refused it.
+ * A browser that gets its network back also re-joins a lost online match
+ * at once, instead of waiting out the backoff or its last retry.
  *
  * We don't proactively close the socket on background — short screen
  * locks shouldn't kick the user off their match. On foreground we
@@ -37,6 +42,7 @@ interface UseReconnectOnForegroundArgs {
 export function useReconnectOnForeground({
   reconnectInfoRef,
   refusalRef,
+  transportRef,
   joinOnline,
   joinLan,
 }: UseReconnectOnForegroundArgs): void {
@@ -58,4 +64,19 @@ export function useReconnectOnForeground({
     });
     return () => sub.remove();
   }, [joinOnline, joinLan, reconnectInfoRef, refusalRef]);
+
+  useEffect(() => {
+    // React Native has a `window` without events.
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    const onOnline = () => {
+      const info = reconnectInfoRef.current;
+      if (info?.kind !== 'online' || transportRef.current !== null) return;
+      if (refusalRef.current !== null || useGame.getState().state === null) return;
+      // Coming back to the page re-joins by itself.
+      if (AppState.currentState !== 'active') return;
+      joinOnline(info.code, info.spectate ? { asSpectator: true } : undefined);
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [joinOnline, reconnectInfoRef, refusalRef, transportRef]);
 }

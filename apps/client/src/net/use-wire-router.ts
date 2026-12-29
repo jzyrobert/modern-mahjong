@@ -10,7 +10,7 @@ import { saveSoloSnapshot } from '../state/solo-persist';
 import { isLessonHand, useTutorial } from '../state/tutorial';
 import { SPECTATOR_DVR_MAX_FRAMES } from '../ui/match/spectatorDvr';
 import { detectAutoDiscardSeats, shouldClearDrawAnimationOnDiscard } from './auto-discard';
-import { type JoinInfo, matchCodeFor } from './join-info';
+import { isSameJoin, type JoinInfo, matchCodeFor } from './join-info';
 import { setReconnectToken } from './reconnect-token';
 import { roomClosedNotice } from './refusal';
 import { createServerClockTranslator } from './server-clock';
@@ -64,6 +64,8 @@ export function useWireRouter({
 }: UseWireRouterArgs): void {
   /** The transport that has delivered the match, i.e. whose `hello` was accepted. */
   const joinedRef = useRef<Transport | null>(null);
+  /** Where that was, so a reconnect to the match on screen is not taken for a new join. */
+  const joinedAsRef = useRef<JoinInfo | null>(null);
   const setState = useGame((s) => s.setState);
   const setLobby = useGame((s) => s.setLobby);
   const appendEvents = useGame((s) => s.appendEvents);
@@ -111,7 +113,19 @@ export function useWireRouter({
     // The UI counts down with this device's clock, so the store gets deadlines
     // moved onto it. Replays keep the message as the server sent it.
     const toDeviceClock = createServerClockTranslator();
+    /** False only for a new Quick Match whose table has not arrived yet. */
+    const isJoined = () => {
+      const join = reconnectInfoRef.current;
+      if (joinedRef.current === transport || join?.kind !== 'online' || !join.quickMatch) {
+        return true;
+      }
+      return useGame.getState().state !== null && isSameJoin(joinedAsRef.current, join);
+    };
     return transport.onMessage((m: ServerMessage) => {
+      // The server broadcasts to every open socket, so a Quick Match player can
+      // hear about the players before them until their own `hello` arrives. Its
+      // answer is a `state`, always followed by the lobby, or a refusal.
+      if ((m.t === 'lobby' || (m.t === 'error' && m.code === 'HOST_LEFT')) && !isJoined()) return;
       // Any inbound that mutates engine / lobby state needs to flow back
       // into the solo snapshot so a reload of `/match?solo=1` rebuilds
       // from up-to-date data. Online + LAN are no-ops in
@@ -120,6 +134,7 @@ export function useWireRouter({
       switch (m.t) {
         case 'state': {
           joinedRef.current = transport;
+          joinedAsRef.current = reconnectInfoRef.current;
           const shown = toDeviceClock(m);
           setState(shown.state, m.you, m.matchSummary);
           if (shown.recentFrames && shown.recentFrames.length > 0) {

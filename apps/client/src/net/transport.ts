@@ -39,6 +39,8 @@ export interface WsTransportOptions {
 
 export const DEFAULT_PING_INTERVAL_MS = 25_000;
 export const DEFAULT_PONG_TIMEOUT_MS = 10_000;
+/** How long an online connection may take to deliver the match before it counts as lost. */
+export const FIRST_STATE_TIMEOUT_MS = 12_000;
 
 /**
  * Generic WebSocket-backed `Transport` factory shared by online + LAN flows.

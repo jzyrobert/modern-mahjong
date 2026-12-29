@@ -355,7 +355,8 @@ export function Match() {
   if (!state || seat === null) {
     // Three reasons we can land here without a usable game:
     //   1. We just opened a transport and the first `state` message
-    //      hasn't arrived yet — show a short "Waiting…" placeholder.
+    //      hasn't arrived yet — show a short "Waiting…" placeholder and
+    //      a way out.
     //   2. The join failed: the server turned us away, or can't be
     //      reached. Say which, and offer another try.
     //   3. The user reloaded the tab (or deep-linked) directly into
@@ -364,7 +365,9 @@ export function Match() {
     //      so we'd otherwise hang on the placeholder forever. Detect
     //      `status === 'idle'` (no join ever happened in this tab) and
     //      surface an explicit recovery screen instead.
-    const stranded = transport.status === 'idle' && !transport.hasTransport;
+    // A Quick Match that looks for another table is `idle` too, but not stranded.
+    const { joinPhase } = transport;
+    const stranded = transport.status === 'idle' && !transport.hasTransport && joinPhase === null;
     const problem = stranded
       ? { title: t.noActiveMatch, hint: t.noActiveMatchHint, retry: null }
       : refusal
@@ -424,7 +427,14 @@ export function Match() {
                 )}
               </>
             ) : (
-              <Text style={{ color: MENU.text2 }}>{t.waitingForGame}</Text>
+              <>
+                <Text accessibilityLiveRegion="polite" style={{ color: MENU.text2 }}>
+                  {joinPhase === 'finding' ? t.findingMatch : t.waitingForGame}
+                </Text>
+                <GlassButton testID="match-join-cancel" onPress={onLeave}>
+                  {t.cancel}
+                </GlassButton>
+              </>
             )}
           </View>
         </SafeAreaView>

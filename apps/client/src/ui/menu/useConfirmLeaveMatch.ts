@@ -33,7 +33,6 @@ export function clearInviteQueryParams(): void {
 }
 
 interface UseConfirmLeaveMatchOptions {
-  setCode: (code: string) => void;
   onStartQuickMatch: () => void;
   onStartHostLan: () => void;
 }
@@ -45,7 +44,6 @@ interface UseConfirmLeaveMatchOptions {
  * clicking "Resume match" immediately navigates back into the saved match.
  */
 export function useConfirmLeaveMatch({
-  setCode,
   onStartQuickMatch,
   onStartHostLan,
 }: UseConfirmLeaveMatchOptions) {
@@ -53,8 +51,6 @@ export function useConfirmLeaveMatch({
   const transport = useTransport();
   const [pendingLeaveAction, setPendingLeaveAction] = useState<LobbyLeaveAction | null>(null);
 
-  const setCodeRef = useRef(setCode);
-  setCodeRef.current = setCode;
   const quickMatchRef = useRef(onStartQuickMatch);
   quickMatchRef.current = onStartQuickMatch;
   const hostLanRef = useRef(onStartHostLan);
@@ -69,12 +65,9 @@ export function useConfirmLeaveMatch({
         case 'join':
           transport.joinOnline(action.code, action.asSpectator ? { asSpectator: true } : undefined);
           return;
-        case 'create': {
-          const fresh = generateMatchCode();
-          setCodeRef.current(fresh);
-          transport.joinOnline(fresh);
+        case 'create':
+          transport.joinOnline(generateMatchCode());
           return;
-        }
         case 'quickMatch':
           quickMatchRef.current();
           return;

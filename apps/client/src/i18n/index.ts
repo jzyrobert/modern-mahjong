@@ -259,6 +259,7 @@ export interface MessageCatalog {
   waitShapeLabel: string;
   // Joining & connection problems
   waitingForGame: string;
+  connecting: string;
   connectingTo: string;
   reconnecting: string;
   connectionLost: string;
@@ -823,6 +824,7 @@ const EN: MessageCatalog = {
   shortcutsReplaySection: 'Replay playback',
   waitShapeLabel: 'Wait shape',
   waitingForGame: 'Waiting for the game to start…',
+  connecting: 'Connecting…',
   connectingTo: 'Connecting to',
   reconnecting: 'Reconnecting…',
   connectionLost: 'Connection lost',
@@ -1381,6 +1383,7 @@ const ZH_HK: MessageCatalog = {
   shortcutsReplaySection: '回放控制',
   waitShapeLabel: '叫糊型態',
   waitingForGame: '等待對局開始…',
+  connecting: '連線中…',
   connectingTo: '正在連線至',
   reconnecting: '重新連線中…',
   connectionLost: '連線已中斷',
@@ -1918,6 +1921,7 @@ const ZH_HANS: MessageCatalog = {
   shortcutsReplaySection: '回放控制',
   waitShapeLabel: '听牌形态',
   waitingForGame: '等待对局开始…',
+  connecting: '正在连接…',
   connectingTo: '正在连接到',
   reconnecting: '正在重新连接…',
   connectionLost: '连接已断开',

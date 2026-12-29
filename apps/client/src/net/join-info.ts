@@ -17,6 +17,14 @@ export type JoinInfo =
   /** `lesson` while the hand on the table is one that a tutorial lesson set up. */
   | { kind: 'solo'; lesson?: boolean };
 
+/** True when both lead to the same place at the same table: seated or watching. */
+export function isSameJoin(a: JoinInfo | null, b: JoinInfo): boolean {
+  if (a?.kind === 'online' && b.kind === 'online') {
+    return a.host === b.host && a.code === b.code && Boolean(a.spectate) === Boolean(b.spectate);
+  }
+  return a?.kind === 'lan' && b.kind === 'lan' && a.hostUrl === b.hostUrl && a.code === b.code;
+}
+
 /** The match code we stamp into the recorder header for a given join.
  *  Solo sessions don't have a server-assigned code, so they all share
  *  the sentinel `'SOLO'`. */

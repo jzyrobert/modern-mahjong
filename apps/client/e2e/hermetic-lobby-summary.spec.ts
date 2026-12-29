@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Response } from '@playwright/test';
-import { EMPTY_LOBBY_SUMMARY, expect, test } from './_helpers';
+import { EMPTY_LOBBY_LIST, EMPTY_LOBBY_SUMMARY, expect, test } from './_helpers';
 
 /**
  * Verifies the default external worker route stubs registered in `_helpers.ts`:
@@ -15,6 +15,8 @@ import { EMPTY_LOBBY_SUMMARY, expect, test } from './_helpers';
  *   4. External `/stats/event` beacons receive `204` with CORS headers without
  *      escaping to the network.
  *   5. Contexts created via `browser.newContext()` inherit the same stub.
+ *   6. The open-room list (`/lobbies`, filtered or not) comes back empty and an
+ *      unknown room's preview (`/lobbies/:code`) as `404`, unless a spec answers.
  */
 
 function isWorkersDev(rawUrl: string): boolean {
@@ -182,6 +184,60 @@ test.describe('Hermetic external worker route stubs', () => {
     expect(pwRes.headers()['access-control-allow-origin']).toBe('*');
     expect(await pwRes.serverAddr()).toBeNull();
     expect(errors).toEqual([]);
+  });
+
+  test('Browse finds no rooms and an unknown room has no preview, without escaping', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (e) => pageErrors.push(String(e)));
+    const external = (path: string) =>
+      page.waitForResponse(
+        (res) => isWorkersDev(res.url()) && new URL(res.url()).pathname === path,
+      );
+
+    const preview = external('/lobbies/ABCDE');
+    await page.goto('/?join=ABCDE');
+    const previewRes = await preview;
+    expect(previewRes.status()).toBe(404);
+    expect(previewRes.headers()['access-control-allow-origin']).toBe('*');
+    expect(await previewRes.serverAddr()).toBeNull();
+    await expect(page.getByTestId('invite-room-preview')).toHaveCount(0);
+
+    const list = external('/lobbies');
+    await page.getByRole('button', { name: 'Browse open lobbies' }).click();
+    const listRes = await list;
+    expect(listRes.status()).toBe(200);
+    expect(listRes.headers()['access-control-allow-origin']).toBe('*');
+    expect(await listRes.json()).toEqual(EMPTY_LOBBY_LIST);
+    expect(await listRes.serverAddr()).toBeNull();
+
+    // Filters travel in the query, and the page must be allowed to read the answer.
+    const filtered = await page.evaluate(
+      async (url) => {
+        const res = await fetch(url);
+        return res.json();
+      },
+      `${new URL(listRes.url()).origin}/lobbies?faanMin=3`,
+    );
+    expect(filtered).toEqual(EMPTY_LOBBY_LIST);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('per-spec page.route overrides the default /lobbies stub (LIFO)', async ({ page }) => {
+    await page.route(
+      (url) => url.pathname === '/lobbies',
+      (route) =>
+        route.fulfill({
+          status: 503,
+          headers: { 'Access-Control-Allow-Origin': '*' },
+          json: { error: 'lobbies unavailable' },
+        }),
+    );
+    await page.goto('/');
+    const list = page.waitForResponse((res) => new URL(res.url()).pathname === '/lobbies');
+    await page.getByRole('button', { name: 'Browse open lobbies' }).click();
+    expect((await list).status()).toBe(503);
   });
 
   test('browser.newContext() inherits external /lobbies/summary stub', async ({ browser }) => {
