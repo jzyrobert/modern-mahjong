@@ -417,6 +417,20 @@ test.describe('classic coach-marks: chrome avoidance (phone)', () => {
         return l ? `${l.placement.kind}:${l.solid}:${l.placement.notch !== null}` : 'none';
       })
       .toBe('below:true:true');
+    // The card docks by the ring's final place while the ring still eases there.
+    let lastRing = '';
+    await expect
+      .poll(
+        async () => {
+          const box = await ring.boundingBox();
+          const now = JSON.stringify(box);
+          const still = box !== null && now === lastRing;
+          lastRing = now;
+          return still;
+        },
+        { intervals: [100] },
+      )
+      .toBe(true);
     // Snug: the card docks CARD_GAP under the ring and covers the dimmed
     // rules summary itself, instead of floating 90 px below with the notch
     // aimed at them (round-4 critic, issue 2).
