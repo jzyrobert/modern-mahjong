@@ -71,23 +71,45 @@ export function LearnMahjongCta({
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
-        gap: compact ? 9 : 12,
-        paddingHorizontal: compact ? 12 : 14,
-        paddingVertical: 10,
+        gap: compact ? 8 : 12,
+        paddingHorizontal: compact ? 10 : 14,
+        paddingVertical: compact ? 5 : 10,
         borderRadius: 12,
-        minHeight: 48,
+        minHeight: compact ? 44 : 48,
         backgroundColor: pressed ? MENU.jadeHi : '#17392E',
         borderWidth: 1,
         borderColor: hovered ? MENU.goldEdge : MENU.hairline,
         ...HOVER_TRANSITION,
       })}
     >
-      <TutorialIcon size={20} color={MENU.goldHi} />
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={[TYPE.sans, { color: MENU.text, fontSize: 15, fontWeight: '700' }]}>
+      <TutorialIcon size={compact ? 18 : 20} color={MENU.goldHi} />
+      <View style={{ flex: 1, gap: compact ? 0 : 2 }}>
+        <Text
+          style={[
+            TYPE.sans,
+            {
+              color: MENU.text,
+              fontSize: compact ? 14 : 15,
+              lineHeight: compact ? 17 : 20,
+              fontWeight: '700',
+            },
+          ]}
+        >
           {label}
         </Text>
-        {showContext ? <Text style={[TYPE.small, { color: MENU.text2 }]}>{context}</Text> : null}
+        {showContext ? (
+          <Text
+            style={[
+              TYPE.small,
+              {
+                color: MENU.text2,
+                ...(compact ? { fontSize: 11, lineHeight: 14 } : null),
+              },
+            ]}
+          >
+            {context}
+          </Text>
+        ) : null}
       </View>
       <ChevronRightIcon color={MENU.goldHi} />
     </Pressable>

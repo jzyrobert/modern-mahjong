@@ -13,12 +13,19 @@ import type { Locale, Terminology } from '../i18n';
 import { MATCH_MESSAGES } from '../i18n/match';
 import { safeStorage } from '../safeStorage';
 
+export interface QuickMatchStatus {
+  deadlineMs: number;
+  totalMs: number;
+}
+
 export interface LobbyState {
   players: PublicPlayer[];
   host: string | null;
   rules: RuleConfig;
   /** Live spectator count from the server. Older servers omit this; defaults to 0. */
   viewers?: number;
+  /** Active quick-match countdown & auto-bot-fill status when in a quick-match queue. */
+  matchmaking?: QuickMatchStatus | null;
 }
 
 /** Felt skin id — drives the table-surface gradient hue + chroma. */

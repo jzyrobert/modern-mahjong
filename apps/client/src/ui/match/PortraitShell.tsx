@@ -161,7 +161,7 @@ export function PortraitShell({
           alignItems: 'center',
           gap: 6,
           paddingHorizontal: 8,
-          paddingTop: 12,
+          paddingTop: 8,
           // Floor for chrome → first-row separation at the no-scroll
           // start state. Trimmed (8 → 2) so the self-player status
           // pill sits closer to the opponent identity strips below
@@ -205,26 +205,27 @@ export function PortraitShell({
           backgroundColor: felt.top,
         }}
       >
-        {/* Opponent strips — transparent dense rows (~28 px each) so the
-         *  shared discard pool gains the ~60 px previously consumed by
-         *  the OppHandStrip cream cards. Bot label sits next to the
-         *  name, before the flex spacer, so countdowns stay right-aligned
-         *  without competing for prominence with the player identity. */}
+        {/* Opponent strips — compact 3-column horizontal bar so the
+         *  shared discard pool gains ~40-50 px vertically when 0-1
+         *  melds are exposed, while wrapping melds cleanly inside each
+         *  seat column on narrow 320 px viewports. */}
         {byPosition ? (
-          <View style={{ flexDirection: 'column', gap: 3 }}>
+          <View style={{ flexDirection: 'row', gap: 4 }}>
             {OPP_PLAYING_ORDER.map((pos) => {
               const placement = byPosition[pos];
               const seatAbout = aboutToDraw && nextDrawerSeat === placement.seat;
               return (
-                <DenseOppRow
-                  key={pos}
-                  placement={placement}
-                  state={state}
-                  lobby={lobby}
-                  aboutToDraw={seatAbout}
-                  drawCountdown={seatAbout ? drawCountdown : null}
-                  turnCountdown={turnCountdown}
-                />
+                <View key={pos} style={{ flex: 1, minWidth: 0 }}>
+                  <DenseOppRow
+                    placement={placement}
+                    state={state}
+                    lobby={lobby}
+                    aboutToDraw={seatAbout}
+                    drawCountdown={seatAbout ? drawCountdown : null}
+                    turnCountdown={turnCountdown}
+                    compact
+                  />
+                </View>
               );
             })}
           </View>
@@ -250,7 +251,7 @@ export function PortraitShell({
           // `paddingTop` stays small so its border sits close to
           // its first content row (YOUR MELDS, claim bar, hand,
           // …).
-          paddingBottom: 8,
+          paddingBottom: 6,
           backgroundColor: felt.top,
           // Relative parent for the absolute-positioned tsumo /
           // gang overlay below — the overlay anchors to the bottom
@@ -329,7 +330,7 @@ export function PortraitShell({
           // rather than floating in dead felt.
           paddingTop: 4,
           paddingBottom: 4,
-          gap: short ? 4 : 8,
+          gap: 4,
           backgroundColor: felt.top,
           borderTopColor: MENU.hairline,
           borderTopWidth: 1,
@@ -409,7 +410,7 @@ export function PortraitShell({
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 8,
+            gap: 4,
             flexWrap: 'wrap',
           }}
         >

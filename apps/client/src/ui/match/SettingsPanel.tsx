@@ -65,8 +65,9 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   // In a short viewport the scroll fade would obscure the table selector
   // below the preview. Keep the choice in view even at 320 px high.
   const lowSheet = height < 400;
+  const compactPhone = !isDesktop && height < 760;
   const besidePreview = lowSheet && width >= 520;
-  const previewHeight = shortSheet ? 170 : isDesktop ? 236 : 206;
+  const previewHeight = shortSheet ? 170 : isDesktop ? 236 : compactPhone ? 176 : 206;
   const staticPreview = <StaticPreview felt={settings.felt} tileBack={settings.tileBack} />;
 
   return (
@@ -81,14 +82,14 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
         testID="settings-panel"
         contentContainerStyle={{
           padding: isDesktop ? 18 : 14,
-          paddingBottom: 28,
-          gap: shortSheet ? 16 : 22,
+          paddingBottom: 24,
+          gap: shortSheet ? 14 : compactPhone ? 16 : 22,
         }}
       >
         <View
           style={{
             flexDirection: besidePreview ? 'row' : lowSheet ? 'column-reverse' : 'column',
-            gap: shortSheet ? 16 : 22,
+            gap: shortSheet ? 14 : compactPhone ? 16 : 22,
           }}
         >
           <View style={besidePreview ? { width: '43%', justifyContent: 'center' } : undefined}>
@@ -262,7 +263,15 @@ function Section({
 }) {
   return (
     <View style={{ gap: 10 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 6,
+        }}
+      >
         <Text
           style={{
             fontSize: 11,
@@ -450,6 +459,8 @@ function Segment<T extends string>({
       {...hoverProps}
       style={({ pressed }) => ({
         flex: 1,
+        minWidth: 0,
+        paddingHorizontal: 4,
         minHeight: compact ? 38 : 44,
         alignItems: 'center',
         justifyContent: 'center',
@@ -464,6 +475,7 @@ function Segment<T extends string>({
           fontWeight: selected ? '800' : '600',
           color: selected ? G.goldInk : 'rgba(255,255,255,0.78)',
           letterSpacing: 0.2,
+          textAlign: 'center',
         }}
       >
         {o.label}

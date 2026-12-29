@@ -73,7 +73,7 @@ const LANDSCAPE_ROW_MIN_W = 184;
  * resized the hero canvas — a re-fit of the rack — under the finger.
  */
 export function portraitHeroBandHeight(viewportHeight: number): number {
-  return Math.min(172, Math.max(112, Math.round(viewportHeight * 0.17)));
+  return Math.min(132, Math.max(104, Math.round(viewportHeight * 0.15)));
 }
 
 interface MobileLobbyProps {
@@ -316,7 +316,7 @@ export function MobileLobby({
     <>
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: 24 }}
+        contentContainerStyle={{ paddingBottom: 10 }}
         stickyHeaderIndices={[0]}
       >
         <AppBar
@@ -326,11 +326,11 @@ export function MobileLobby({
           onOpenSettings={onOpenSettings}
         />
         <Main>
-          <View style={{ paddingHorizontal: 16, paddingTop: 14 }}>
+          <View style={{ paddingHorizontal: 12, paddingTop: 6 }}>
             <TitleBlock size="md" align="center" />
             <HeroBandSlot style={{ height: heroBandHeight }} />
           </View>
-          <View style={{ padding: 12, gap: 10 }}>
+          <View style={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: 4, gap: 7 }}>
             <LearnMahjongCta compact />
             {noticeBanner}
             <Reveal index={0}>{practiceCard}</Reveal>
@@ -385,7 +385,7 @@ function AppBar({
         alignItems: 'center',
         gap: 6,
         paddingHorizontal: 10,
-        paddingVertical: 8,
+        paddingVertical: 6,
         ...glass({ quiet: true, radius: 0, flat: true }),
         backgroundColor: MENU.glassSolid,
         borderWidth: 0,
@@ -502,16 +502,16 @@ function SecondaryRow({
           flexDirection: 'row',
           alignItems: 'center',
           gap: 10,
-          paddingHorizontal: 12,
-          paddingVertical: 10,
-          minHeight: 56,
+          paddingHorizontal: 10,
+          paddingVertical: 6,
+          minHeight: 48,
           borderRadius: PHONE_RADIUS,
           backgroundColor: pressed ? MENU.fillHi : 'transparent',
           ...HOVER_TRANSITION,
           transform: [{ scale: pressed ? 0.98 : 1 }],
         })}
       >
-        <IconSwatch icon={icon} size={34} />
+        <IconSwatch icon={icon} size={30} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text
             style={[

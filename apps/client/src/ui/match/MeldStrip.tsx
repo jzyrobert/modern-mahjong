@@ -56,7 +56,15 @@ export function MeldStrip({
   };
   if (melds.length === 0) return null;
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: tileWidth <= 10 ? 4 : 6,
+        minWidth: 0,
+        maxWidth: '100%',
+      }}
+    >
       {melds.map((meld, i) => {
         const faceDown = meld.kind === 'gang-concealed' && !revealConcealed;
         return (

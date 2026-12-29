@@ -22,7 +22,7 @@ interface TitleBlockProps {
   tagline?: boolean;
 }
 
-const HEADING_SIZE = { lg: 52, md: 36, sm: 21 } as const;
+const HEADING_SIZE = { lg: 52, md: 32, sm: 21 } as const;
 
 /**
  * Legibility for the title copy: the hero is laid out *below* the
@@ -55,7 +55,7 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
         alignSelf: center ? 'center' : 'flex-start',
         alignItems: center ? 'center' : 'flex-start',
         maxWidth: '100%',
-        gap: size === 'lg' ? 6 : 5,
+        gap: size === 'lg' ? 6 : size === 'md' ? 3 : 5,
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -78,7 +78,7 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
           style={[
             heading(h),
             TITLE_SHADOW,
-            { flexShrink: 1, lineHeight: Math.round(h * (size === 'md' ? 1.25 : 1.15)) },
+            { flexShrink: 1, lineHeight: Math.round(h * 1.15) },
             center ? { textAlign: 'center' } : null,
           ]}
         >
@@ -111,8 +111,8 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
             TYPE.body,
             TITLE_SHADOW,
             {
-              fontSize: size === 'lg' ? 14 : 12.5,
-              lineHeight: size === 'lg' ? 20 : 18,
+              fontSize: size === 'lg' ? 14 : 11.5,
+              lineHeight: size === 'lg' ? 20 : 15,
               maxWidth: 520,
               textAlign: center ? 'center' : 'left',
             },

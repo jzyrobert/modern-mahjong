@@ -12,7 +12,7 @@ import { linkedServer } from './linked-server';
  * `transport-context.tsx`'s React surface.
  */
 export type JoinInfo =
-  | { kind: 'online'; host: string; code: string; spectate?: boolean }
+  | { kind: 'online'; host: string; code: string; spectate?: boolean; quickMatch?: boolean }
   | { kind: 'lan'; hostUrl: string; code: string }
   /** `lesson` while the hand on the table is one that a tutorial lesson set up. */
   | { kind: 'solo'; lesson?: boolean };

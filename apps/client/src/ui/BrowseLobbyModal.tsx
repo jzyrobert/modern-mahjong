@@ -57,7 +57,10 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
     flexShrink: 1,
     gap: 6,
   } as const;
-  const compactChip = { paddingHorizontal: stackRowActions ? 6 : 10 };
+  const compactChip = {
+    paddingHorizontal: stackRowActions ? 6 : 10,
+    ...(compact ? { minHeight: 44, minWidth: 44 } : null),
+  };
 
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -123,8 +126,8 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
           showsVerticalScrollIndicator
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
-            padding: compact ? 14 : 18,
-            gap: compact ? 10 : 12,
+            padding: compact ? 12 : 18,
+            gap: compact ? 8 : 12,
           }}
         >
           <View
@@ -149,13 +152,14 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
                 label={t.lobbyFilterOpenSeats}
                 active={openOnly}
                 role="checkbox"
+                {...(compact ? { style: { minHeight: 44 } } : null)}
                 testID="lobby-filter-open-seats"
                 onPress={() => setOpenOnly((v) => !v)}
               />
               {filtered ? (
                 <GlassButton
                   size="sm"
-                  style={{ minHeight: 40 }}
+                  style={{ minHeight: 44 }}
                   onPress={() => {
                     setOpenOnly(false);
                     setFaanFilter('any');
@@ -330,7 +334,16 @@ function LobbyRow({ lobby, stacked, onJoin, onWatch }: LobbyRowProps) {
       <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <Text
-            style={[TYPE.sans, { fontSize: 15, fontWeight: '700', color: MENU.text }]}
+            style={[
+              TYPE.sans,
+              {
+                fontSize: 15,
+                fontWeight: '700',
+                color: MENU.text,
+                flexShrink: 1,
+                maxWidth: '100%',
+              },
+            ]}
             numberOfLines={1}
           >
             {lobby.hostName ?? t.browseNoHost}

@@ -179,6 +179,8 @@ export function buildHeroScene(ctx: SceneContext, opts: HeroSceneOptions): Scene
   // logs a deprecation warning on the first shadow pass; pick the
   // supported filter up front so the console stays clean.
   renderer.shadowMap.type = PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
 
   let frame = heroFrame();
   const fit = (bandW: number, bandH: number): MenuLayout =>
@@ -666,6 +668,7 @@ export function buildHeroScene(ctx: SceneContext, opts: HeroSceneOptions): Scene
         wrote = true;
         pool.markDirty();
         pool.commit();
+        renderer.shadowMap.needsUpdate = true;
       }
       if (globalThis.__MAHJONG_MENU_INTRO__ === 'running' && !heroLive) {
         if (snap || now >= settleAt) {
@@ -688,8 +691,10 @@ export function buildHeroScene(ctx: SceneContext, opts: HeroSceneOptions): Scene
       // frame is re-read too (the desktop band is `flex: 1`).
       frame = heroFrame();
       applyLayout(width, height, performance.now());
+      renderer.shadowMap.needsUpdate = true;
     },
     dispose() {
+      renderer.shadowMap.autoUpdate = true;
       unsubOccluders();
       if (settleWakeTimer !== null) {
         clearTimeout(settleWakeTimer);

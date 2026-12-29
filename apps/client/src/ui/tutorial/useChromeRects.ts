@@ -134,19 +134,45 @@ export function useChromeRects({
     }
     let disposed = false;
     let raf = 0;
+    let id: ReturnType<typeof setInterval> | null = null;
+    let soon: ReturnType<typeof setTimeout> | null = null;
+    let afterHud: ReturnType<typeof setTimeout> | null = null;
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
     stableCountRef.current = { key: stepKey, count: 0 };
     setScanState((prev) =>
       prev.key === stepKey && prev.count === 0 ? prev : { key: stepKey, count: 0 },
     );
+    const clearPolling = () => {
+      if (id !== null) {
+        clearInterval(id);
+        id = null;
+      }
+    };
+    const clearOneShots = () => {
+      if (soon !== null) {
+        clearTimeout(soon);
+        soon = null;
+      }
+      if (afterHud !== null) {
+        clearTimeout(afterHud);
+        afterHud = null;
+      }
+    };
+    const ensurePolling = () => {
+      if (disposed || isHidden() || id !== null) return;
+      id = setInterval(() => {
+        if (!isHidden()) scan();
+      }, RESCAN_MS);
+    };
     const scheduleFrame = () => {
-      if (disposed || raf !== 0) return;
+      if (disposed || raf !== 0 || isHidden()) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        if (!disposed) scan();
+        if (!disposed && !isHidden()) scan();
       });
     };
     const scan = () => {
-      if (disposed) return;
+      if (disposed || isHidden()) return;
       const o = originRef.current()?.getBoundingClientRect();
       const next = collectChromeRects({
         doc: document,
@@ -191,26 +217,60 @@ export function useChromeRects({
           ? prev
           : { key: stepKey, count: nextCount },
       );
-      if (nextCount < SCANS_TRACKED) scheduleFrame();
+      if (inPlace && nextCount >= SCANS_TRACKED) {
+        clearPolling();
+      } else {
+        ensurePolling();
+        if (nextCount < SCANS_TRACKED) scheduleFrame();
+      }
     };
     scanRef.current = scan;
-    scan();
-    // Follow-up scans past the 200 ms `.mj-hud-fade` window ensure any
-    // late-starting entrance animation or route/hand transition is picked
-    // up promptly rather than waiting for `RESCAN_MS`.
-    const soon = setTimeout(scan, 120);
-    const afterHud = setTimeout(scan, 240);
-    const id = setInterval(scan, RESCAN_MS);
+    const armOneShots = () => {
+      if (disposed || isHidden()) return;
+      if (soon === null) {
+        soon = setTimeout(() => {
+          soon = null;
+          scan();
+        }, 120);
+      }
+      if (afterHud === null) {
+        afterHud = setTimeout(() => {
+          afterHud = null;
+          scan();
+        }, 240);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (isHidden()) {
+        if (raf !== 0) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+        clearOneShots();
+        clearPolling();
+      } else {
+        scan();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    if (!isHidden()) {
+      scan();
+      // Follow-up scans past the 200 ms `.mj-hud-fade` window ensure any
+      // late-starting entrance animation or route/hand transition is picked
+      // up promptly rather than waiting for `RESCAN_MS`.
+      armOneShots();
+    }
     return () => {
       disposed = true;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       if (raf !== 0) cancelAnimationFrame(raf);
-      clearTimeout(soon);
-      clearTimeout(afterHud);
-      clearInterval(id);
+      clearOneShots();
+      clearPolling();
     };
   }, [active, targetId, stepKey, viewport]);
 
   useEffect(() => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     scanRef.current(settledRect, focusBand);
   }, [settledRect, focusBand]);
 

@@ -26,6 +26,8 @@ import { logEvent } from './log.js';
 
 export const STALE_MS = 5 * 60 * 1000;
 export const MAX_LOBBIES = 500;
+export const QUICK_MATCH_RESERVATION_TTL_MS = 15_000;
+export const QUICK_MATCH_PENDING_JOIN_TTL_MS = 4_500;
 /** Cloudflare Durable Object `storage.delete(string[])` hard batch limit. */
 const MAX_STORAGE_DELETE_BATCH = 128;
 
@@ -51,8 +53,30 @@ interface Entry {
   updatedAt: number;
 }
 
+interface PendingQuickMatchReservation {
+  faanMin: 0 | 1 | 3 | 5 | undefined;
+  reservedUntil: number;
+  pendingSeats: number;
+}
+
+interface PendingJoinTracker {
+  lastHumanCount: number;
+  expiries: number[];
+}
+
+interface PendingFaanGrace {
+  faanMin: 0 | 1 | 3 | 5;
+  expiresAt: number;
+}
+
 export class LobbyRegistry implements DurableObject {
   private entries = new Map<string, Entry>();
+  /** In-memory only: never persisted to `state.storage`. */
+  private pendingQuickMatch = new Map<string, PendingQuickMatchReservation>();
+  /** In-memory only: never persisted to `state.storage`. */
+  private pendingJoins = new Map<string, PendingJoinTracker>();
+  /** In-memory only: temporary faanMin grace window until client `setRules` registers. */
+  private pendingFaanGrace = new Map<string, PendingFaanGrace>();
   private pruneStats: LobbyPruneStats = {
     totalStalePruned: 0,
     totalCapEvicted: 0,
@@ -108,8 +132,10 @@ export class LobbyRegistry implements DurableObject {
         return new Response('bad body', { status: 400 });
       }
       const now = Date.now();
-      const entry: Entry = { summary: body.summary as LobbySummary, updatedAt: now };
+      const summary = body.summary as LobbySummary;
+      const entry: Entry = { summary, updatedAt: now };
       this.entries.set(body.code, entry);
+      this.onRegisterPending(body.code, summary, now);
       await this.state.storage.put(body.code, entry);
       await this.enforceCap(now);
       await this.scheduleNextPruneAlarm();
@@ -126,6 +152,9 @@ export class LobbyRegistry implements DurableObject {
         return new Response('bad body', { status: 400 });
       }
       this.entries.delete(body.code);
+      this.pendingQuickMatch.delete(body.code);
+      this.pendingJoins.delete(body.code);
+      this.pendingFaanGrace.delete(body.code);
       await this.state.storage.delete(body.code);
       return new Response('ok');
     }
@@ -314,31 +343,74 @@ export class LobbyRegistry implements DurableObject {
     }
 
     const faanMin = parsed.data.faanMin;
-    await this.evictStale(Date.now(), 'quick_match');
+    const now = Date.now();
+    await this.evictStale(now, 'quick_match');
+    this.prunePending(now);
 
-    // Find open waiting lobbies with at least one free seat and matching faanMin.
-    // Prefer rooms with more humans already waiting (closest to launching), then
-    // most recently updated, then alphabetical code for deterministic selection.
+    // Find open waiting lobbies with at least one free seat (accounting for
+    // short-lived pending joins) and matching faanMin. Exclude private/manual
+    // rooms (`s.quickMatch === false`), while keeping legacy `undefined` fixtures eligible.
     const candidates = [...this.entries.values()].filter((e) => {
       const s = e.summary;
       if (s.isInProgress) return false;
+      if (s.quickMatch === false) return false;
       if (s.humanCount <= 0) return false;
-      if (s.humanCount + s.botCount >= s.totalSeats) return false;
-      if (faanMin !== undefined && s.rules.faanMin !== faanMin) return false;
+      const activeJoins = this.activePendingJoinCount(s.code, now);
+      if (s.humanCount + s.botCount + activeJoins >= s.totalSeats) return false;
+      const effectiveFaanMin = this.effectiveFaanMinFor(s, now);
+      if (faanMin !== undefined && effectiveFaanMin !== faanMin) return false;
       return true;
     });
 
-    candidates.sort(
-      (a, b) =>
+    candidates.sort((a, b) => {
+      const aTotal = a.summary.humanCount + this.activePendingJoinCount(a.summary.code, now);
+      const bTotal = b.summary.humanCount + this.activePendingJoinCount(b.summary.code, now);
+      return (
+        bTotal - aTotal ||
         b.summary.humanCount - a.summary.humanCount ||
         b.updatedAt - a.updatedAt ||
-        a.summary.code.localeCompare(b.summary.code),
-    );
+        a.summary.code.localeCompare(b.summary.code)
+      );
+    });
 
     const best = candidates[0];
     if (best) {
+      this.addPendingJoin(best.summary.code, best.summary.humanCount, now);
       const resBody: QuickMatchResponse = {
         matchCode: best.summary.code,
+        created: false,
+      };
+      logEvent('info', 'quick_match', {
+        matchCode: resBody.matchCode,
+        created: false,
+        faanMin: faanMin ?? null,
+      });
+      return new Response(JSON.stringify(resBody), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+      });
+    }
+
+    // Check active in-memory reservations for rooms currently being joined so
+    // concurrent quick-match requests pair into the same room up to 4 seats.
+    const pendingCandidates = [...this.pendingQuickMatch.entries()].filter(([, res]) => {
+      if (now >= res.reservedUntil) return false;
+      if (res.pendingSeats >= 4) return false;
+      if (faanMin !== undefined && (res.faanMin ?? 0) !== faanMin) return false;
+      return true;
+    });
+    pendingCandidates.sort(
+      ([codeA, a], [codeB, b]) =>
+        b.pendingSeats - a.pendingSeats ||
+        b.reservedUntil - a.reservedUntil ||
+        codeA.localeCompare(codeB),
+    );
+    const bestPending = pendingCandidates[0];
+    if (bestPending) {
+      const [pendingCode, pendingRes] = bestPending;
+      pendingRes.pendingSeats += 1;
+      const resBody: QuickMatchResponse = {
+        matchCode: pendingCode,
         created: false,
       };
       logEvent('info', 'quick_match', {
@@ -355,7 +427,7 @@ export class LobbyRegistry implements DurableObject {
     let freshCode: string | null = null;
     for (let i = 0; i < 32; i++) {
       const candidate = this.codeGenerator();
-      if (!this.entries.has(candidate)) {
+      if (!this.entries.has(candidate) && !this.pendingQuickMatch.has(candidate)) {
         freshCode = candidate;
         break;
       }
@@ -367,6 +439,11 @@ export class LobbyRegistry implements DurableObject {
         headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
       });
     }
+    this.pendingQuickMatch.set(freshCode, {
+      faanMin,
+      reservedUntil: now + QUICK_MATCH_RESERVATION_TTL_MS,
+      pendingSeats: 1,
+    });
     const resBody: QuickMatchResponse = {
       matchCode: freshCode,
       created: true,
@@ -380,6 +457,126 @@ export class LobbyRegistry implements DurableObject {
       status: 200,
       headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
     });
+  }
+
+  private prunePending(now: number): void {
+    for (const [code, res] of this.pendingQuickMatch) {
+      if (now >= res.reservedUntil) {
+        this.pendingQuickMatch.delete(code);
+      }
+    }
+    for (const [code, tracker] of this.pendingJoins) {
+      tracker.expiries = tracker.expiries.filter((exp) => exp > now);
+      if (tracker.expiries.length === 0) {
+        this.pendingJoins.delete(code);
+      }
+    }
+    for (const [code, grace] of this.pendingFaanGrace) {
+      if (now >= grace.expiresAt) {
+        this.pendingFaanGrace.delete(code);
+      }
+    }
+  }
+
+  private effectiveFaanMinFor(summary: LobbySummary, now: number): number {
+    const grace = this.pendingFaanGrace.get(summary.code);
+    if (grace && now < grace.expiresAt && summary.rules.faanMin === 0) {
+      return grace.faanMin;
+    }
+    return summary.rules.faanMin;
+  }
+
+  private activePendingJoinCount(code: string, now: number): number {
+    const tracker = this.pendingJoins.get(code);
+    if (!tracker) return 0;
+    tracker.expiries = tracker.expiries.filter((exp) => exp > now);
+    if (tracker.expiries.length === 0) {
+      this.pendingJoins.delete(code);
+      return 0;
+    }
+    return tracker.expiries.length;
+  }
+
+  private addPendingJoin(code: string, currentHumanCount: number, now: number): void {
+    const existing = this.pendingJoins.get(code);
+    const expiry = now + QUICK_MATCH_PENDING_JOIN_TTL_MS;
+    if (existing) {
+      existing.expiries = existing.expiries.filter((exp) => exp > now);
+      existing.lastHumanCount = currentHumanCount;
+      existing.expiries.push(expiry);
+    } else {
+      this.pendingJoins.set(code, {
+        lastHumanCount: currentHumanCount,
+        expiries: [expiry],
+      });
+    }
+  }
+
+  private onRegisterPending(code: string, summary: LobbySummary, now: number): void {
+    const reserved = this.pendingQuickMatch.get(code);
+    if (reserved) {
+      this.pendingQuickMatch.delete(code);
+      if (
+        !summary.isInProgress &&
+        summary.quickMatch !== false &&
+        now < reserved.reservedUntil &&
+        summary.humanCount > 0
+      ) {
+        const remaining = Math.max(0, reserved.pendingSeats - summary.humanCount);
+        if (remaining > 0) {
+          const expiries: number[] = [];
+          const exp = now + QUICK_MATCH_PENDING_JOIN_TTL_MS;
+          for (let i = 0; i < remaining; i++) expiries.push(exp);
+          this.pendingJoins.set(code, {
+            lastHumanCount: summary.humanCount,
+            expiries,
+          });
+        }
+        if (
+          reserved.faanMin !== undefined &&
+          reserved.faanMin !== 0 &&
+          summary.rules.faanMin === 0 &&
+          summary.humanCount <= 1
+        ) {
+          this.pendingFaanGrace.set(code, {
+            faanMin: reserved.faanMin,
+            expiresAt: now + QUICK_MATCH_PENDING_JOIN_TTL_MS,
+          });
+        } else if (summary.rules.faanMin !== 0) {
+          this.pendingFaanGrace.delete(code);
+        }
+      } else {
+        this.pendingFaanGrace.delete(code);
+      }
+      return;
+    }
+
+    const grace = this.pendingFaanGrace.get(code);
+    if (
+      grace &&
+      (summary.isInProgress ||
+        summary.quickMatch === false ||
+        summary.rules.faanMin !== 0 ||
+        now >= grace.expiresAt)
+    ) {
+      this.pendingFaanGrace.delete(code);
+    }
+
+    const tracker = this.pendingJoins.get(code);
+    if (!tracker) return;
+    if (summary.isInProgress || summary.quickMatch === false) {
+      this.pendingJoins.delete(code);
+      return;
+    }
+    tracker.expiries = tracker.expiries.filter((exp) => exp > now);
+    if (summary.humanCount > tracker.lastHumanCount) {
+      const arrived = summary.humanCount - tracker.lastHumanCount;
+      tracker.expiries.splice(0, arrived);
+    }
+    tracker.lastHumanCount = summary.humanCount;
+    if (tracker.expiries.length === 0) {
+      this.pendingJoins.delete(code);
+    }
   }
 
   private async deleteStorageKeys(keys: string[]): Promise<void> {
@@ -416,6 +613,8 @@ export class LobbyRegistry implements DurableObject {
         typeof entry?.updatedAt === 'number' && Number.isFinite(entry.updatedAt);
       if (!validTimestamp || now - entry.updatedAt > STALE_MS) {
         this.entries.delete(code);
+        this.pendingJoins.delete(code);
+        this.pendingFaanGrace.delete(code);
         stale.push(code);
       }
     }
@@ -446,6 +645,8 @@ export class LobbyRegistry implements DurableObject {
       const code = byAge[i]?.[0];
       if (!code) break;
       this.entries.delete(code);
+      this.pendingJoins.delete(code);
+      this.pendingFaanGrace.delete(code);
       evictCodes.push(code);
     }
     if (evictCodes.length > 0) {

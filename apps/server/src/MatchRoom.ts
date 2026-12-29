@@ -15,6 +15,7 @@ interface MatchRoomEnv {
   LobbyRegistry?: DurableObjectNamespace;
   STATS?: D1Database;
   STATS_DB?: D1Database;
+  QUICK_MATCH_COUNTDOWN_MS?: string;
 }
 
 const STORAGE_KEY = 'session-snapshot';
@@ -131,7 +132,7 @@ function byteLengthOf(raw: WSMessage): number {
 export class MatchRoom extends Server {
   static override options = { hibernate: true };
 
-  private session = new MatchSession();
+  private session: MatchSession;
   private lastSummaryJSON: string | null = null;
   private lastSummarySentAt = 0;
   private mayBeRegisteredInLobby = false;
@@ -157,6 +158,20 @@ export class MatchRoom extends Server {
   private errorsReturned = 0;
   private rateLimitedCount = 0;
   private hibernationWakes = 0;
+
+  constructor(ctx: DurableObjectState, env: MatchRoomEnv) {
+    super(ctx, env as Cloudflare.Env);
+    const rawCountdown = env?.QUICK_MATCH_COUNTDOWN_MS;
+    const parsedCountdown =
+      typeof rawCountdown === 'string' && rawCountdown.trim().length > 0
+        ? Number(rawCountdown)
+        : Number.NaN;
+    this.session = new MatchSession(
+      Number.isFinite(parsedCountdown) && parsedCountdown >= 0
+        ? { quickMatchCountdownMs: parsedCountdown }
+        : undefined,
+    );
+  }
 
   /**
    * Match code, or `null` while nothing has named this instance yet:

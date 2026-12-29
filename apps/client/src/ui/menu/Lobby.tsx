@@ -217,7 +217,7 @@ export function Lobby() {
   const pairedButton = {
     flex: 1,
     paddingHorizontal: width < 1120 ? 4 : 8,
-    minHeight: sideways ? 40 : 44,
+    minHeight: 44,
   } as const;
   const size = sideways ? 'sm' : 'md';
   const join = () => {
@@ -232,10 +232,23 @@ export function Lobby() {
       icon={<GlobeIcon color={MENU.text} size={isPhone ? 18 : 20} />}
       testID="mode-online"
     >
-      <View style={{ gap: 6 }}>
-        <Text style={TYPE.label}>{t.matchCode}</Text>
-        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', alignItems: 'stretch' }}>
-          <View style={{ flexBasis: sideways ? 92 : 104, flexGrow: 1 }}>
+      <View style={{ gap: isPhone ? 4 : 6 }}>
+        {isPhone && !sideways ? null : <Text style={TYPE.label}>{t.matchCode}</Text>}
+        <View
+          style={{
+            flexDirection: 'row',
+            gap: isPhone ? 6 : 8,
+            flexWrap: isPhone && !sideways ? 'nowrap' : 'wrap',
+            alignItems: 'stretch',
+          }}
+        >
+          <View
+            style={
+              isPhone && !sideways
+                ? { flex: 1, minWidth: 0 }
+                : { flexBasis: sideways ? 92 : 104, flexGrow: 1 }
+            }
+          >
             <MenuTextField
               label={t.matchCode}
               hideLabel
@@ -246,7 +259,6 @@ export function Lobby() {
               mono
               maxLength={5}
               autoCapitalize="characters"
-              compact={sideways}
             />
           </View>
           <GoldButton
@@ -254,7 +266,16 @@ export function Lobby() {
             onPress={join}
             disabled={code.length !== 5}
             size={size}
-            style={{ flexBasis: sideways ? 58 : 106, flexGrow: 1, paddingHorizontal: 5 }}
+            style={
+              isPhone && !sideways
+                ? { flexShrink: 0, minWidth: 100, paddingHorizontal: 10 }
+                : {
+                    flexBasis: sideways ? 58 : 106,
+                    flexGrow: 1,
+                    paddingHorizontal: 5,
+                    minHeight: 44,
+                  }
+            }
             occlude
           >
             {sideways && width < 740 ? t.browseJoin : t.joinMatch}
@@ -271,11 +292,11 @@ export function Lobby() {
           {isPhone ? t.inviteReadyShort(code) : t.inviteReady(code)}
         </Text>
       ) : null}
-      <View style={{ gap: 8 }}>
+      <View style={{ gap: isPhone ? 6 : 8 }}>
         <GlassButton
           full
           tone="jade"
-          style={{ minHeight: sideways ? 40 : 44 }}
+          style={{ minHeight: 44 }}
           size={size}
           testID="quick-match-button"
           disabled={quickMatching}
@@ -285,7 +306,7 @@ export function Lobby() {
         >
           {quickMatching ? t.findingMatch : t.quickMatch}
         </GlassButton>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flexDirection: 'row', gap: isPhone ? 6 : 8 }}>
           <GlassButton
             size={size}
             accessibilityLabel={t.createNewMatch}
@@ -331,7 +352,7 @@ export function Lobby() {
       testID="mode-practice"
     >
       {isPhone ? (
-        <Text style={[TYPE.small, { lineHeight: 17, color: MENU.text2 }]}>
+        <Text style={[TYPE.small, { fontSize: 11.5, lineHeight: 15, color: MENU.text2 }]}>
           {t.threeBots.lead}
           {m.botName[skills[0]]}
           {t.threeBots.comma}
@@ -350,7 +371,7 @@ export function Lobby() {
           </View>
         </View>
       )}
-      <View style={{ gap: 8, flexGrow: 1, justifyContent: 'flex-end' }}>
+      <View style={{ gap: isPhone ? 6 : 8, flexGrow: 1, justifyContent: 'flex-end' }}>
         {resumeMatch ? (
           <GoldButton full size={size} testID="resume-match-button" onPress={resumeMatch} occlude>
             {t.resumeMatch}
@@ -361,13 +382,13 @@ export function Lobby() {
           full
           size={size}
           onPress={() => runOrConfirmLeave({ kind: 'solo' })}
-          style={{ minHeight: sideways ? 40 : 44 }}
+          style={{ minHeight: 44 }}
           icon={<DiceIcon color={resumeMatch ? MENU.goldHi : MENU.goldInk} size={17} />}
           occlude
         >
           {t.playVsBots}
         </PlayButton>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flexDirection: 'row', gap: isPhone ? 6 : 8 }}>
           <GlassButton
             size={size}
             style={pairedButton}
@@ -772,7 +793,7 @@ export function Footer({
         maxWidth: '100%',
         flexWrap: inline ? 'wrap' : 'nowrap',
         columnGap: 22,
-        marginTop: inline ? 10 : compact ? 12 : 16,
+        marginTop: inline ? 10 : compact ? 4 : 16,
         paddingHorizontal: compact ? 12 : 24,
       }}
     >
@@ -795,8 +816,17 @@ export function Footer({
           </a>
         </View>
       ) : null}
-      {inline ? (
-        <Text style={[TYPE.small, { textAlign: align, flexShrink: 1 }]}>
+      {inline || compact ? (
+        <Text
+          style={[
+            TYPE.small,
+            {
+              textAlign: align,
+              flexShrink: 1,
+              ...(compact ? { fontSize: 11, lineHeight: 15 } : null),
+            },
+          ]}
+        >
           {t.soundCredit(SOUND_SITE)} · {t.assetCredit}
         </Text>
       ) : (

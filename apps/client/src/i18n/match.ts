@@ -108,6 +108,10 @@ const EN = {
   startMatch: 'Start match',
   leave: 'Leave',
   fillSeats: 'Fill every seat with a player or a bot before starting.',
+  quickMatchQueue: 'Quick Match',
+  quickMatchCountdown: (seconds: number) => `Starting in ${seconds}s`,
+  quickMatchBotFillNote: 'Bots will fill any open seats when time runs out.',
+  cancel: 'Cancel',
 
   // Rules
   rules: 'Rules',
@@ -483,6 +487,10 @@ const ZH_HK: MatchMessages = {
   startMatch: '開始對局',
   leave: '離開',
   fillSeats: '開始前，每個座位都要有玩家或電腦。',
+  quickMatchQueue: '快速配對',
+  quickMatchCountdown: (seconds) => `${seconds} 秒後開始`,
+  quickMatchBotFillNote: '倒數結束時，空位會由電腦補上。',
+  cancel: '取消',
 
   rules: '規則',
   showRules: '顯示規則',
@@ -816,6 +824,10 @@ const ZH_HANS: MatchMessages = {
   startMatch: '开始对局',
   leave: '离开',
   fillSeats: '开始前，每个座位都要有玩家或电脑。',
+  quickMatchQueue: '快速匹配',
+  quickMatchCountdown: (seconds) => `${seconds} 秒后开始`,
+  quickMatchBotFillNote: '倒计时结束时，空位将由电脑补上。',
+  cancel: '取消',
 
   rules: '规则',
   showRules: '显示规则',

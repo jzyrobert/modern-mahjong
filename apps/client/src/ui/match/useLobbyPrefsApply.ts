@@ -23,9 +23,9 @@ export function useLobbyPrefsApply(
   onAction: (a: Action) => void,
 ): void {
   const seenLobby = useRef(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: everything else is read once, from the first lobby. Listing `rules` would run this again after each edit in the rule editor.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: everything else is read once, from the first lobby where our seat is known. Listing `rules` would run this again after each edit in the rule editor.
   useEffect(() => {
-    if (!lobby || seenLobby.current) return;
+    if (!lobby || seat === null || seenLobby.current) return;
     seenLobby.current = true;
     const othersSeated = lobby.players.some((p) => p.connected && !p.isBot && p.seat !== seat);
     if (!isSeatHost(lobby, seat) || othersSeated) return;
@@ -38,5 +38,5 @@ export function useLobbyPrefsApply(
     if (looksFresh && (live.faanMin !== faanMin || live.turnTimeoutMs !== turnTimeoutMs)) {
       onAction({ t: 'setRules', rules: { faanMin, turnTimeoutMs } });
     }
-  }, [lobby]);
+  }, [lobby, seat]);
 }

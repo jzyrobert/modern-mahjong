@@ -43,8 +43,8 @@ export function ModeCard({
       testID={testID}
       hover={false}
       style={{
-        padding: compact ? 14 : 18,
-        gap: compact ? 10 : 12,
+        padding: compact ? 10 : 18,
+        gap: compact ? 6 : 12,
         ...(accent
           ? {
               backgroundColor: '#102920',
@@ -107,17 +107,16 @@ export function CardHeader({
   trailing?: ReactNode | undefined;
 }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 10 : 12 }}>
-      <IconSwatch icon={icon} accent={accent} size={compact ? 34 : 40} />
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 8 : 12 }}>
+      <IconSwatch icon={icon} accent={accent} size={compact ? 30 : 40} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[TYPE.cardTitle, compact ? { fontSize: 15, lineHeight: 19 } : null]}>
+        <Text style={[TYPE.cardTitle, compact ? { fontSize: 14.5, lineHeight: 18 } : null]}>
           {title}
         </Text>
         <Text
           style={[
             TYPE.cardSubtitle,
-            compact ? { fontSize: 12, lineHeight: 16 } : null,
-            { marginTop: 2 },
+            compact ? { fontSize: 11.5, lineHeight: 15, marginTop: 1 } : { marginTop: 2 },
           ]}
         >
           {subtitle}

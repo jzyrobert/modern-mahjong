@@ -76,7 +76,7 @@ interface TransportContextValue {
    * server into spectator mode even when seats are open — drives the
    * lobby-browser "Watch" path.
    */
-  joinOnline: (code: string, opts?: { asSpectator?: boolean }) => void;
+  joinOnline: (code: string, opts?: { asSpectator?: boolean; quickMatch?: boolean }) => void;
   /** Request an open matching room (or create one) via `POST /quick-match` and join immediately. */
   quickMatch: (faanMin?: RuleConfig['faanMin']) => Promise<QuickMatchResult>;
   joinLan: (hostUrl: string, code: string) => void;
@@ -280,14 +280,36 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   );
 
   const openOnline = useCallback(
-    (code: string, opts: { asSpectator?: boolean; resetBackoff?: boolean } = {}) => {
+    (
+      code: string,
+      opts: {
+        asSpectator?: boolean;
+        quickMatch?: boolean;
+        faanMin?: RuleConfig['faanMin'];
+        resetBackoff?: boolean;
+      } = {},
+    ) => {
       stopLeakedLanHost();
       const spectate = opts.asSpectator === true;
+      const prev = reconnectInfoRef.current;
+      const quickMatch =
+        !spectate &&
+        (opts.quickMatch ??
+          (prev?.kind === 'online' && prev.code === code && !prev.spectate
+            ? prev.quickMatch
+            : undefined)) === true;
+      const faanMin = quickMatch ? opts.faanMin : undefined;
       if (opts.resetBackoff !== false) resetReconnectState();
       else clearReconnectTimer();
       const host = resolveServerHost();
-      const join = { kind: 'online', host, code } as const;
-      recordJoin(spectate ? { ...join, spectate } : join);
+      const join: JoinInfo = {
+        kind: 'online',
+        host,
+        code,
+        ...(spectate ? { spectate: true } : {}),
+        ...(quickMatch ? { quickMatch: true } : {}),
+      };
+      recordJoin(join);
       // Switching transports invalidates any prior solo snapshot — the
       // engine state about to arrive belongs to a different match.
       clearSoloSnapshot();
@@ -300,6 +322,12 @@ export function TransportProvider({ children }: { children: ReactNode }) {
           playerId: getPlayerId(),
           displayName: getDisplayName(),
           ...(spectate ? { spectate: true } : {}),
+          ...(quickMatch
+            ? {
+                quickMatch: true,
+                ...(faanMin !== undefined ? { faanMin } : {}),
+              }
+            : {}),
           ...(reconnectToken ? { reconnectToken } : {}),
         }),
         code,
@@ -309,7 +337,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   );
 
   const joinOnline = useCallback(
-    (code: string, opts?: { asSpectator?: boolean }) => {
+    (code: string, opts?: { asSpectator?: boolean; quickMatch?: boolean }) => {
       openOnline(code, { ...opts, resetBackoff: true });
     },
     [openOnline],
@@ -323,16 +351,21 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       quickMatchAbortRef.current = controller;
       const host = resolveServerHost();
       setResolvedHost(host);
+      const preferredFaanMin = faanMin ?? useGame.getState().settings.lobbyRulePrefs.faanMin;
       try {
         const result = await requestQuickMatch(host, {
-          faanMin,
+          faanMin: preferredFaanMin,
           ...(controller ? { signal: controller.signal } : {}),
         });
         if (joinSeqRef.current !== seq) {
           return { ok: false, errorCode: 'aborted' };
         }
         if (result.ok) {
-          openOnline(result.matchCode, { resetBackoff: true });
+          openOnline(result.matchCode, {
+            quickMatch: true,
+            faanMin: preferredFaanMin,
+            resetBackoff: true,
+          });
         }
         return result;
       } finally {
@@ -390,6 +423,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     if (info.kind === 'online') {
       openOnline(info.code, {
         ...(info.spectate ? { asSpectator: true } : {}),
+        ...(info.quickMatch ? { quickMatch: true } : {}),
         resetBackoff: true,
       });
     } else if (info.kind === 'lan') {
@@ -749,6 +783,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         if (latest.kind === 'online') {
           openOnline(latest.code, {
             ...(latest.spectate ? { asSpectator: true } : {}),
+            ...(latest.quickMatch ? { quickMatch: true } : {}),
             resetBackoff: false,
           });
         } else if (latest.kind === 'lan') {

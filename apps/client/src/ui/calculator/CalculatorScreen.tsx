@@ -308,7 +308,7 @@ export function CalculatorScreen() {
   const tightForm = compact || width >= 1024;
 
   const editor = (
-    <GlassCard hover={false} style={{ padding: compact ? 12 : 16, gap: 14 }}>
+    <GlassCard hover={false} style={{ padding: compact ? 12 : 16, gap: compact ? 10 : 14 }}>
       <View style={{ gap: 6 }}>
         <Text style={TYPE.label}>{t.calcNotationLabel}</Text>
         <View
@@ -583,7 +583,7 @@ export function CalculatorScreen() {
     <GlassCard
       testID="calculator-rules"
       hover={false}
-      style={{ padding: compact ? 14 : 18, gap: 12 }}
+      style={{ padding: compact ? 12 : 18, gap: compact ? 10 : 12 }}
     >
       <Text accessibilityRole="header" style={heading(22)}>
         {t.calcScoringOptions}
@@ -719,8 +719,8 @@ export function CalculatorScreen() {
       hover={false}
       testID="calculator-result"
       style={{
-        padding: compact ? 14 : 18,
-        gap: 12,
+        padding: compact ? 12 : 18,
+        gap: compact ? 10 : 12,
         borderColor: MENU.goldEdge,
         backgroundColor: '#112c23',
       }}
@@ -1211,7 +1211,7 @@ export function CalculatorScreen() {
     <GlassCard
       hover={false}
       testID="calculator-palette"
-      style={{ padding: compact ? 14 : 18, gap: 12 }}
+      style={{ padding: compact ? 12 : 18, gap: compact ? 10 : 12 }}
     >
       <View
         style={{
@@ -1306,7 +1306,8 @@ function CalculatorLayout({ editor, result, palette, rules }: CalculatorLayoutPr
   const { t } = useI18n();
   const { width } = useWindowDimensions();
   const wide = width >= 1024;
-  const gutter = width < 520 ? 14 : 24;
+  const compact = width < 520;
+  const gutter = compact ? 12 : 24;
   const scroll = useRef<ScrollView>(null);
   const origin = useRef<View>(null);
   const hand = useRef<View>(null);
@@ -1346,11 +1347,11 @@ function CalculatorLayout({ editor, result, palette, rules }: CalculatorLayoutPr
             alignSelf: 'center',
             width: '100%',
             paddingHorizontal: gutter,
-            paddingTop: 14,
-            paddingBottom: 32,
+            paddingTop: compact ? 10 : 14,
+            paddingBottom: compact ? 20 : 32,
           }}
         >
-          <View ref={origin} collapsable={false} style={{ gap: 14 }}>
+          <View ref={origin} collapsable={false} style={{ gap: compact ? 10 : 14 }}>
             <View role="banner" style={{ gap: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <BackButton testID="calculator-back-button" {...back} />
@@ -1437,6 +1438,7 @@ function CalculatorLayout({ editor, result, palette, rules }: CalculatorLayoutPr
                   style={({ pressed }) => ({
                     flex: 1,
                     minHeight: 44,
+                    paddingHorizontal: 4,
                     alignItems: 'center',
                     justifyContent: 'center',
                     borderRadius: 10,
@@ -1728,8 +1730,10 @@ function HandUpgradesSection({
               )}
               onPress={() => onApplyUpgrade(u)}
               style={({ pressed }) => ({
-                paddingHorizontal: 11,
-                paddingVertical: 6,
+                minHeight: 44,
+                justifyContent: 'center',
+                paddingHorizontal: 12,
+                paddingVertical: 8,
                 borderRadius: 999,
                 borderWidth: 1,
                 borderColor: MENU.goldEdge,
