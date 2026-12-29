@@ -189,6 +189,16 @@ export type WireStartHandAction = Omit<Extract<Action, { t: 'startHand' }>, 'wal
 /** Wire-level action union accepted inside `{ t: 'action', action }` client messages. */
 export type WireAction = Exclude<Action, { t: 'startHand' }> | WireStartHandAction;
 
+export interface QuickMatchStatus {
+  deadlineMs: number;
+  totalMs: number;
+}
+
+export const quickMatchStatusSchema = z.object({
+  deadlineMs: z.number(),
+  totalMs: z.number(),
+});
+
 export type ClientMessage =
   | {
       t: 'hello';
@@ -210,6 +220,16 @@ export type ClientMessage =
        * omitted for backwards compatibility with older clients.
        */
       protocolVersion?: number;
+      /**
+       * True when joining via Quick Match (activates quick-match countdown &
+       * bot fallback when joining an eligible waiting room).
+       */
+      quickMatch?: boolean;
+      /**
+       * Optional preferred minimum faan passed by Quick Match callers so the
+       * room's initial rules align before `setRules` arrives.
+       */
+      faanMin?: number;
     }
   | { t: 'action'; action: WireAction }
   | { t: 'chat'; text: string }
@@ -276,6 +296,10 @@ export type ServerMessage =
        * older servers.
        */
       viewers?: number;
+      /**
+       * Active quick-match countdown status, or null when inactive/cleared.
+       */
+      matchmaking?: QuickMatchStatus | null;
     }
   | { t: 'error'; code: string; detail?: string }
   | { t: 'pong' }
@@ -299,6 +323,8 @@ export const helloSchema = z.object({
   spectate: z.boolean().optional(),
   reconnectToken: z.string().min(1).max(128).optional(),
   protocolVersion: z.number().int().positive().optional(),
+  quickMatch: z.boolean().optional(),
+  faanMin: z.number().int().min(0).max(13).optional(),
 });
 
 export const chatSchema = z.object({
@@ -661,6 +687,7 @@ export const serverMessageSchema = z.discriminatedUnion('t', [
     host: z.string().nullable(),
     rules: ruleConfigSchema,
     viewers: z.number().int().min(0).optional(),
+    matchmaking: quickMatchStatusSchema.nullable().optional(),
   }),
   z.object({
     t: z.literal('error'),
@@ -704,6 +731,10 @@ export interface LobbySummary {
   matchLength?: 'endless' | 'east' | 'full';
   payoutMode?: 'linear' | 'hk-exponential';
   extendedYaku?: boolean;
+  /** True when the room was opened as a Quick Match room; false for private/manual rooms. */
+  quickMatch?: boolean;
+  /** Server epoch ms deadline for an active quick-match countdown, if any. */
+  quickMatchDeadlineMs?: number;
 }
 
 export const lobbySummarySchema = z.object({
@@ -718,6 +749,8 @@ export const lobbySummarySchema = z.object({
   matchLength: matchLengthSchema.optional(),
   payoutMode: payoutModeSchema.optional(),
   extendedYaku: z.boolean().optional(),
+  quickMatch: z.boolean().optional(),
+  quickMatchDeadlineMs: z.number().optional(),
 });
 
 /** Aggregate live lobby/player/spectator counts served by `GET /lobbies/summary`. */

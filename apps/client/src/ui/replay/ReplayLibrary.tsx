@@ -560,13 +560,13 @@ export function ReplayLibrary() {
                                 accessibilityLabel={`${t.replaysDownloadJson} ${title ?? item.id}`}
                                 onPress={() => void downloadShared(item.id)}
                                 style={({ pressed }) => ({
-                                  minHeight: 40,
+                                  minHeight: 44,
                                   flexDirection: 'row',
                                   alignItems: 'center',
                                   justifyContent: 'center',
                                   gap: 6,
                                   paddingHorizontal: 12,
-                                  paddingVertical: 12,
+                                  paddingVertical: 10,
                                   borderLeftWidth: 1,
                                   borderLeftColor: MENU.hairline,
                                   backgroundColor: pressed ? MENU.fillHi : 'transparent',
@@ -606,10 +606,10 @@ export function ReplayLibrary() {
                                     }
                                   }}
                                   style={({ pressed }) => ({
-                                    minHeight: 40,
+                                    minHeight: 44,
                                     justifyContent: 'center',
                                     paddingHorizontal: 11,
-                                    paddingVertical: 12,
+                                    paddingVertical: 10,
                                     backgroundColor: isConfirming
                                       ? 'rgba(177,77,58,0.22)'
                                       : pressed
@@ -635,10 +635,10 @@ export function ReplayLibrary() {
                                     accessibilityLabel={deleteCopy.cancel}
                                     onPress={() => setConfirmUnshareId(null)}
                                     style={({ pressed }) => ({
-                                      minHeight: 40,
+                                      minHeight: 44,
                                       justifyContent: 'center',
                                       paddingHorizontal: 10,
-                                      paddingVertical: 12,
+                                      paddingVertical: 10,
                                       borderLeftWidth: 1,
                                       borderLeftColor: MENU.hairline,
                                       backgroundColor: pressed ? MENU.fillHi : 'transparent',
@@ -780,7 +780,7 @@ export function ReplayLibrary() {
 }
 
 /** The filter, sort and tab chips: tall enough for a finger. */
-const CHIP = { minHeight: 36, justifyContent: 'center', borderRadius: 999 } as const;
+const CHIP = { minHeight: 44, justifyContent: 'center', borderRadius: 999 } as const;
 
 // ─── Hero ──────────────────────────────────────────────────────────
 
@@ -844,7 +844,7 @@ function Hero({
     return (
       <View
         role="banner"
-        style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 14, gap: 16 }}
+        style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10, gap: 10 }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           {back}
@@ -1136,7 +1136,7 @@ function ReplayRow({
   const [hovered, setHovered] = useState(false);
   const { width } = useWindowDimensions();
   const narrow = width < NARROW;
-  const action = narrow ? 40 : 32;
+  const action = narrow ? 44 : 32;
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const onDelete = () => setConfirmDelete(true);
@@ -1227,14 +1227,17 @@ function ReplayRow({
         </Pressable>
         <View
           style={{
-            flexDirection: narrow ? 'column' : 'row',
+            flexDirection: 'row',
+            flexWrap: narrow ? 'wrap' : 'nowrap',
             alignItems: 'center',
+            alignContent: 'center',
             justifyContent: 'center',
-            gap: 8,
+            gap: narrow ? 6 : 8,
             flexShrink: 0,
+            ...(narrow ? { width: 108 } : null),
             paddingLeft: narrow ? 4 : 12,
             paddingRight: narrow ? 8 : 14,
-            paddingVertical: 14,
+            paddingVertical: narrow ? 10 : 14,
             backgroundColor: MENU.glassBg,
           }}
         >
@@ -1549,8 +1552,9 @@ function FilterBar({
         style={{
           flex: 1,
           minWidth: 160,
+          minHeight: 44,
           paddingHorizontal: 12,
-          paddingVertical: 7,
+          paddingVertical: 8,
           borderRadius: 999,
           borderWidth: 1,
           borderColor: MENU.hairline,
@@ -1610,8 +1614,8 @@ function CommunityControls({
   const communityChip = {
     alignItems: 'center',
     flexGrow: narrow ? 1 : 0,
-    minWidth: 40,
-    minHeight: 40,
+    minWidth: 44,
+    minHeight: 44,
     maxWidth: '100%',
     flexShrink: 1,
     justifyContent: 'center',
@@ -1698,7 +1702,7 @@ function CommunityControls({
             flex: 1,
             minWidth: 160,
             maxWidth: '100%',
-            minHeight: 40,
+            minHeight: 44,
             paddingHorizontal: 12,
             paddingVertical: 8,
             borderRadius: 999,

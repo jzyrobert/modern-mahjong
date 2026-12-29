@@ -1,0 +1,216 @@
+// @vitest-environment jsdom
+import {
+  buildWall,
+  emptyState,
+  type GameState,
+  type Meld,
+  type Seat,
+  type Tile,
+} from '@mahjong/game-logic';
+import { act, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Locale } from '../../i18n';
+import { type LobbyState, useGame } from '../../state/game';
+import { PortraitShell } from './PortraitShell';
+import { FELT_SKINS } from './skins';
+
+vi.mock('react-native', async () => {
+  const rnw = (await vi.importActual('react-native-web' as string)) as Record<string, unknown>;
+  return {
+    ...rnw,
+    useWindowDimensions: () => ({ width: 320, height: 568, scale: 2, fontScale: 1 }),
+  };
+});
+vi.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+vi.mock('react-native-svg', () => {
+  const nothing = () => null;
+  return Object.fromEntries(
+    [
+      'default',
+      'Circle',
+      'Defs',
+      'Ellipse',
+      'G',
+      'Line',
+      'LinearGradient',
+      'Path',
+      'Rect',
+      'Stop',
+    ].map((name) => [name, nothing]),
+  );
+});
+vi.mock('./TenpaiPreview', () => ({ TenpaiPreview: () => null }));
+
+interface DomRoot {
+  render(children: ReactNode): void;
+  unmount(): void;
+}
+
+const seatToPosition = { 0: 'bottom', 1: 'right', 2: 'top', 3: 'left' } as const;
+const byPosition = {
+  bottom: { position: 'bottom' as const, seat: 0 as Seat, seatWind: 'E' as const },
+  right: { position: 'right' as const, seat: 1 as Seat, seatWind: 'S' as const },
+  top: { position: 'top' as const, seat: 2 as Seat, seatWind: 'W' as const },
+  left: { position: 'left' as const, seat: 3 as Seat, seatWind: 'N' as const },
+};
+
+function makeFourMeldState(): { state: GameState; lobby: LobbyState } {
+  const base = emptyState();
+  const wall = buildWall();
+  const peng = (from: Seat): Meld => {
+    const tiles = wall.splice(0, 4);
+    wall.push(tiles.pop()!);
+    return { kind: 'peng', tiles, from };
+  };
+  const fourSets = (from: Seat, concealed = false): Meld[] => [
+    peng(from),
+    peng(from),
+    peng(from),
+    concealed ? { kind: 'gang-concealed', tiles: wall.splice(0, 4) } : peng(from),
+  ];
+  const melds: Record<Seat, Meld[]> = {
+    0: [peng(1)],
+    1: fourSets(0),
+    2: fourSets(1, true),
+    3: fourSets(2),
+  };
+  const hands: Record<Seat, Tile[]> = {
+    0: wall.splice(0, 11),
+    1: wall.splice(0, 1),
+    2: wall.splice(0, 1),
+    3: wall.splice(0, 1),
+  };
+  const state: GameState = {
+    ...base,
+    phase: 'turn',
+    turn: 1,
+    hasDrawn: false,
+    melds,
+    hands,
+    deadWall: wall.splice(0, 14),
+    wall,
+    turnDeadlineMs: Date.now() + 20_000,
+    scoreboard: { 0: 120, 1: -40, 2: -40, 3: -40 },
+  };
+  const lobby: LobbyState = {
+    players: [
+      {
+        playerId: 'p0',
+        displayName: 'Wilhelmina Featherstonehaugh III',
+        seat: 0,
+        connected: true,
+        isBot: false,
+      },
+      {
+        playerId: 'p1',
+        displayName: 'Alexandria Bartholomew-Chen',
+        seat: 1,
+        connected: true,
+        isBot: true,
+        botKind: 'heuristic',
+      },
+      {
+        playerId: 'p2',
+        displayName: 'Constantinople Longname Bot Two',
+        seat: 2,
+        connected: true,
+        isBot: true,
+        botKind: 'passive',
+      },
+      {
+        playerId: 'p3',
+        displayName: 'Maximilian Von Hammersmark IV',
+        seat: 3,
+        connected: true,
+        isBot: true,
+        botKind: 'simple',
+      },
+    ],
+    host: 'p0',
+    rules: state.rules,
+  };
+  return { state, lobby };
+}
+
+describe('PortraitShell 320x568 edge states (4 exposed melds, long names, locales)', () => {
+  let host: HTMLDivElement;
+  let root: DomRoot;
+
+  beforeEach(async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    useGame.getState().reset();
+    host = document.createElement('div');
+    document.body.append(host);
+    const { createRoot } = (await import('react-dom/client' as string)) as {
+      createRoot: (container: Element) => DomRoot;
+    };
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    useGame.getState().reset();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['en', 'zh-HK', 'zh-Hans'] as const)(
+    'renders 3 horizontal opponent strips with 4 melds each, concealed gang backs, and long names (%s)',
+    async (locale: Locale) => {
+      const { state, lobby } = makeFourMeldState();
+      useGame.setState({ state, lobby, you: 0 });
+      useGame.getState().setSettings({ locale });
+      await act(async () => {
+        root.render(
+          <PortraitShell
+            state={state}
+            seat={0}
+            lobby={lobby}
+            matchCode="SOLO"
+            felt={FELT_SKINS.sage}
+            myTurn={false}
+            needsDraw={false}
+            canTsumo={false}
+            tsumoFaan={null}
+            concealedGangTiles={[]}
+            promotedGangTiles={[]}
+            hasClaimOption={false}
+            nextDrawerSeat={null}
+            aboutToDraw={false}
+            drawCountdown={null}
+            turnCountdown={15}
+            latestDiscardId={null}
+            userName="Wilhelmina Featherstonehaugh III"
+            userWindGlyph="東"
+            userWindBg="#fff"
+            userWindFg="#000"
+            drawnTileId={null}
+            hintTileId={null}
+            dismissCoach={null}
+            readyWaits={[]}
+            sortMode="suit"
+            onSortModeChange={vi.fn()}
+            onAction={vi.fn()}
+            onTileTap={vi.fn()}
+            byPosition={byPosition}
+            seatToPosition={seatToPosition}
+            setPlayersOpen={vi.fn()}
+            setMenuOpen={vi.fn()}
+          />,
+        );
+      });
+
+      const strips = host.querySelectorAll('[data-testid="opponent-strip"]');
+      expect(strips).toHaveLength(3);
+      // Seat 2's concealed gang stays face-down (4 tile backs) across all locales.
+      expect(host.querySelectorAll('[data-testid="tile-back"]')).toHaveLength(4);
+      // Each opponent strip holds all 4 meld groups.
+      for (const strip of Array.from(strips)) {
+        expect(strip.querySelectorAll('[data-tutorial-group]')).toHaveLength(4);
+      }
+      expect(host.querySelector('[data-testid="portrait-pool"]')).not.toBeNull();
+    },
+  );
+});

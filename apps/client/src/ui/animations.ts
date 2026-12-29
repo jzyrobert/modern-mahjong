@@ -1,6 +1,28 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import * as RN from 'react-native';
 import { Animated, Easing } from 'react-native';
 import { useReducedMotion } from './tutorial/useReducedMotion';
+
+function getAppState(): typeof RN.AppState | undefined {
+  try {
+    return Object.hasOwn(RN, 'AppState') ? RN.AppState : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isPageVisible(): boolean {
+  return typeof document === 'undefined' || document.visibilityState !== 'hidden';
+}
+
+function isAppActive(): boolean {
+  const appState = getAppState();
+  return !appState || appState.currentState === undefined || appState.currentState === 'active';
+}
+
+function isForegroundActive(): boolean {
+  return isPageVisible() && isAppActive();
+}
 
 /**
  * Pulse tempos by purpose. A flat 700 ms across every loop reads as
@@ -65,10 +87,32 @@ interface UsePulseOptions {
 export function usePulse({ enabled = true, durationMs = 700 }: UsePulseOptions = {}) {
   const reducedMotion = useReducedMotion();
   const value = useRef(new Animated.Value(0)).current;
+  const [foreground, setForeground] = useState<boolean>(isForegroundActive);
+
   useEffect(() => {
-    if (!enabled || reducedMotion) {
+    const sync = () => setForeground(isForegroundActive());
+    sync();
+    const cleanups: (() => void)[] = [];
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', sync);
+      cleanups.push(() => document.removeEventListener('visibilitychange', sync));
+    }
+    const appState = getAppState();
+    if (appState && typeof appState.addEventListener === 'function') {
+      const sub = appState.addEventListener('change', sync);
+      if (sub && typeof sub.remove === 'function') {
+        cleanups.push(() => sub.remove());
+      }
+    }
+    return () => {
+      for (const fn of cleanups) fn();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!enabled || reducedMotion || !foreground) {
       value.stopAnimation();
-      value.setValue(enabled ? 0.5 : 0);
+      value.setValue(enabled && reducedMotion ? 0.5 : 0);
       return;
     }
     const loop = Animated.loop(
@@ -89,7 +133,7 @@ export function usePulse({ enabled = true, durationMs = 700 }: UsePulseOptions =
     );
     loop.start();
     return () => loop.stop();
-  }, [enabled, reducedMotion, durationMs, value]);
+  }, [enabled, reducedMotion, foreground, durationMs, value]);
   return value;
 }
 

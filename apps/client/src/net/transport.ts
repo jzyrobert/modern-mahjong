@@ -4,6 +4,7 @@ import {
   type LobbySummary,
   lobbySummarySchema,
   PROTOCOL_VERSION,
+  type RuleConfig,
   type ServerMessage,
 } from '@mahjong/protocol';
 import { buildLobbyListUrl, type LobbyListFilters } from './lobby-filters';
@@ -58,12 +59,12 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
   const pongTimeoutMs = opts.heartbeat?.pongTimeoutMs ?? DEFAULT_PONG_TIMEOUT_MS;
   let lastActivityAt = Date.now();
   let awaitingPong = false;
-  let pingTimer: ReturnType<typeof setInterval> | null = null;
+  let pingTimer: ReturnType<typeof setTimeout> | null = null;
   let pongTimer: ReturnType<typeof setTimeout> | null = null;
 
   function clearHeartbeat() {
     if (pingTimer !== null) {
-      clearInterval(pingTimer);
+      clearTimeout(pingTimer);
       pingTimer = null;
     }
     if (pongTimer !== null) {
@@ -73,31 +74,37 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
     awaitingPong = false;
   }
 
-  function startHeartbeat() {
-    clearHeartbeat();
-    if (closed || pingIntervalMs <= 0) return;
-    pingTimer = setInterval(
-      () => {
-        if (closed || _status !== 'open' || awaitingPong) return;
-        if (Date.now() - lastActivityAt < pingIntervalMs) return;
-        awaitingPong = true;
-        try {
-          ws.send(JSON.stringify({ t: 'ping' }));
-        } catch {
+  function scheduleHeartbeat() {
+    if (pingTimer !== null) {
+      clearTimeout(pingTimer);
+      pingTimer = null;
+    }
+    if (closed || _status !== 'open' || pingIntervalMs <= 0 || awaitingPong) return;
+    const delayMs = Math.max(50, pingIntervalMs - (Date.now() - lastActivityAt));
+    pingTimer = setTimeout(() => {
+      pingTimer = null;
+      if (closed || _status !== 'open' || awaitingPong) return;
+      const remaining = pingIntervalMs - (Date.now() - lastActivityAt);
+      if (remaining > 0) {
+        scheduleHeartbeat();
+        return;
+      }
+      awaitingPong = true;
+      try {
+        ws.send(JSON.stringify({ t: 'ping' }));
+      } catch {
+        clearHeartbeat();
+        ws.close();
+        return;
+      }
+      pongTimer = setTimeout(() => {
+        pongTimer = null;
+        if (!closed && _status === 'open' && awaitingPong) {
           clearHeartbeat();
           ws.close();
-          return;
         }
-        pongTimer = setTimeout(() => {
-          pongTimer = null;
-          if (!closed && _status === 'open' && awaitingPong) {
-            clearHeartbeat();
-            ws.close();
-          }
-        }, pongTimeoutMs);
-      },
-      Math.min(pingIntervalMs, 5_000),
-    );
+      }, pongTimeoutMs);
+    }, delayMs);
   }
 
   function setStatus(s: TransportStatus) {
@@ -115,7 +122,7 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
     setStatus('open');
     if (closed) return;
     ws.send(JSON.stringify(opts.hello));
-    startHeartbeat();
+    scheduleHeartbeat();
   });
   ws.addEventListener('close', () => {
     clearHeartbeat();
@@ -145,6 +152,8 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
       }
     } catch {
       /* ignore */
+    } finally {
+      scheduleHeartbeat();
     }
   });
 
@@ -197,6 +206,10 @@ interface MatchOptions {
    * lobby-browser "Watch" affordance.
    */
   spectate?: boolean | undefined;
+  /** Opt in to quick-match countdown & automatic bot-fill when joining via Quick Match. */
+  quickMatch?: boolean | undefined;
+  /** Preferred minimum faan to seed when creating/opening a quick-match room. */
+  faanMin?: RuleConfig['faanMin'] | undefined;
   /**
    * Optional per-match secret reconnect token returned by the server in the
    * initial `state` message, sent on `hello` to authenticate mid-drop seat
@@ -244,6 +257,12 @@ function helloFor(opts: MatchOptions): ClientMessage & { t: 'hello' } {
     matchCode: opts.matchCode,
     protocolVersion: PROTOCOL_VERSION,
     ...(opts.spectate ? { spectate: true } : {}),
+    ...(opts.quickMatch
+      ? {
+          quickMatch: true,
+          ...(opts.faanMin !== undefined ? { faanMin: opts.faanMin } : {}),
+        }
+      : {}),
     ...(opts.reconnectToken ? { reconnectToken: opts.reconnectToken } : {}),
   };
 }

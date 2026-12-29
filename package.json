@@ -10,8 +10,11 @@
   "scripts": {
     "build": "pnpm -r --filter=\"./packages/*\" --fail-if-no-match build",
     "build:all": "pnpm build && pnpm --filter @mahjong/server build && pnpm --filter @mahjong/client export-web",
+    "bounded": "node scripts/run-bounded.mjs --",
     "check": "pnpm -r typecheck && pnpm lint && pnpm test",
+    "check:bounded": "node scripts/run-bounded.mjs -- pnpm check",
     "test": "pnpm -r --filter=\"./packages/*\" --fail-if-no-match test && pnpm --filter @mahjong/server test && pnpm --filter @mahjong/client test",
+    "test:bounded": "node scripts/run-bounded.mjs -- pnpm test",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
     "format": "biome format --write ."

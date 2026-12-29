@@ -5,7 +5,7 @@ import { type MutableRefObject, useEffect, useRef } from 'react';
 import { getMessages } from '../i18n';
 import { useRecorder } from '../replay/recorder';
 import { playDiceRoll, playTileClick, playWinFanfare } from '../sound';
-import { useGame } from '../state/game';
+import { type QuickMatchStatus, useGame } from '../state/game';
 import { saveSoloSnapshot } from '../state/solo-persist';
 import { isLessonHand, useTutorial } from '../state/tutorial';
 import { SPECTATOR_DVR_MAX_FRAMES } from '../ui/match/spectatorDvr';
@@ -233,10 +233,21 @@ export function useWireRouter({
           }
           break;
         }
-        case 'lobby':
-          setLobby(m);
+        case 'lobby': {
+          const matchmaking =
+            'matchmaking' in m
+              ? ((m as { matchmaking?: QuickMatchStatus | null }).matchmaking ?? null)
+              : null;
+          setLobby({
+            players: m.players,
+            host: m.host,
+            rules: m.rules,
+            ...(m.viewers !== undefined ? { viewers: m.viewers } : {}),
+            matchmaking,
+          });
           recorderOnLobby(m);
           break;
+        }
         case 'error': {
           console.warn('server error:', m.code, m.detail);
           // Flash a "claim missed" toast when a `PHASE` error follows

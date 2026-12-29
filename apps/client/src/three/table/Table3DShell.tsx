@@ -19,7 +19,7 @@ import type { SortMode } from '../../ui/match/SortPicker';
 import { type Position, SEAT_COLOR } from '../../ui/match/seatColor';
 import { layoutFor } from '../../ui/match/seatPlacement';
 import { computeStripToastLayout } from '../../ui/match/stripToastLayout';
-import { GLASS, GlassButton } from '../../ui/match/tableGlass';
+import { GLASS, GlassButton, isLowQualityTier } from '../../ui/match/tableGlass';
 import { TutorialTarget } from '../../ui/tutorial/TargetRegistry';
 import { useReducedMotion } from '../../ui/tutorial/useReducedMotion';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
@@ -1608,8 +1608,9 @@ export function Table3DShell(props: Table3DShellProps) {
             top: 0,
             height: landscapeHeaderH,
             background: GLASS.bg,
-            backdropFilter: GLASS.blur,
-            WebkitBackdropFilter: GLASS.blur,
+            ...(isLowQualityTier()
+              ? {}
+              : { backdropFilter: GLASS.blur, WebkitBackdropFilter: GLASS.blur }),
             borderBottom: GLASS.border,
             pointerEvents: 'none',
             zIndex: 1,
@@ -1742,8 +1743,9 @@ export function Table3DShell(props: Table3DShellProps) {
                       top: 0,
                       padding: `${stripTop}px ${pad + insets.right}px 6px ${pad + insets.left}px`,
                       background: GLASS.bg,
-                      backdropFilter: GLASS.blur,
-                      WebkitBackdropFilter: GLASS.blur,
+                      ...(isLowQualityTier()
+                        ? {}
+                        : { backdropFilter: GLASS.blur, WebkitBackdropFilter: GLASS.blur }),
                       borderBottom: GLASS.border,
                       transition: 'background 240ms ease-out',
                     }

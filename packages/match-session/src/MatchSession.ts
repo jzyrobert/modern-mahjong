@@ -127,6 +127,11 @@ export interface MatchSessionOptions {
    * Default 30 minutes; set `<= 0` to disable.
    */
   abandonedRoomTtlMs?: number;
+  /**
+   * Countdown duration (ms) before quick-match waiting rooms auto-fill open
+   * seats with bots and start. Default `DEFAULT_QUICK_MATCH_COUNTDOWN_MS` (20s).
+   */
+  quickMatchCountdownMs?: number;
 }
 
 export interface HandMetadata {
@@ -149,6 +154,7 @@ export interface MatchSessionDiagnostics {
 }
 
 const DEFAULT_BOT_PACE_MS = 3_000;
+export const DEFAULT_QUICK_MATCH_COUNTDOWN_MS = 20_000;
 
 /**
  * How long a stand-in leaves the claims and turn of a player who dropped alone.
@@ -210,6 +216,10 @@ export interface MatchSessionSnapshot {
   revokedTokens?: string[];
   /** Bounded list of playerIds kicked via `kickSeat` so kicked players cannot rejoin even without a token. */
   kickedPlayerIds?: string[];
+  /** True for quick-match rooms, false for private/manual rooms, null while empty. */
+  isQuickMatch?: boolean | null;
+  /** Server-clock deadline for quick-match bot-fill & auto-start, or null. */
+  quickMatchDeadlineMs?: number | null;
 }
 
 /**
@@ -230,11 +240,14 @@ export class MatchSession {
   private readonly reconnectGraceMs: number;
   private readonly botPaceMs: number;
   private readonly abandonedRoomTtlMs: number;
+  private readonly quickMatchCountdownMs: number;
   private readonly now: () => number;
   private readonly maxSpectators: number;
   private readonly generateToken: () => string;
   private readonly dealHand: NonNullable<MatchSessionOptions['dealHand']>;
   private botActionDeadline: number | null = null;
+  private isQuickMatch: boolean | null = null;
+  private quickMatchDeadlineMs: number | null = null;
   private lastEmittedDeadline: number | null = null;
   private publicHandSeed = 0;
   private handNo = 0;
@@ -254,6 +267,12 @@ export class MatchSession {
     this.reconnectGraceMs = opts.reconnectGraceMs ?? 300_000;
     this.botPaceMs = opts.botPaceMs ?? DEFAULT_BOT_PACE_MS;
     this.abandonedRoomTtlMs = opts.abandonedRoomTtlMs ?? DEFAULT_ABANDONED_ROOM_TTL_MS;
+    this.quickMatchCountdownMs =
+      opts.quickMatchCountdownMs !== undefined &&
+      Number.isFinite(opts.quickMatchCountdownMs) &&
+      opts.quickMatchCountdownMs >= 0
+        ? opts.quickMatchCountdownMs
+        : DEFAULT_QUICK_MATCH_COUNTDOWN_MS;
     this.now = opts.now ?? Date.now;
     this.maxSpectators = opts.maxSpectators ?? DEFAULT_MAX_SPECTATORS;
     this.generateToken = opts.tokenGenerator ?? defaultTokenGenerator;
@@ -394,6 +413,12 @@ export class MatchSession {
       matchLength: this.state.rules.matchLength ?? 'endless',
       payoutMode: this.state.rules.payoutMode ?? 'linear',
       extendedYaku: this.state.rules.extendedYaku ?? false,
+      quickMatch: this.isQuickMatch === true && this.state.phase === 'waiting',
+      ...(this.isQuickMatch === true &&
+      this.state.phase === 'waiting' &&
+      this.quickMatchDeadlineMs !== null
+        ? { quickMatchDeadlineMs: this.quickMatchDeadlineMs }
+        : {}),
     };
   }
 
@@ -480,6 +505,8 @@ export class MatchSession {
       handStartedAtMs: this.handStartedAtMs,
       abandonedSinceMs: this.abandonedSinceMs,
       matchStats: cloneMatchStats(this.matchStats),
+      isQuickMatch: this.isQuickMatch,
+      quickMatchDeadlineMs: this.quickMatchDeadlineMs,
       ...(this.revokedTokens.size > 0 ? { revokedTokens: [...this.revokedTokens] } : {}),
       ...(this.kickedPlayerIds.size > 0 ? { kickedPlayerIds: [...this.kickedPlayerIds] } : {}),
     };
@@ -494,6 +521,8 @@ export class MatchSession {
     this.state = migrated.state;
     this.hostPlayerId = migrated.hostPlayerId;
     this.botActionDeadline = migrated.botActionDeadline;
+    this.isQuickMatch = migrated.isQuickMatch ?? null;
+    this.quickMatchDeadlineMs = migrated.quickMatchDeadlineMs ?? null;
     this.publicHandSeed = migrated.publicHandSeed ?? migrated.state.seed;
     this.handNo = migrated.handNo ?? 0;
     this.handStartedAtMs = migrated.handStartedAtMs ?? null;
@@ -697,6 +726,38 @@ export class MatchSession {
 
     const out: Outbound[] = [];
     out.push(...this.expireGraceTimers(nowMs));
+    if (
+      this.state.phase === 'waiting' &&
+      this.isQuickMatch === true &&
+      this.quickMatchDeadlineMs !== null &&
+      nowMs >= this.quickMatchDeadlineMs
+    ) {
+      this.quickMatchDeadlineMs = null;
+      this.markDirty();
+      if (this.connectedHumanCount() >= 1) {
+        for (const seat of SEATS) {
+          const slot = this.seats[seat];
+          if (slot.playerId === null && slot.bot === null) {
+            this.seats[seat] = {
+              ...emptySeat(),
+              displayName: this.allocateBotName(seat),
+              bot: simpleBot,
+              botAutoInstalled: false,
+            };
+          }
+        }
+        out.push(this.lobbyBroadcast());
+        try {
+          out.push(...this.apply({ t: 'startHand', seed: this.dealSeed() }, nowMs));
+          out.push(...this.runBots(nowMs));
+          out.push(...this.maybeFinishClaimWindow(nowMs));
+        } catch (e) {
+          console.error('alarm quick-match start error', e);
+        }
+      } else {
+        out.push(this.lobbyBroadcast());
+      }
+    }
     if (this.state.phase === 'awaitingClaims' && this.state.pendingClaims) {
       const pending = this.state.pendingClaims;
       const allHumansSubmitted = this.allHumansSubmittedFor(pending, nowMs);
@@ -925,6 +986,9 @@ export class MatchSession {
       }
       this.markDirty();
       const nowMs = this.now();
+      if (this.connectedHumanCount() === 0 && this.quickMatchDeadlineMs !== null) {
+        this.quickMatchDeadlineMs = null;
+      }
       this.refreshAbandonment(nowMs);
       out.push(this.lobbyBroadcast());
       if (inHand) {
@@ -954,6 +1018,8 @@ export class MatchSession {
     };
     this.spectators.clear();
     this.botActionDeadline = null;
+    this.isQuickMatch = null;
+    this.quickMatchDeadlineMs = null;
     this.publicHandSeed = 0;
     this.handNo = 0;
     this.handStartedAtMs = null;
@@ -1061,6 +1127,8 @@ export class MatchSession {
       spectate?: boolean;
       reconnectToken?: string;
       protocolVersion?: number;
+      quickMatch?: boolean;
+      faanMin?: number;
     },
   ): Outbound[] {
     if (msg.protocolVersion !== undefined && msg.protocolVersion !== PROTOCOL_VERSION) {
@@ -1141,7 +1209,17 @@ export class MatchSession {
       const token = held.reconnectToken ?? this.generateToken();
       held.reconnectToken = token;
       this.dissolved = false;
-      this.refreshAbandonment(this.now());
+      const nowMs = this.now();
+      if (
+        this.state.phase === 'waiting' &&
+        this.isQuickMatch === true &&
+        this.quickMatchDeadlineMs === null &&
+        this.quickMatchCountdownMs > 0
+      ) {
+        this.quickMatchDeadlineMs = nowMs + this.quickMatchCountdownMs;
+        this.markDirty();
+      }
+      this.refreshAbandonment(nowMs);
       return [
         {
           kind: 'sendTo',
@@ -1218,6 +1296,10 @@ export class MatchSession {
       token = this.generateToken();
     }
 
+    const nowMs = this.now();
+    const wasEmptyWaiting =
+      this.state.phase === 'waiting' && this.hostPlayerId === null && this.isQuickMatch === null;
+
     this.seats[seat] = {
       ...emptySeat(),
       playerId: msg.playerId,
@@ -1233,7 +1315,53 @@ export class MatchSession {
       this.botActionDeadline = null;
     }
     if (this.hostPlayerId === null) this.hostPlayerId = msg.playerId;
-    this.refreshAbandonment(this.now());
+
+    if (wasEmptyWaiting) {
+      this.isQuickMatch = msg.quickMatch === true;
+      if (
+        msg.quickMatch === true &&
+        (msg.faanMin === 0 || msg.faanMin === 1 || msg.faanMin === 3 || msg.faanMin === 5)
+      ) {
+        this.state = {
+          ...this.state,
+          rules: { ...this.state.rules, faanMin: msg.faanMin },
+        };
+      }
+    } else if (this.isQuickMatch === null && this.hostPlayerId !== null) {
+      // Legacy waiting rooms created without quickMatch remain isolated private rooms.
+      this.isQuickMatch = false;
+    }
+
+    if (this.state.phase === 'waiting' && this.isQuickMatch === true) {
+      if (this.quickMatchDeadlineMs === null && this.quickMatchCountdownMs > 0) {
+        this.quickMatchDeadlineMs = nowMs + this.quickMatchCountdownMs;
+      }
+      const allReady =
+        this.allSeatsFilled() && SEATS.every((s) => this.seats[s].disconnectedSinceMs === null);
+      if (allReady) {
+        this.quickMatchDeadlineMs = null;
+        this.refreshAbandonment(nowMs);
+        this.markDirty();
+        out.push(
+          {
+            kind: 'sendTo',
+            connectionId,
+            msg: this.stateMsgFor(seat, token),
+          },
+          this.lobbyBroadcast(),
+        );
+        try {
+          out.push(...this.apply({ t: 'startHand', seed: this.dealSeed() }, nowMs));
+          out.push(...this.runBots(nowMs));
+        } catch (e) {
+          console.error('quick-match auto-start error', e);
+        }
+        out.push(...this.maybeScheduleAlarm());
+        return out;
+      }
+    }
+
+    this.refreshAbandonment(nowMs);
     this.markDirty();
 
     out.push(
@@ -1303,6 +1431,7 @@ export class MatchSession {
         }
         // Reset scoreboard, match stats, wind, and hand counter while preserving room rules & seats.
         this.state = emptyState(this.state.rules);
+        this.quickMatchDeadlineMs = null;
         this.matchStats = emptyMatchStats();
         this.handNo = 0;
         this.handStartedAtMs = null;
@@ -1582,6 +1711,7 @@ export class MatchSession {
     const { state: next, events } = reduce(this.state, dealt, nowMs);
     if (action.t === 'startHand') {
       this.botActionDeadline = null;
+      this.quickMatchDeadlineMs = null;
       this.publicHandSeed = next.seed;
       this.handNo += 1;
       this.handStartedAtMs = nowMs;
@@ -1688,6 +1818,15 @@ export class MatchSession {
       if (slot.disconnectedSinceMs === null) continue;
       const deadline = slot.disconnectedSinceMs + this.reconnectGraceMs;
       if (soonest === null || deadline < soonest) soonest = deadline;
+    }
+    if (
+      this.state.phase === 'waiting' &&
+      this.isQuickMatch === true &&
+      this.quickMatchDeadlineMs !== null
+    ) {
+      if (soonest === null || this.quickMatchDeadlineMs < soonest) {
+        soonest = this.quickMatchDeadlineMs;
+      }
     }
     if (this.abandonedSinceMs !== null && this.abandonedRoomTtlMs > 0) {
       const deadline = this.abandonedSinceMs + this.abandonedRoomTtlMs;
@@ -1891,6 +2030,12 @@ export class MatchSession {
         ...(slot.bot ? { botKind: slot.bot.kind as BotKind } : {}),
       };
     });
+    const matchmaking =
+      this.isQuickMatch === true &&
+      this.state.phase === 'waiting' &&
+      this.quickMatchDeadlineMs !== null
+        ? { deadlineMs: this.quickMatchDeadlineMs, totalMs: this.quickMatchCountdownMs }
+        : null;
     return {
       kind: 'broadcast',
       msg: {
@@ -1899,8 +2044,13 @@ export class MatchSession {
         host: hostSeat === undefined ? null : publicIdOf(hostSeat),
         rules: this.state.rules,
         viewers: this.spectators.size,
+        matchmaking,
       },
     };
+  }
+
+  private dealSeed(): number {
+    return 1 + Math.floor(randomUnit() * 0x7ffffffe);
   }
 }
 
@@ -2090,6 +2240,9 @@ export function migrateMatchSessionSnapshot(raw: unknown): MatchSessionSnapshot 
         .slice(-MAX_KICKED_PLAYER_IDS)
     : undefined;
 
+  const isQuickMatch = typeof raw.isQuickMatch === 'boolean' ? raw.isQuickMatch : null;
+  const quickMatchDeadlineMs = asNullableFiniteNumber(raw.quickMatchDeadlineMs);
+
   return {
     version: 1,
     snapshotVersion: CURRENT_SNAPSHOT_VERSION,
@@ -2102,6 +2255,8 @@ export function migrateMatchSessionSnapshot(raw: unknown): MatchSessionSnapshot 
     handStartedAtMs: asNullableFiniteNumber(raw.handStartedAtMs),
     abandonedSinceMs: asNullableFiniteNumber(raw.abandonedSinceMs),
     matchStats: sanitizeMatchStats(raw.matchStats),
+    isQuickMatch,
+    quickMatchDeadlineMs,
     ...(revokedTokens && revokedTokens.length > 0 ? { revokedTokens } : {}),
     ...(kickedPlayerIds && kickedPlayerIds.length > 0 ? { kickedPlayerIds } : {}),
   };

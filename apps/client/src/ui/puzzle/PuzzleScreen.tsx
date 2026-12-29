@@ -216,7 +216,7 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
               ref={scroll}
               contentContainerStyle={{
                 padding,
-                paddingBottom: side ? 12 : 40,
+                paddingBottom: side ? 12 : 24,
                 flexDirection: side ? 'row' : 'column',
                 gap,
                 width: '100%',
@@ -225,7 +225,7 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
               }}
             >
               <PuzzleModes dateKey={date} mode={mode} onChange={changeMode} />
-              <Main style={{ gap, ...(side ? { flex: 1, minWidth: 0 } : {}) }}>
+              <Main style={{ gap, minWidth: 0, ...(side ? { flex: 1 } : {}) }}>
                 {drill ? (
                   <View testID="drill-category-picker" style={{ gap: 8 }}>
                     <View
@@ -268,7 +268,7 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
                         ? 'score-quiz-card'
                         : undefined
                   }
-                  style={{ gap: 14 }}
+                  style={{ gap: side ? 14 : 10 }}
                 >
                   {puzzle.kind === 'score-faan' ? (
                     <ScoreQuizCard quiz={puzzle} {...actions} />

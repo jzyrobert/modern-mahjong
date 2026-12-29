@@ -157,6 +157,8 @@ function sameRect(a: TargetRect, b: TargetRect): boolean {
 /** How often the focus descendant is re-read while the outer rect is
  *  still (the winning-hand row wrapping to two lines a frame later). */
 const FOCUS_RESCAN_MS = 250;
+/** Stop focus polling after 2 s of identical geometry to avoid idle wakeups. */
+const FOCUS_STABLE_LIMIT = 8;
 
 /**
  * Clip the live target rect to the step's focus band (`focusRect`),
@@ -192,21 +194,65 @@ export function useFocusedRect(
   }, [compute]);
   const [focused, setFocused] = useState<TargetRect | null>(latest);
   const focusedRef = useRef(focused);
-  const write = useCallback((next: TargetRect | null) => {
+  const stableCountRef = useRef(0);
+  const rearmRef = useRef<() => void>(() => {});
+  const write = useCallback((next: TargetRect | null): boolean => {
     const prev = focusedRef.current;
-    if (prev === next || (prev && next && sameRect(prev, next))) return;
+    if (prev === next || (prev && next && sameRect(prev, next))) return false;
     focusedRef.current = next;
     setFocused(next);
+    return true;
   }, []);
   // Recompute whenever the outer rect (or the step) changes so the halo
-  // and the band never disagree for a frame; keep polling in between.
+  // and the band never disagree for a frame; keep polling in between until
+  // settled or hidden.
   useEffect(() => {
     write(compute(target, targetId, focus));
+    stableCountRef.current = 0;
+    rearmRef.current();
   }, [target, targetId, focus, compute, write]);
   useEffect(() => {
-    if (!enabled) return;
-    const id = setInterval(() => write(latest()), FOCUS_RESCAN_MS);
-    return () => clearInterval(id);
+    if (!enabled) {
+      rearmRef.current = () => {};
+      return;
+    }
+    let id: ReturnType<typeof setInterval> | null = null;
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const clear = () => {
+      if (id !== null) {
+        clearInterval(id);
+        id = null;
+      }
+    };
+    const start = () => {
+      if (id !== null || isHidden()) return;
+      id = setInterval(() => {
+        if (isHidden()) {
+          clear();
+          return;
+        }
+        const changed = write(latest());
+        stableCountRef.current = changed ? 0 : stableCountRef.current + 1;
+        if (stableCountRef.current >= FOCUS_STABLE_LIMIT) clear();
+      }, FOCUS_RESCAN_MS);
+    };
+    rearmRef.current = start;
+    const onVisibilityChange = () => {
+      if (isHidden()) {
+        clear();
+      } else {
+        stableCountRef.current = 0;
+        write(latest());
+        start();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    start();
+    return () => {
+      rearmRef.current = () => {};
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      clear();
+    };
   }, [enabled, latest, write]);
   return enabled ? focused : target;
 }

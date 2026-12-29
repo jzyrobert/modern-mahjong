@@ -142,6 +142,37 @@ interface Runtime {
 }
 
 const POOL = new Map<string, Runtime>();
+let poolVisibilityInstalled = false;
+
+function syncQualityDataset(tier: QualityProfile['tier']): void {
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.dataset.qualityTier = tier;
+  }
+}
+
+function isPageHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+function pruneParkedOnHide(): void {
+  if (!isPageHidden()) return;
+  for (const rt of Array.from(POOL.values())) {
+    if (rt.host === null && !rt.destroyed) destroyRuntime(rt);
+  }
+}
+
+function ensurePoolLifecycleListeners(): void {
+  if (poolVisibilityInstalled || typeof document === 'undefined') return;
+  poolVisibilityInstalled = true;
+  document.addEventListener('visibilitychange', pruneParkedOnHide);
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', () => {
+      for (const rt of Array.from(POOL.values())) {
+        if (rt.host === null && !rt.destroyed) destroyRuntime(rt);
+      }
+    });
+  }
+}
 
 function createRuntime(
   signature: string,
@@ -169,6 +200,7 @@ function createRuntime(
   const gl = renderer.getContext();
   const hints = readDeviceHints(gl);
   const quality = resolveQuality(o.qualitySetting, hints);
+  syncQualityDataset(quality.tier);
   const reducedMotion =
     !o.animations ||
     (typeof window !== 'undefined' &&
@@ -245,6 +277,7 @@ function createRuntime(
       rt.quality = QUALITY_PROFILES[downgrade(rt.quality.tier)];
       rt.ctx.quality = rt.quality;
       perf.quality = rt.quality.tier;
+      syncQualityDataset(rt.quality.tier);
       renderer.shadowMap.enabled = rt.quality.shadowMapSize > 0;
       rig.parallaxEnabled = rt.quality.parallax && !reducedMotion;
       rt.handle?.setQuality?.(rt.quality);
@@ -499,17 +532,38 @@ export function SceneHost({
     applySize(runtime);
     runtime.loop.requestRender();
     runtime.loop.start();
+    ensurePoolLifecycleListeners();
 
-    const onResize = () => applySize(runtime);
+    let pendingHiddenResize = false;
+    const onResize = () => {
+      if (isPageHidden()) {
+        pendingHiddenResize = true;
+        return;
+      }
+      pendingHiddenResize = false;
+      applySize(runtime);
+    };
+    const onVisibilityChange = () => {
+      if (!isPageHidden() && pendingHiddenResize) {
+        pendingHiddenResize = false;
+        applySize(runtime);
+      }
+    };
     const ro = new ResizeObserver(onResize);
     ro.observe(host);
     window.addEventListener('resize', onResize);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
 
     return () => {
       disposed = true;
       if (runtimeRef.current === runtime) runtimeRef.current = null;
       ro.disconnect();
       window.removeEventListener('resize', onResize);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
       runtime.loop.stop();
       runtime.handle?.dispose();
       runtime.handle = null;
@@ -518,12 +572,18 @@ export function SceneHost({
       runtime.onReady = null;
       runtime.onFatal = null;
       runtime.setVeil = null;
-      if (key && !runtime.destroyed && !runtime.renderer.getContext().isContextLost()) {
+      if (
+        key &&
+        !isPageHidden() &&
+        !runtime.destroyed &&
+        !runtime.renderer.getContext().isContextLost()
+      ) {
         // Park: keep the context, programs and whatever the subsystem
         // left in the scene; drop the stale perf snapshot so nothing
         // reads the previous host's numbers while nothing renders.
         runtime.canvas.remove();
         runtime.perf.dispose();
+        if (runtime.parkTimer !== null) clearTimeout(runtime.parkTimer);
         runtime.parkTimer = setTimeout(() => destroyRuntime(runtime), POOL_PARK_MS);
       } else {
         destroyRuntime(runtime);

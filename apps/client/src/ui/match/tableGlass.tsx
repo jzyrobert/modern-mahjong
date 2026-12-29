@@ -24,18 +24,71 @@ export const GLASS = {
   serif: "Georgia, 'Noto Serif TC', 'Noto Serif CJK TC', serif",
 } as const;
 
-export const glassStyle = (extra?: CSSProperties): CSSProperties => ({
-  background: GLASS.bg,
-  backdropFilter: GLASS.blur,
-  WebkitBackdropFilter: GLASS.blur,
-  border: GLASS.border,
-  borderRadius: 16,
-  boxShadow: GLASS.shadow,
-  color: GLASS.text,
-  fontFamily: GLASS.font,
-  boxSizing: 'border-box',
-  ...extra,
-});
+let pageHiddenListenerInstalled = false;
+
+/**
+ * Sync `document.documentElement.dataset.pageHidden` with `visibilityState`
+ * via a single global listener so CSS-driven loops (`.mj-pulse`) pause
+ * immediately when the page is backgrounded.
+ */
+export function ensurePageHiddenSync(): void {
+  if (
+    pageHiddenListenerInstalled ||
+    typeof document === 'undefined' ||
+    typeof document.addEventListener !== 'function'
+  ) {
+    return;
+  }
+  pageHiddenListenerInstalled = true;
+  const sync = () => {
+    const root = document.documentElement;
+    if (!root) return;
+    if (document.visibilityState === 'hidden') {
+      root.dataset.pageHidden = 'true';
+    } else {
+      delete root.dataset.pageHidden;
+    }
+  };
+  sync();
+  document.addEventListener('visibilitychange', sync);
+}
+
+ensurePageHiddenSync();
+
+export function isLowQualityTier(): boolean {
+  return (
+    typeof document !== 'undefined' && document.documentElement?.dataset?.qualityTier === 'low'
+  );
+}
+
+function isNearOpaqueBg(bg: CSSProperties['background']): boolean {
+  if (typeof bg !== 'string') return false;
+  const trimmed = bg.trim().toLowerCase();
+  if (trimmed.startsWith('#') || (trimmed.startsWith('rgb(') && !trimmed.startsWith('rgba('))) {
+    return true;
+  }
+  const match = trimmed.match(/^rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*([0-9.]+)\s*\)$/);
+  if (!match) return false;
+  const alpha = Number.parseFloat(match[1] ?? '');
+  return Number.isFinite(alpha) && alpha >= 0.92;
+}
+
+export const glassStyle = (extra?: CSSProperties): CSSProperties => {
+  const skipBlur =
+    extra?.backdropFilter === undefined &&
+    (isLowQualityTier() || isNearOpaqueBg(extra?.background ?? extra?.backgroundColor));
+  return {
+    background: GLASS.bg,
+    ...(skipBlur ? {} : { backdropFilter: GLASS.blur, WebkitBackdropFilter: GLASS.blur }),
+    border: GLASS.border,
+    borderRadius: 16,
+    boxShadow: GLASS.shadow,
+    color: GLASS.text,
+    fontFamily: GLASS.font,
+    boxSizing: 'border-box',
+    ...extra,
+  };
+};
 
 export const labelStyle: CSSProperties = {
   fontSize: 11,
@@ -108,6 +161,7 @@ export function GlassButton({
     boxSizing: 'border-box',
     whiteSpace: 'nowrap',
   };
+  const skipBlur = isLowQualityTier();
   const kinds: Record<GlassButtonKind, CSSProperties> = {
     primary: {
       background: `linear-gradient(180deg, ${MENU.goldHi} 0%, ${MENU.gold} 100%)`,
@@ -117,8 +171,7 @@ export function GlassButton({
     },
     secondary: {
       background: GLASS.bg,
-      backdropFilter: GLASS.blur,
-      WebkitBackdropFilter: GLASS.blur,
+      ...(skipBlur ? {} : { backdropFilter: GLASS.blur, WebkitBackdropFilter: GLASS.blur }),
       color: GLASS.text,
       border: GLASS.border,
       boxShadow: GLASS.shadow,
@@ -159,6 +212,7 @@ export const HUD_CSS = `
 .mj-hud-fade{animation:mjFade 200ms cubic-bezier(.2,.7,.2,1)}
 @keyframes mjFade{from{transform:translateY(8px)}to{transform:none}}
 .mj-pulse{animation:mjPulse 1.6s ease-in-out infinite}
+[data-page-hidden="true"] .mj-pulse{animation:none !important}
 @keyframes mjPulse{0%,100%{opacity:.55}50%{opacity:1}}
 .mj-win-stamp{animation:mjStamp 520ms cubic-bezier(.2,.8,.2,1) both}
 @keyframes mjStamp{0%{transform:rotate(-8deg) scale(1.24)}60%{transform:rotate(-8deg) scale(.94)}100%{transform:rotate(-8deg) scale(1)}}

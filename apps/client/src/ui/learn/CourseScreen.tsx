@@ -444,7 +444,15 @@ export function CourseScreen() {
                 ...HOVER_TRANSITION,
               })}
             >
-              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                }}
+              >
                 {choice.tiles && choice.tiles.length > 0 ? (
                   <View style={{ flexDirection: 'row', gap: 6, flexShrink: 0 }}>
                     {choice.tiles.map((face, tIdx) => (
@@ -463,6 +471,7 @@ export function CourseScreen() {
                     TYPE.sans,
                     {
                       flex: 1,
+                      minWidth: 0,
                       fontSize: 14,
                       lineHeight: 19,
                       fontWeight: isSelected ? '700' : '500',

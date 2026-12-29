@@ -7,6 +7,19 @@ import { defineConfig, devices } from '@playwright/test';
  * and silently test a stale bundle.
  */
 const PW_PORT = process.env.PW_PORT ?? '4173';
+const parsedWorkers = Number(process.env.PW_WORKERS);
+const PW_WORKERS =
+  Number.isFinite(parsedWorkers) && parsedWorkers >= 1
+    ? Math.floor(parsedWorkers)
+    : process.env.CI
+      ? 1
+      : undefined;
+
+const CHROMIUM_LAUNCH_ARGS = [
+  '--disable-dev-shm-usage',
+  '--disable-background-networking',
+  '--no-first-run',
+];
 
 /**
  * Per-shard spec assignments. Playwright's default `--shard=N/M`
@@ -50,6 +63,7 @@ const SHARD_1_SPECS = [
   'lobby-name-edit.spec.ts',
   'lobby-rule-prefs.spec.ts',
   'players-sheet.spec.ts',
+  'quick-matchmaking.spec.ts',
   'wave45-features.spec.ts',
   'wave13-features.spec.ts',
   'wave17-features.spec.ts',
@@ -70,6 +84,7 @@ const SHARD_2_SPECS = [
   'match-chrome-portrait.spec.ts',
   'match-reload-stranded.spec.ts',
   'menu-sheet.spec.ts',
+  'mobile-reorg.spec.ts',
   'overlay-portrait.spec.ts',
   'page-title.spec.ts',
   // A solo match resumed from the lobby (~40 s).
@@ -107,6 +122,7 @@ const SHARD_3_SPECS = [
   'accessibility.spec.ts',
   'keyboard-access.spec.ts',
   'manual-sort-drag.spec.ts',
+  'mobile-perf-battery.spec.ts',
   'mobile-portrait.spec.ts',
   'online-bots-lobby.spec.ts',
   'online-dice-once.spec.ts',
@@ -143,6 +159,7 @@ const ASSIGNED_SPECS = [...SHARD_1_SPECS, ...SHARD_2_SPECS, ...SHARD_3_SPECS];
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
+  ...(PW_WORKERS !== undefined ? { workers: PW_WORKERS } : {}),
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['github'], ['list'], ['html']] : 'list',
   use: {
@@ -153,9 +170,10 @@ export default defineConfig({
     // version wants (`playwright install` is blocked there). Point
     // `PW_CHROMIUM_PATH` at that binary to reuse it; CI leaves the
     // variable unset and uses the browsers it installed itself.
-    launchOptions: process.env.PW_CHROMIUM_PATH
-      ? { executablePath: process.env.PW_CHROMIUM_PATH }
-      : {},
+    launchOptions: {
+      args: CHROMIUM_LAUNCH_ARGS,
+      ...(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {}),
+    },
   },
   // Serve the Expo Web export (`expo export --platform web` writes to
   // `dist/`). `serve` is a pinned devDependency so `npx serve`

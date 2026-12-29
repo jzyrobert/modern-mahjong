@@ -34,6 +34,7 @@ export class Loop {
   private last = 0;
   private dirty = true;
   private overSince = 0;
+  private idlePublishes = 0;
   private visibilityHandler = () => {
     if (document.visibilityState === 'hidden') this.pause();
     else if (this.running) this.resume();
@@ -48,6 +49,7 @@ export class Loop {
   add(u: Updater): () => void {
     this.updaters.add(u);
     this.dirty = true;
+    this.idlePublishes = 0;
     if (this.running && !this.raf && !this.inTick && this.isVisible()) this.resume();
     return () => {
       this.updaters.delete(u);
@@ -56,6 +58,7 @@ export class Loop {
 
   requestRender(): void {
     this.dirty = true;
+    this.idlePublishes = 0;
     if (this.running && !this.raf && !this.inTick && this.isVisible()) this.resume();
   }
 
@@ -101,23 +104,45 @@ export class Loop {
   private enterIdle(): void {
     this.raf = 0;
     if (!this.running || !this.isVisible() || this.idleTimer !== null) return;
+    this.idlePublishes = 0;
     this.idleTimer = setInterval(() => {
       if (!this.running || this.raf !== 0 || !this.isVisible()) {
         this.clearIdleTimer();
         return;
       }
+      const prevSample = this.opts.perf.latest?.sample;
       this.opts.perf.maybePublish(performance.now());
+      const latest = this.opts.perf.latest;
+      if (latest) {
+        if (latest.sample !== prevSample) {
+          this.idlePublishes = latest.idle ? this.idlePublishes + 1 : 0;
+        }
+        // Keep the 1 Hz idle heartbeat only until two consecutive idle
+        // snapshots are visible (and sample >= 4 so reduced-motion tests
+        // waiting past sample >= 2 -> idle1 -> settled never starve), then
+        // clear the interval so steady-state idle uses zero wakeups.
+        if (this.idlePublishes >= 2 && latest.sample >= 4) {
+          this.clearIdleTimer();
+        }
+      } else {
+        this.idlePublishes++;
+        if (this.idlePublishes >= 2) {
+          this.clearIdleTimer();
+        }
+      }
     }, IDLE_PUBLISH_MS);
   }
 
   private pause(): void {
     this.clearIdleTimer();
+    this.idlePublishes = 0;
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
   }
 
   private resume(): void {
     this.clearIdleTimer();
+    this.idlePublishes = 0;
     if (this.raf) return;
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.tick);

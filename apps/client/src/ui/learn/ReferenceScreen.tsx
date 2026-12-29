@@ -67,7 +67,7 @@ export function ReferenceScreen() {
   );
 
   const narrowPhone = width < 520;
-  const compactHeader = width < 600;
+  const compactHeader = width < 520;
   const gutter = narrowPhone ? 12 : 16;
   const contentWidth = Math.min(width - insets.left - insets.right - 2 * gutter, 960);
   const grid = computeGridMetrics(contentWidth - 2 * (14 + 1));
@@ -102,7 +102,7 @@ export function ReferenceScreen() {
       aria-pressed={selected}
       style={({ pressed }) => ({
         minHeight: 44,
-        paddingHorizontal: narrowPhone ? 8 : 14,
+        paddingHorizontal: width < 360 ? 6 : narrowPhone ? 8 : 14,
         paddingVertical: 6,
         borderRadius: 12,
         borderWidth: 1,

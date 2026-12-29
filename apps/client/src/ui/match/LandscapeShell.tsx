@@ -429,11 +429,10 @@ function LandscapeInfoRail({
   const hasViewers = viewers !== null && viewers > 0;
   const lowWall = state.wall.length <= WALL_LOW_THRESHOLD;
   const ownMelds = state.melds[seat];
-  // A full set of opponent melds can use two lines above this rail.
-  // Share a line between the round and wall count so the player's own
-  // exposed tiles remain visible on a short phone.
+  // Compact 2-line ROUND header + inline wallCount on short landscape
+  // viewports (`height <= 420`) to reduce vertical scroll in the rail.
   const { height } = useWindowDimensions();
-  const tight = height < 400 && ownMelds.length > 0;
+  const tight = height <= 420;
   const prevailingGlyph = WIND_GLYPH[state.prevailingWind];
   const userSeatWind = seatWindFor(state.dealer, seat);
   const wallCount = (

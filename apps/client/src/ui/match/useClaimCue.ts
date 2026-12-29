@@ -44,13 +44,22 @@ export function useSecondsUntil(deadlineMs: number | null | undefined): number |
       setSecs(null);
       return;
     }
-    setSecs(secondsUntil(deadlineMs));
-    const handle = setInterval(() => {
-      const next = secondsUntil(deadlineMs);
+    let cancelled = false;
+    let handle: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      if (cancelled) return;
+      const remainingMs = deadlineMs - Date.now();
+      const next = remainingMs <= 0 ? 0 : Math.ceil(remainingMs / 1000);
       setSecs(next);
-      if (next !== null && next <= 0) clearInterval(handle);
-    }, 250);
-    return () => clearInterval(handle);
+      if (remainingMs <= 0) return;
+      const delay = Math.max(50, remainingMs % 1000 || 1000);
+      handle = setTimeout(schedule, delay);
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      if (handle !== null) clearTimeout(handle);
+    };
   }, [deadlineMs]);
   return secs;
 }

@@ -63,9 +63,12 @@ export function ResultPanel({
 }: ResultPanelProps) {
   const replay = useReplaySave();
   const { height } = useWindowDimensions();
+  const quality = useGame((s) => s.settings.quality);
   const short = compact && height < 400;
+  const compactShort = compact && height < 760;
+  const skipBlur = compact || quality === 'low';
   const actionStyle = compact
-    ? { flexGrow: 1, flexBasis: 96, minHeight: 44, paddingHorizontal: 8 }
+    ? { flexGrow: 1, flexBasis: 92, minHeight: 44, paddingHorizontal: 8 }
     : { minHeight: 44 };
   const saveAction =
     replay && !replay.autoRecord ? (
@@ -142,9 +145,19 @@ export function ResultPanel({
     <View
       {...panelProps}
       style={{
-        padding: card ? (compact ? 14 : 18) : compact ? 10 : 14,
+        padding: card
+          ? compactShort
+            ? 10
+            : compact
+              ? 14
+              : 18
+          : compactShort
+            ? 8
+            : compact
+              ? 10
+              : 14,
         ...(short ? { paddingVertical: card ? 8 : 6 } : null),
-        gap: short ? 6 : compact ? 10 : 12,
+        gap: compactShort ? 6 : compact ? 10 : 12,
         ...(card
           ? {
               borderRadius: 20,
@@ -152,19 +165,21 @@ export function ResultPanel({
               borderWidth: 1,
               borderColor: r.kind === 'win' ? MENU.goldEdge : MENU.hairline,
               boxShadow: MENU.shadow,
-              ...webStyle({
-                backdropFilter: 'blur(16px) saturate(140%)',
-                WebkitBackdropFilter: 'blur(16px) saturate(140%)',
-              }),
+              ...(skipBlur
+                ? null
+                : webStyle({
+                    backdropFilter: 'blur(16px) saturate(140%)',
+                    WebkitBackdropFilter: 'blur(16px) saturate(140%)',
+                  })),
             }
           : null),
         ...NO_FOCUS_RING,
       }}
     >
       {r.kind === 'win' ? (
-        <View style={{ gap: 6 }}>
-          <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-            <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+        <View style={{ gap: compactShort ? 4 : 6 }}>
+          <View style={{ flexDirection: 'row', gap: compactShort ? 6 : 10, alignItems: 'center' }}>
+            <View style={{ flex: 1, minWidth: 0, gap: compactShort ? 3 : 6 }}>
               <Text
                 style={{
                   fontSize: 11,
@@ -200,9 +215,17 @@ export function ResultPanel({
             winningTile={r.tile}
             selfDraw={r.selfDraw}
             compact={compact}
+            short={compactShort}
             tileWidth={handTileWidth}
           />
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 2, flexWrap: 'wrap' }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              gap: compactShort ? 6 : 8,
+              marginTop: compactShort ? 0 : 2,
+              flexWrap: 'wrap',
+            }}
+          >
             <GlassButton
               size="sm"
               style={actionStyle}
@@ -260,14 +283,23 @@ export function ResultPanel({
           {replay.feedback}
         </Text>
       ) : null}
-      <View style={short ? { marginVertical: -6 } : undefined}>
+      <View
+        style={short ? { marginVertical: -6 } : compactShort ? { marginVertical: -4 } : undefined}
+      >
         <RulePanel rules={state.rules} isHost={isHost} onAction={onAction} collapsible />
       </View>
 
-      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          gap: compactShort ? 6 : 8,
+          alignItems: 'center',
+          flexWrap: 'wrap',
+        }}
+      >
         <GoldButton
           size="sm"
-          style={{ ...actionStyle, ...(compact ? { flexBasis: 118 } : null) }}
+          style={{ ...actionStyle, ...(compact ? { flexBasis: 104 } : null) }}
           disabled={!isHost}
           onPress={primary.onPress}
         >
@@ -335,12 +367,14 @@ function WinningHand({
   winningTile,
   selfDraw,
   compact = false,
+  short = false,
   tileWidth,
 }: {
   winner: Seat;
   winningTile: MTile;
   selfDraw: boolean;
   compact?: boolean;
+  short?: boolean;
   tileWidth?: number | undefined;
 }) {
   const state = useGame((s) => s.state);
@@ -371,10 +405,15 @@ function WinningHand({
       // spec can assert the winning-hand row is on-screen and not
       // covered by the tutorial caption card.
       testID="winning-hand"
-      style={{ gap: 6, marginTop: 4 }}
+      style={{ gap: short ? 4 : 6, marginTop: short ? 0 : 4 }}
     >
       {melds.length > 0 ? (
-        <MeldStrip melds={melds} tileWidth={22} tileHeight={30} revealConcealed />
+        <MeldStrip
+          melds={melds}
+          tileWidth={short ? 18 : 22}
+          tileHeight={short ? 25 : 30}
+          revealConcealed
+        />
       ) : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap, alignItems: 'center' }}>
         {groupedTiles.map(({ tile: t, groupStart }) => {

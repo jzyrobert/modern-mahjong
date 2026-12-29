@@ -27,6 +27,7 @@ import { BOT_KINDS } from './botOptions';
 import { useLobbyCopy } from './LobbyCopy';
 import type { LobbyGlassViewProps } from './lobbyViewProps';
 import { GLASS, GlassButton, GlassPanel, glassStyle, labelStyle } from './tableGlass';
+import { useSecondsUntil } from './useClaimCue';
 
 /** Deep jade void gradient built on `MENU.void0`. */
 const VOID_BG =
@@ -72,25 +73,51 @@ function useOverflowBelow(
 
 /**
  * Phone portrait: whether the Rules card collapses to its summary row.
- * Measures expanded first before paint; collapses only when the panel overflows.
+ * Measures expanded first before paint; re-evaluates when layout-affecting
+ * lobby content changes (e.g., async `lobby` arrival with bots or quick-match
+ * banner) until the user explicitly toggles the Rules disclosure.
  */
 function usePortraitRulesCollapse(
   ref: { current: HTMLDivElement | null },
   enabled: boolean,
-  width: number,
-  height: number,
-  insets: { top: number; bottom: number },
-): boolean {
-  const sizeKey = `${width}x${height}+${insets.top}+${insets.bottom}`;
-  const [fit, setFit] = useState<{ key: string; collapsed: boolean } | null>(null);
-  const collapsed = enabled && fit?.key === sizeKey ? fit.collapsed : false;
+  sizeKey: string,
+  layoutKey: string,
+): { collapsed: boolean; markUserToggled: () => void } {
+  const [fit, setFit] = useState<{
+    sizeKey: string;
+    layoutKey: string;
+    collapsed: boolean;
+    userToggled: boolean;
+  } | null>(null);
+  const sameSize = fit?.sizeKey === sizeKey;
+  const userToggled = Boolean(enabled && sameSize && fit?.userToggled);
+  const collapsed = enabled
+    ? userToggled
+      ? Boolean(fit?.collapsed)
+      : fit?.layoutKey === layoutKey
+        ? fit.collapsed
+        : false
+    : false;
   useLayoutEffect(() => {
-    if (!enabled || fit?.key === sizeKey) return;
+    if (!enabled || userToggled || fit?.layoutKey === layoutKey) return;
     const el = ref.current;
     if (!el) return;
-    setFit({ key: sizeKey, collapsed: el.scrollHeight - el.clientHeight > 2 });
-  }, [ref, enabled, sizeKey, fit]);
-  return collapsed;
+    setFit({
+      sizeKey,
+      layoutKey,
+      collapsed: el.scrollHeight - el.clientHeight > 2,
+      userToggled: false,
+    });
+  }, [ref, enabled, sizeKey, layoutKey, userToggled, fit]);
+  const markUserToggled = useCallback(() => {
+    setFit((prev) => ({
+      sizeKey,
+      layoutKey,
+      collapsed: prev?.collapsed ?? true,
+      userToggled: true,
+    }));
+  }, [sizeKey, layoutKey]);
+  return { collapsed, markUserToggled };
 }
 
 /** Phone portrait: snap scroll region fold to a `[data-lobby-row]` boundary. */
@@ -288,7 +315,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
   const autoFold = is3D && stacked && !shortStack;
   const { isOpen, toggleSection } = usePersistedOpenSections();
   const pinFrame = !is3D || shortWide || stacked || sideScene;
-  const pad = compact ? 12 : sideScene ? 16 : 24;
+  const pad = compact ? (stacked ? 10 : 12) : sideScene ? 16 : 24;
   const bottomPad =
     is3D && !shortStack && liveHeight >= 320
       ? shortWide
@@ -302,15 +329,25 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
     panelRef,
     stacked ? 'portrait' : shortWide || (merged && !is3D) ? 'merged' : null,
   );
-  const rulesCollapsed = usePortraitRulesCollapse(panelRef, autoFold, width, height, insets);
+  const isLanHost = !!(isHost && joinInfo?.kind === 'lan' && joinInfo.hostUrl && matchCode);
+  const editable = (lobby?.players ?? []).filter(
+    (p) => p.seat !== null && p.seat !== seat && (p.isBot || !p.connected),
+  );
+  const hasBots = isHost && seat !== null && editable.length > 0;
+  const matchmaking = lobby?.matchmaking ?? null;
+  const portraitSizeKey = `${width}x${height}+${insets.top}+${insets.bottom}`;
+  const portraitLayoutKey = `${portraitSizeKey}|${matchmaking ? 'qm' : ''}|${
+    isLanHost ? 'inv' : ''
+  }|${hasBots ? editable.length : 0}`;
+  const { collapsed: rulesCollapsed, markUserToggled: markRulesUserToggled } =
+    usePortraitRulesCollapse(panelRef, autoFold, portraitSizeKey, portraitLayoutKey);
   const foldMaxHeight = useFoldSnap(
     panelRef,
     autoFold,
     `${width}x${liveHeight}+${insets.top}+${insets.bottom}|${rulesCollapsed ? 'c' : 'x'}|${
       lobby?.players.length ?? 0
-    }|${matchCode ?? ''}`,
+    }|${matchCode ?? ''}|${lobby?.matchmaking ? 'mm' : ''}`,
   );
-  const isLanHost = !!(isHost && joinInfo?.kind === 'lan' && joinInfo.hostUrl && matchCode);
   const joinUrl =
     isLanHost && joinInfo?.kind === 'lan'
       ? buildLanInviteUrl(joinInfo.hostUrl, matchCode ?? '')
@@ -324,11 +361,101 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
   const humans = lobby?.players.filter((p) => !p.isBot && p.connected).length ?? 0;
   const botCount = lobby?.players.filter((p) => p.isBot).length ?? 0;
   const timerSecs = rules.turnTimeoutMs === 0 ? null : Math.round(rules.turnTimeoutMs / 1000);
+  const quickMatchRemaining = useSecondsUntil(matchmaking?.deadlineMs ?? null);
+
+  const quickMatchBanner = matchmaking ? (
+    <div
+      data-testid="quick-match-banner"
+      data-lobby-row=""
+      style={{
+        borderRadius: 10,
+        padding: compact ? '6px 10px' : '8px 12px',
+        background: 'rgba(216,168,90,0.12)',
+        border: GLASS.borderGold,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: compact ? 8 : 12,
+        minWidth: 0,
+      }}
+    >
+      <div style={{ display: 'grid', gap: 2, minWidth: 0, flex: 1 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            flexWrap: 'wrap',
+            minWidth: 0,
+          }}
+        >
+          <span
+            className="mj-pulse"
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: 4,
+              background: GLASS.gold,
+              flexShrink: 0,
+            }}
+          />
+          <span style={{ ...labelStyle, color: GLASS.gold }}>{m.quickMatchQueue}</span>
+          <span
+            data-testid="quick-match-countdown"
+            style={{
+              fontSize: compact ? 13 : 14,
+              fontWeight: 700,
+              fontVariantNumeric: 'tabular-nums',
+              color: GLASS.text,
+            }}
+          >
+            {m.quickMatchCountdown(quickMatchRemaining ?? 0)}
+          </span>
+          <span
+            data-testid="quick-match-humans"
+            style={{
+              fontSize: 11,
+              fontWeight: 600,
+              color: GLASS.text2,
+            }}
+          >
+            · {m.playersOfFour(humans)}
+          </span>
+        </div>
+        <div
+          style={{
+            fontSize: 11,
+            fontWeight: 500,
+            color: GLASS.text2,
+            lineHeight: 1.25,
+          }}
+        >
+          {m.quickMatchBotFillNote}
+        </div>
+      </div>
+      <GlassButton
+        kind="ghost"
+        minHeight={44}
+        testID="quick-match-cancel"
+        ariaLabel={m.cancel}
+        onClick={onLeave}
+        style={{
+          flexShrink: 0,
+          minWidth: 44,
+          padding: '0 12px',
+          fontSize: 13,
+          fontWeight: 650,
+          letterSpacing: 0,
+          border: GLASS.borderGold,
+          color: GLASS.text,
+        }}
+      >
+        {m.cancel}
+      </GlassButton>
+    </div>
+  ) : null;
 
   const players = SEATS.map((s) => lobby?.players.find((p) => p.seat === s) ?? null);
-  const editable = (lobby?.players ?? []).filter(
-    (p) => p.seat !== null && p.seat !== seat && (p.isBot || !p.connected),
-  );
 
   const seatsBody = (
     <>
@@ -361,7 +488,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
         style={{
           display: 'grid',
           gridTemplateColumns: seatRow ? 'repeat(4, minmax(0, 1fr))' : '1fr 1fr',
-          gap: shortWide || seatRow ? 6 : 8,
+          gap: compact || shortWide || seatRow ? 6 : 8,
         }}
       >
         {players.map((p, i) => {
@@ -391,13 +518,13 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
               data-testid={`lobby-seat-${s}`}
               style={{
                 borderRadius: 10,
-                padding: shortWide || seatRow ? '5px 8px' : compact ? '8px 10px' : '7px 10px',
+                padding: compact || shortWide || seatRow ? '5px 8px' : '7px 10px',
                 background: you ? 'rgba(216,168,90,0.13)' : 'rgba(255,255,255,0.04)',
                 border: you ? GLASS.borderGold : GLASS.border,
                 display: 'grid',
                 gridTemplateColumns: 'minmax(0, 1fr)',
                 alignContent: 'start',
-                gap: shortWide || seatRow || !compact ? 2 : 4,
+                gap: 2,
                 minWidth: 0,
               }}
             >
@@ -405,7 +532,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                 <span
                   style={{
                     fontFamily: GLASS.serif,
-                    fontSize: shortWide || seatRow ? 16 : 18,
+                    fontSize: compact || shortWide || seatRow ? 15 : 18,
                     fontWeight: 700,
                     color: GLASS.gold,
                     lineHeight: 1,
@@ -419,7 +546,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                 title={isOpen ? undefined : p.displayName}
                 style={{
                   fontWeight: 500,
-                  fontSize: shortWide || seatRow ? 13 : 14,
+                  fontSize: compact || shortWide || seatRow ? 13 : 14,
                   color: isOpen ? GLASS.text2 : GLASS.text,
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
@@ -487,7 +614,6 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
     </>
   );
 
-  const hasBots = isHost && seat !== null && editable.length > 0;
   const botsBodyFor = (stacked: boolean) =>
     hasBots ? (
       <>
@@ -508,8 +634,13 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
               data-lobby-row=""
               style={
                 stacked
-                  ? { display: 'grid', gap: shortWide ? 2 : 5 }
-                  : { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }
+                  ? { display: 'grid', gap: shortWide ? 2 : compact ? 4 : 5 }
+                  : {
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: compact ? 4 : 10,
+                      flexWrap: 'wrap',
+                    }
               }
             >
               <span
@@ -524,7 +655,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                 <span
                   style={{
                     fontFamily: GLASS.serif,
-                    fontSize: shortWide ? 13 : 16,
+                    fontSize: shortWide ? 13 : compact ? 14 : 16,
                     color: GLASS.gold,
                     lineHeight: 1.1,
                   }}
@@ -542,7 +673,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                   minWidth: stacked ? 0 : 220,
                   background: 'rgba(0,0,0,0.28)',
                   borderRadius: 10,
-                  padding: shortWide ? 2 : 3,
+                  padding: shortWide || compact ? 2 : 3,
                   margin: 0,
                   border: GLASS.border,
                   gap: 2,
@@ -564,9 +695,9 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                         padding: '0 4px',
                         cursor: 'pointer',
                         borderRadius: 8,
-                        minHeight: shortWide ? 28 : 36,
+                        minHeight: shortWide ? 28 : compact ? 32 : 36,
                         fontFamily: GLASS.font,
-                        fontSize: shortWide ? 12 : 13,
+                        fontSize: shortWide || compact ? 12 : 13,
                         fontWeight: 650,
                         letterSpacing: 0,
                         color: active ? GLASS.goldInk : GLASS.text2,
@@ -600,7 +731,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
               {!isSolo && p.isBot ? (
                 <GlassButton
                   kind="ghost"
-                  minHeight={shortWide ? 32 : 36}
+                  minHeight={shortWide || compact ? 32 : 36}
                   ariaLabel={m.removeBot(s)}
                   onClick={() => props.onUnseatBot(s)}
                   style={{ fontSize: 13, fontWeight: 650, letterSpacing: 0 }}
@@ -718,7 +849,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
 
   const column: CSSProperties = {
     display: 'grid',
-    gap: shortWide ? 4 : compact ? 8 : 9,
+    gap: shortWide || compact ? 4 : 9,
     alignContent: 'start',
     minWidth: 0,
   };
@@ -766,7 +897,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: sideScene || (!is3D && !compact) ? 'center' : undefined,
-                  gap: compact ? 10 : 14,
+                  gap: compact ? (stacked ? 6 : 10) : 14,
                 }
               : { display: 'grid', alignContent: 'center', gap: 14 }),
           }}
@@ -776,7 +907,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
               display: 'flex',
               alignItems: landscapeHeader ? 'center' : 'flex-end',
               justifyContent: 'space-between',
-              gap: 12,
+              gap: compact && stacked ? 8 : 12,
               flexWrap: 'wrap',
               flex: 'none',
               ...(landscapeHeader ? { minHeight: LANDSCAPE_HEADER_MIN_H } : null),
@@ -786,7 +917,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
               style={
                 landscapeHeader
                   ? { display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 100, flex: 1 }
-                  : { display: 'grid', gap: 4 }
+                  : { display: 'grid', gap: compact ? 2 : 4 }
               }
             >
               {(!landscapeHeader || width >= 660) && (
@@ -798,7 +929,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                 style={{
                   margin: 0,
                   fontFamily: GLASS.serif,
-                  fontSize: landscapeHeader ? 20 : compact ? 24 : 28,
+                  fontSize: landscapeHeader || (compact && stacked) ? 20 : compact ? 24 : 28,
                   whiteSpace: 'nowrap',
                   fontWeight: 700,
                   letterSpacing: -0.3,
@@ -811,8 +942,9 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
               {!landscapeHeader && (
                 <span
                   style={{
-                    fontSize: 13,
+                    fontSize: compact ? 12 : 13,
                     fontWeight: 500,
+                    lineHeight: 1.25,
                     color: GLASS.text2,
                   }}
                 >
@@ -921,6 +1053,16 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                       scrollPaddingBottom: PANEL_FADE_H + 6,
                     }}
                   >
+                    {quickMatchBanner ? (
+                      <div
+                        style={{
+                          gridColumn: '1 / -1',
+                          marginBottom: shortWide ? 4 : compact ? 6 : 10,
+                        }}
+                      >
+                        {quickMatchBanner}
+                      </div>
+                    ) : null}
                     {!is3D && inviteBody ? (
                       <div
                         style={{
@@ -1073,9 +1215,11 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                     data-testid="lobby-portrait-scroll"
                     data-fold-snapped={foldMaxHeight !== undefined ? 'true' : 'false'}
                     style={{
-                      padding: `${PHONE_PANEL_PAD}px ${PHONE_PANEL_PAD + 2}px`,
+                      padding: compact
+                        ? '8px 10px'
+                        : `${PHONE_PANEL_PAD}px ${PHONE_PANEL_PAD + 2}px`,
                       display: 'grid',
-                      gap: 12,
+                      gap: compact ? 8 : 12,
                       minHeight: 0,
                       overflowY: 'auto',
                       scrollPaddingBottom: PANEL_FADE_H + 6,
@@ -1083,6 +1227,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                       ...(foldMaxHeight !== undefined ? { maxHeight: foldMaxHeight } : null),
                     }}
                   >
+                    {quickMatchBanner}
                     {inviteCard}
                     <div style={column}>{seatsBody}</div>
                     {botsBody ? (
@@ -1090,7 +1235,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                         data-testid="lobby-portrait-bots"
                         style={{
                           ...column,
-                          paddingTop: 12,
+                          paddingTop: compact ? 8 : 12,
                           borderTop: GLASS.border,
                         }}
                       >
@@ -1110,7 +1255,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                       </div>
                     ) : null}
                     {rulesCollapsed ? null : (
-                      <div style={{ paddingTop: 12, borderTop: GLASS.border }}>
+                      <div style={{ paddingTop: compact ? 8 : 12, borderTop: GLASS.border }}>
                         {useAccordion ? (
                           <GlassDisclosure
                             title={m.rules}
@@ -1147,6 +1292,14 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                 {rulesCollapsed ? (
                   <div
                     data-testid="lobby-portrait-rules"
+                    onClickCapture={(e) => {
+                      const target = e.target as HTMLElement | null;
+                      const btn = target?.closest?.('[aria-expanded]');
+                      const label = btn?.getAttribute('aria-label');
+                      if (label === m.showRules || label === m.hideRules) {
+                        markRulesUserToggled();
+                      }
+                    }}
                     style={{
                       flex: '0 0 auto',
                       maxHeight: '75%',
@@ -1176,6 +1329,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                   overflowY: 'auto',
                 }}
               >
+                {quickMatchBanner}
                 {inviteBody ? (
                   <div style={{ paddingBottom: 10, borderBottom: GLASS.border }}>{inviteBody}</div>
                 ) : null}
