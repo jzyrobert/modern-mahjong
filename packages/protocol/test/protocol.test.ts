@@ -340,11 +340,26 @@ describe('protocol — serverMessageSchema contract', () => {
         you: 'spectator',
         protocolVersion: PROTOCOL_VERSION,
         recentFrames: [{ seq: 0, state: started.state }],
+        serverNow: 1_800_000_000_000,
       },
       {
         t: 'delta',
         events: started.events,
         state: started.state,
+      },
+      {
+        t: 'delta',
+        events: started.events,
+        state: started.state,
+        serverNow: 1_800_000_000_000,
+      },
+      {
+        t: 'lobby',
+        players: [],
+        host: null,
+        rules: DEFAULT_RULES,
+        matchmaking: { deadlineMs: 1_800_000_020_000, totalMs: 20_000 },
+        serverNow: 1_800_000_000_000,
       },
       {
         t: 'lobby',
@@ -372,6 +387,9 @@ describe('protocol — serverMessageSchema contract', () => {
       const roundTripped = JSON.parse(JSON.stringify(msg));
       const parsed = parseServerMessage(roundTripped);
       expect(parsed.ok, `msg.t=${msg.t}`).toBe(true);
+      if (parsed.ok && 'serverNow' in msg) {
+        expect(parsed.msg).toHaveProperty('serverNow', msg.serverNow);
+      }
     }
   });
 

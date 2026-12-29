@@ -297,11 +297,7 @@ test.describe('Wave 45–46 features: puzzle ukeire/claim i18n, tutorial guard, 
       return get?.().state?.rules?.turnTimeoutMs ?? null;
     });
     expect(Number.isInteger(ruleMs)).toBe(true);
-    // Note: `RulePanel` keys `<SecondsInput>` on `rules.turnTimeoutMs` and seeds
-    // its initial draft with `Math.round(ms / 1000)`, so after `10_123` ms commits
-    // and remounts the input, the visible display currently rounds to `"10"`
-    // rather than `"10.123"` (real follow-up bug in `apps/client/src/ui/RulePanel.tsx`).
-    await expect(input).toHaveValue('10');
+    await expect(input).toHaveValue('10.123');
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);

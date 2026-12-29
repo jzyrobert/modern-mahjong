@@ -360,7 +360,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
   const filled = allSeatsFilled(lobby);
   const humans = lobby?.players.filter((p) => !p.isBot && p.connected).length ?? 0;
   const botCount = lobby?.players.filter((p) => p.isBot).length ?? 0;
-  const timerSecs = rules.turnTimeoutMs === 0 ? null : Math.round(rules.turnTimeoutMs / 1000);
+  const timerSecs = rules.turnTimeoutMs === 0 ? null : rules.turnTimeoutMs / 1000;
   const quickMatchRemaining = useSecondsUntil(matchmaking?.deadlineMs ?? null);
 
   const quickMatchBanner = matchmaking ? (

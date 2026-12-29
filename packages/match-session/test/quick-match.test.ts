@@ -207,4 +207,34 @@ describe('MatchSession — quick matchmaking countdown & bot fallback', () => {
     expect(lastLobby(out)?.matchmaking ?? null).toBeNull();
     expect(lastState(out)).toBeUndefined();
   });
+
+  it('stamps timed messages with the server clock and leaves deadlines and snapshots on it', () => {
+    let now = 8_000_000;
+    const session = new MatchSession({
+      botPaceMs: 0,
+      quickMatchCountdownMs: 5_000,
+      now: () => now,
+    });
+    const timed = (outs: Outbound[]) =>
+      outs.flatMap((o) =>
+        'msg' in o && (o.msg.t === 'state' || o.msg.t === 'delta' || o.msg.t === 'lobby')
+          ? [o.msg]
+          : [],
+      );
+
+    const joined = timed(hello(session, 'c0', 'p0', { quickMatch: true }));
+    expect(joined.map((m) => m.t)).toEqual(expect.arrayContaining(['state', 'lobby']));
+    expect(joined.every((m) => m.serverNow === now)).toBe(true);
+
+    now += 2_000;
+    const later = hello(session, 'c1', 'p1', { quickMatch: true });
+    expect(timed(later).every((m) => m.serverNow === now)).toBe(true);
+    expect(lastLobby(later)?.matchmaking?.deadlineMs).toBe(8_005_000);
+
+    now = 8_005_000;
+    const started = timed(session.fireAlarm(now));
+    expect(started.some((m) => m.t === 'delta')).toBe(true);
+    expect(started.every((m) => m.serverNow === now)).toBe(true);
+    expect(JSON.stringify(session.snapshot())).not.toContain('serverNow');
+  });
 });

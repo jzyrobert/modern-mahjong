@@ -46,6 +46,7 @@ for (const renderer of ['3d', 'classic'] as const) {
         ),
       )
       .toBe(16250);
+    await expect(input).toHaveValue('16.25');
   });
 
   test(`${renderer} room keeps invite and fullscreen taps separate across rotation`, async ({

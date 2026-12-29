@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './_helpers';
 import { startTestServer, type TestServerHandle } from './test-server/server.js';
 
@@ -21,25 +21,83 @@ async function readRoomCode(page: Page): Promise<string> {
   return match[1];
 }
 
+const MINUTE_MS = 60_000;
+
+/**
+ * A player on their own device, whose clock runs `offsetMs` away from the
+ * server's. The shared fixture pins the 2D table and the page is in English.
+ */
+async function newPlayer(
+  browser: Browser,
+  player: { id: string; name: string; offsetMs: number; turnTimeoutMs?: number },
+): Promise<BrowserContext> {
+  const ctx = await browser.newContext();
+  await ctx.addInitScript(({ id, name, offsetMs, turnTimeoutMs }) => {
+    localStorage.setItem('mahjong.playerId', id);
+    localStorage.setItem('mahjong.displayName', name);
+    if (turnTimeoutMs !== undefined) {
+      localStorage.setItem(
+        'mj.settings.v1',
+        JSON.stringify({ locale: 'en', lobbyRulePrefs: { faanMin: 0, turnTimeoutMs } }),
+      );
+    }
+    (globalThis as { __MAHJONG_TEST_SEED__?: number }).__MAHJONG_TEST_SEED__ = 5;
+    const RealDate = Date;
+    const now = () => RealDate.now() + offsetMs;
+    globalThis.Date = new Proxy(RealDate, {
+      construct: (target, args) => Reflect.construct(target, args.length > 0 ? args : [now()]),
+      get: (target, key) => (key === 'now' ? now : Reflect.get(target, key)),
+    });
+  }, player);
+  return ctx;
+}
+
+/**
+ * Every countdown shows a time the server could have given, they agree with
+ * each other, and they run down. A device clock minutes out shows 0 or minutes.
+ */
+async function expectCountdownsRun(
+  countdowns: readonly Locator[],
+  range: { min: number; max: number },
+): Promise<void> {
+  const read = () =>
+    Promise.all(
+      countdowns.map(async (c) => Number(/\d+/.exec((await c.textContent()) ?? '')?.[0] ?? NaN)),
+    );
+  const first = await read();
+  for (const seconds of first) {
+    expect(seconds).toBeGreaterThanOrEqual(range.min);
+    expect(seconds).toBeLessThanOrEqual(range.max);
+  }
+  await expect(async () => {
+    const later = await read();
+    for (const [i, seconds] of later.entries()) {
+      expect(seconds).toBeGreaterThan(0);
+      expect(seconds).toBeLessThanOrEqual(first[i]! - 2);
+    }
+    // The two reads can fall either side of a tick.
+    expect(Math.max(...later) - Math.min(...later)).toBeLessThanOrEqual(1);
+  }).toPass({ timeout: 8_000, intervals: [200] });
+}
+
 test.describe('Quick matchmaking with countdown & bot fallback (R3)', () => {
   test('2 concurrent players pair into the same room, see live countdown banner, and bot-fill into active play when deadline expires', async ({
     browser,
   }) => {
     test.setTimeout(60_000);
-    const server: TestServerHandle = await startTestServer(0, { quickMatchCountdownMs: 2_500 });
+    const server: TestServerHandle = await startTestServer(0, { quickMatchCountdownMs: 12_000 });
     const serverUrl = `ws://127.0.0.1:${server.port}`;
 
-    const ctxA = await browser.newContext();
-    const ctxB = await browser.newContext();
-    await ctxA.addInitScript(() => {
-      localStorage.setItem('mahjong.playerId', 'p-qm-alice');
-      localStorage.setItem('mahjong.displayName', 'Alice');
-      (globalThis as { __MAHJONG_TEST_SEED__?: number }).__MAHJONG_TEST_SEED__ = 5;
+    // Alice's device is three minutes fast and Bob's three minutes slow.
+    const ctxA = await newPlayer(browser, {
+      id: 'p-qm-alice',
+      name: 'Alice',
+      offsetMs: 3 * MINUTE_MS,
     });
-    await ctxB.addInitScript(() => {
-      localStorage.setItem('mahjong.playerId', 'p-qm-bob');
-      localStorage.setItem('mahjong.displayName', 'Bob');
-      (globalThis as { __MAHJONG_TEST_SEED__?: number }).__MAHJONG_TEST_SEED__ = 5;
+    const ctxB = await newPlayer(browser, {
+      id: 'p-qm-bob',
+      name: 'Bob',
+      offsetMs: -3 * MINUTE_MS,
     });
 
     const pageA = await ctxA.newPage();
@@ -65,6 +123,11 @@ test.describe('Quick matchmaking with countdown & bot fallback (R3)', () => {
         expect(pageB.getByTestId('quick-match-banner')).toBeVisible({ timeout: 15_000 }),
       ]);
 
+      await expectCountdownsRun(
+        [pageA, pageB].map((p) => p.getByTestId('quick-match-countdown')),
+        { min: 3, max: 13 },
+      );
+
       const [codeA, codeB] = await Promise.all([readRoomCode(pageA), readRoomCode(pageB)]);
       expect(codeA).toBe(codeB);
 
@@ -72,7 +135,12 @@ test.describe('Quick matchmaking with countdown & bot fallback (R3)', () => {
       await expect(pageA.getByText('Bob', { exact: true })).toBeVisible({ timeout: 10_000 });
       await expect(pageB.getByText('Alice', { exact: true })).toBeVisible({ timeout: 10_000 });
 
-      // Countdown expires after ~2.5s -> bots fill open seats and match transitions into play.
+      // Countdown expires after ~12s -> bots fill open seats and the match goes into play.
+      await Promise.all(
+        [pageA, pageB].map((p) =>
+          expect(p.getByTestId('quick-match-banner')).toHaveCount(0, { timeout: 20_000 }),
+        ),
+      );
       await Promise.all([dismissDiceIfVisible(pageA), dismissDiceIfVisible(pageB)]);
       await Promise.all([
         expect(pageA.getByText(/\d+ left/)).toBeVisible({ timeout: 20_000 }),
@@ -112,6 +180,81 @@ test.describe('Quick matchmaking with countdown & bot fallback (R3)', () => {
         if (!playable) await pageA.waitForTimeout(250);
       }
       expect(playable).toBe(true);
+    } finally {
+      await Promise.all([ctxA.close(), ctxB.close()]);
+      await server.close();
+    }
+  });
+
+  test('a turn timer counts down correctly on devices with wrong clocks', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const server: TestServerHandle = await startTestServer(0, { quickMatchCountdownMs: 8_000 });
+    const serverUrl = `ws://127.0.0.1:${server.port}`;
+    // The host's saved rules turn the timer on for the room.
+    const ctxA = await newPlayer(browser, {
+      id: 'p-clock-alice',
+      name: 'Alice',
+      offsetMs: 3 * MINUTE_MS,
+      turnTimeoutMs: MINUTE_MS,
+    });
+    const ctxB = await newPlayer(browser, {
+      id: 'p-clock-bob',
+      name: 'Bob',
+      offsetMs: -3 * MINUTE_MS,
+    });
+    const pageA = await ctxA.newPage();
+    const pageB = await ctxB.newPage();
+    const pages = [pageA, pageB];
+
+    try {
+      await Promise.all(pages.map((p) => p.goto(`/?serverUrl=${encodeURIComponent(serverUrl)}`)));
+      await Promise.all(
+        pages.map((p) => expect(p.getByTestId('quick-match-button')).toBeVisible()),
+      );
+
+      // Saved rules only apply while the host is alone, so Alice opens the room first.
+      await pageA.getByTestId('quick-match-button').click();
+      await expect
+        .poll(() =>
+          pageA.evaluate(
+            () =>
+              (
+                globalThis as {
+                  __MAHJONG_TEST_GET_STATE__?: () => {
+                    state?: { rules?: { turnTimeoutMs?: number } } | null;
+                  };
+                }
+              ).__MAHJONG_TEST_GET_STATE__?.().state?.rules?.turnTimeoutMs,
+          ),
+        )
+        .toBe(60_000);
+      await pageB.getByTestId('quick-match-button').click();
+      await expect(pageA.getByText('Bob', { exact: true })).toBeVisible({ timeout: 10_000 });
+
+      await Promise.all(
+        pages.map((p) =>
+          expect(p.getByTestId('quick-match-banner')).toHaveCount(0, { timeout: 20_000 }),
+        ),
+      );
+      await Promise.all(pages.map((p) => dismissDiceIfVisible(p)));
+
+      // Pass every claim until a human is on turn; nobody moves after that.
+      await expect(async () => {
+        for (const p of pages) {
+          const pass = p.getByRole('button', { name: 'Pass' }).first();
+          if (await pass.isVisible()) await pass.click({ timeout: 1_000 }).catch(() => {});
+        }
+        const onTurn = await Promise.all(
+          pages.map((p) => p.getByLabel(/^\d+ seconds left in your turn$/).count()),
+        );
+        expect(Math.max(...onTurn)).toBeGreaterThan(0);
+      }).toPass({ timeout: 40_000, intervals: [250] });
+
+      // The player on turn and the player watching both see the same time.
+      await expectCountdownsRun(
+        pages.map((p) => p.getByText(/^\d+s left$/).first()),
+        { min: 20, max: 61 },
+      );
     } finally {
       await Promise.all([ctxA.close(), ctxB.close()]);
       await server.close();

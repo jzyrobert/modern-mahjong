@@ -68,7 +68,7 @@ Live tracker for queued and out-of-scope work. The full design lives in [`docs/P
 ### Code-review follow-ups (from the #377–#390 batch review)
 
 - [x] Extract `HOST_PORT` + `onHostLan` + `OnlineConnectionStatus` + `LessonRow` out of `MobileLobby.tsx` / `Lobby.tsx` into shared modules — _Shipped (`apps/client/src/ui/menu/useLanHost.ts`, `LessonPicker.tsx`, and shared `OnlineConnectionStatus` export from `Lobby.tsx`)._
-- [ ] `RulePanel` `SecondsInput` remount display (`apps/client/src/ui/RulePanel.tsx`): because `<SecondsInput>` is keyed on `rules.turnTimeoutMs` and seeds `draft` via `Math.round(ms / 1000)`, committing `10.1234` correctly persists integer `10123` ms (#706) but the remounted input displays `10` instead of `10.123` (and `rulesSummary` also rounds). Follow up by using `String(ms / 1000)` in `SecondsInput` initial state and adding a controlled re-render test in `RulePanel.test.tsx`.
+- [x] Fractional turn timers now keep the saved precision from #706 in the field and waiting-room summaries after reopening. `RulePanel.test.tsx` covers the remount and a second blur.
 
 ### Three.js rewrite follow-ups (PR #434 gauntlet — see `docs/STATUS.json`)
 

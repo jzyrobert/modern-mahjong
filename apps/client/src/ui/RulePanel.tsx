@@ -138,7 +138,7 @@ export function RulePanel({
   if (faanCap !== null) extraParts.push(m.cap(faanCap).toLowerCase());
   if (activeExtendedYaku) extraParts.push(m.extendedYaku);
   const summary = [
-    m.rulesSummary(rules.faanMin, turnTimerOff ? null : Math.round(rules.turnTimeoutMs / 1000)),
+    m.rulesSummary(rules.faanMin, turnTimerOff ? null : rules.turnTimeoutMs / 1000),
     ...extraParts,
   ].join(' · ');
   const heading = (
@@ -498,10 +498,11 @@ interface SecondsInputProps {
 
 function SecondsInput({ label, disabled, ms, min, max, onCommit }: SecondsInputProps) {
   const { m } = useI18n();
-  const [draft, setDraft] = useState(() => String(Math.round(ms / 1000)));
+  const [draft, setDraft] = useState(() => String(ms / 1000));
 
   const commit = () => {
-    const parsed = Number(draft);
+    // Phone keypads in many regions offer a decimal comma instead of a point.
+    const parsed = Number(draft.replace(',', '.'));
     const clamped = Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : min;
     const roundedMs = Math.round(clamped * 1000);
     setDraft(String(roundedMs / 1000));
@@ -518,7 +519,7 @@ function SecondsInput({ label, disabled, ms, min, max, onCommit }: SecondsInputP
           editable={!disabled}
           aria-disabled={disabled || undefined}
           accessibilityState={{ disabled }}
-          keyboardType="numeric"
+          keyboardType="decimal-pad"
           // The Text label sits as a sibling, not a `labelFor` parent —
           // screen readers and Playwright's `getByLabel` wouldn't pick
           // it up without an explicit `accessibilityLabel`. Without
@@ -529,7 +530,8 @@ function SecondsInput({ label, disabled, ms, min, max, onCommit }: SecondsInputP
           accessibilityLabel={label + m.note(m.seconds)}
           testID="turn-timeout-seconds"
           style={{
-            width: 64,
+            // Wide enough for the longest value, such as 119.999.
+            width: 76,
             paddingVertical: 6,
             paddingHorizontal: 8,
             borderRadius: 6,
