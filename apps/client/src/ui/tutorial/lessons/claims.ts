@@ -127,7 +127,7 @@ export const claimsLesson: Lesson = {
         },
         body: {
           en: ({ chi }) =>
-            `That discard completes your run. Select “${chi.label}” to take it in place of your next draw.`,
+            `That discard completes your run. Select “${chi.label}” instead of drawing.`,
           'zh-HK': ({ chi }) =>
             `上家這隻牌湊成你的順子了。按「${chi.label}」拿過來，代替下次摸牌。`,
           'zh-Hans': ({ chi }) =>

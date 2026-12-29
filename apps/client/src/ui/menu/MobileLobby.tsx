@@ -66,8 +66,10 @@ const LANDSCAPE_LABELS_MIN_W = 820;
 const LANDSCAPE_ROW_MIN_W = 184;
 /** What a 640 px phone leaves each of its three rows. */
 const LANDSCAPE_TIGHT_ROW_MIN_W = 124;
-/** Under this a tight row also trims its icon and padding (`narrow`), so
- *  "LAN / offline" stays on one line. */
+/** Under these a tight row also trims its icon and padding (`trim`), then
+ *  drops the icon (`narrow`). "LAN / offline" stays on one line that way: it
+ *  is 98 px wide in DejaVu Sans, which many Linux browsers fall back to. */
+const LANDSCAPE_TRIM_ROW_MAX_W = 144;
 const LANDSCAPE_NARROW_ROW_MAX_W = 132;
 /** Landscape page padding, title column and the gaps beside it. */
 const LANDSCAPE_PAD = 12;
@@ -88,16 +90,25 @@ export function landscapeStacks(viewportWidth: number): boolean {
 
 /** How the landscape secondary rows share one line. `tight` rows drop their
  *  swatches and chevrons, as a second line pushes the footer off a 412 px tall
- *  screen. `narrow` ones (640 to 663 px phones) are trimmed further, and the
- *  gaps above them close up to keep them on a 360 px tall screen. */
-function landscapeRowFit(viewportWidth: number): { tight: boolean; narrow: boolean } {
+ *  screen. `trim` ones (up to about 700 px) have a smaller icon and less
+ *  padding. `narrow` ones (640 to 663 px) have no icon, and the gaps above
+ *  them close up to keep them on a 360 px tall screen. */
+function landscapeRowFit(viewportWidth: number): {
+  tight: boolean;
+  trim: boolean;
+  narrow: boolean;
+} {
   const page = viewportWidth - 2 * LANDSCAPE_PAD;
   const cards = landscapeStacks(viewportWidth)
     ? page
     : page - Math.max(landscapeTitleMinWidth(viewportWidth), page * 0.3) - 12;
   const row = (cards - 2 * LANDSCAPE_ROW_GAP) / 3;
   const tight = row >= LANDSCAPE_TIGHT_ROW_MIN_W && row < LANDSCAPE_ROW_MIN_W;
-  return { tight, narrow: tight && row < LANDSCAPE_NARROW_ROW_MAX_W };
+  return {
+    tight,
+    trim: tight && row < LANDSCAPE_TRIM_ROW_MAX_W,
+    narrow: tight && row < LANDSCAPE_NARROW_ROW_MAX_W,
+  };
 }
 
 /**
@@ -170,8 +181,9 @@ export function MobileLobby({
   const stacked = isLandscape && landscapeStacks(width);
   const rowFit = landscapeRowFit(width);
   const tightRows = isLandscape && rowFit.tight;
+  const trimRows = isLandscape && rowFit.trim;
   const narrowRows = isLandscape && rowFit.narrow;
-  const rowIconSize = narrowRows ? 14 : 18;
+  const rowIconSize = trimRows ? 14 : 18;
   const rowCell = tightRows ? LANDSCAPE_TIGHT_ROW_CELL : LANDSCAPE_ROW_CELL;
   const tutorialExpanded = !isLandscape && expandedRow === 'tutorial';
   const lanExpanded = !isLandscape && expandedRow === 'lan';
@@ -204,6 +216,7 @@ export function MobileLobby({
       onPress={() => toggle('tutorial')}
       expanded={isLandscape ? undefined : tutorialExpanded}
       tight={tightRows}
+      trim={trimRows}
       narrow={narrowRows}
       testID="mode-tutorial"
     >
@@ -218,6 +231,7 @@ export function MobileLobby({
       onPress={() => toggle('lan')}
       expanded={isLandscape ? undefined : lanExpanded}
       tight={tightRows}
+      trim={trimRows}
       narrow={narrowRows}
       testID="mode-lan"
     >
@@ -231,6 +245,7 @@ export function MobileLobby({
       subtitle={replaySubtitle}
       onPress={() => router.push('/replays')}
       tight={tightRows}
+      trim={trimRows}
       narrow={narrowRows}
       testID="mode-replays"
     />
@@ -549,7 +564,9 @@ interface SecondaryRowProps {
   /** A third of a narrow line: a bare icon, no chevron, and a subtitle that
    *  may take a second line. */
   tight?: boolean;
-  /** With `tight`: less padding, down to a 44 px target. */
+  /** With `tight`: less padding at the sides. */
+  trim?: boolean;
+  /** With `trim`: no icon, and down to a 44 px target. */
   narrow?: boolean;
   children?: ReactNode;
 }
@@ -565,6 +582,7 @@ function SecondaryRow({
   testID,
   expanded,
   tight = false,
+  trim = false,
   narrow = false,
   children,
 }: SecondaryRowProps) {
@@ -580,8 +598,8 @@ function SecondaryRow({
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
-          gap: narrow ? 4 : tight ? 6 : 10,
-          paddingHorizontal: narrow ? 6 : tight ? 8 : 10,
+          gap: trim ? 4 : tight ? 6 : 10,
+          paddingHorizontal: narrow ? 6 : trim ? 4 : tight ? 8 : 10,
           paddingVertical: narrow ? 3 : 6,
           minHeight: narrow ? 44 : 48,
           borderRadius: PHONE_RADIUS,
@@ -590,7 +608,7 @@ function SecondaryRow({
           transform: [{ scale: pressed ? 0.98 : 1 }],
         })}
       >
-        {tight ? icon : <IconSwatch icon={icon} size={30} />}
+        {narrow ? null : tight ? icon : <IconSwatch icon={icon} size={30} />}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text
             style={[

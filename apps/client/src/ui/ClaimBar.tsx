@@ -301,6 +301,8 @@ export function ClaimBar({
   );
 
   const actionSizing = {
+    // Fixed, because the font sets it otherwise, and `footerSlop` counts on it.
+    height: footer ? FOOTER_BUTTON_H : undefined,
     padV: buttonPadV,
     padH: buttonPadH,
     glyphSize,
@@ -508,6 +510,8 @@ function keyHint(call: CallKind): object {
 }
 
 interface ClaimActionSizing {
+  /** Height of a button or run chip; `undefined` leaves it to the contents. */
+  height: number | undefined;
   padV: number;
   padH: number;
   glyphSize: number;
@@ -576,6 +580,7 @@ function ClaimAction({
           alignItems: 'center',
           justifyContent: 'center',
           gap: 5,
+          height: sizing.height,
           paddingVertical: sizing.padV,
           paddingHorizontal: sizing.padH,
           minWidth: 44,
@@ -694,6 +699,7 @@ function ChiChipGroup({
           alignItems: 'center',
           justifyContent: stacked ? 'space-between' : 'center',
           gap: stacked ? 8 : low ? 1 : 3,
+          height: sizing.height,
           paddingVertical: sizing.chipPadV,
           paddingHorizontal: sizing.chipPadH,
           borderRadius: 8,
