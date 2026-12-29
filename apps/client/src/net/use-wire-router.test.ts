@@ -828,4 +828,72 @@ describe('useWireRouter', () => {
     });
     expect(useGame.getState().drawAnimation).toBeNull();
   });
+
+  it.each([20_000, -30_000])(
+    'shows deadlines on a device clock that is %i ms off and records them on the server clock',
+    async (skewMs) => {
+      const { transport, emit } = createMockTransport();
+      await mount({
+        transport,
+        reconnectInfoRef: {
+          current: { kind: 'online', host: 'https://server.test', code: 'ROOM9' },
+        },
+        lastMeaningfulClaimRef: { current: 0 },
+        claimRaceWindowMs: 4_000,
+        teardown: vi.fn(),
+      });
+      vi.useFakeTimers();
+      vi.setSystemTime(1_800_000_000_000);
+      const now = Date.now();
+      const serverNow = now - skewMs;
+      const waiting = emptyState(DEFAULT_RULES);
+      const turn: GameState = { ...waiting, phase: 'turn', turnDeadlineMs: serverNow + 15_000 };
+      const claims: GameState = {
+        ...waiting,
+        phase: 'awaitingClaims',
+        pendingClaims: {
+          discard: { from: 1, tile: TILE_1M },
+          deadlineMs: serverNow + 1_000,
+          softExpiryMs: serverNow + 5_000,
+          hardDeadlineMs: serverNow + 10_000,
+          submitted: {},
+        },
+      };
+
+      await act(async () => {
+        emit({ t: 'state', state: waiting, you: 0, serverNow });
+        emit({
+          t: 'lobby',
+          players: [],
+          host: null,
+          rules: DEFAULT_RULES,
+          matchmaking: { deadlineMs: serverNow + 20_000, totalMs: 20_000 },
+          serverNow,
+        });
+      });
+      expect(useGame.getState().lobby?.matchmaking).toEqual({
+        deadlineMs: now + 20_000,
+        totalMs: 20_000,
+      });
+
+      await act(async () => emit({ t: 'delta', state: turn, events: [], serverNow }));
+      expect(useGame.getState().state?.turnDeadlineMs).toBe(now + 15_000);
+      expect(useRecorder.getState().draft?.frames.at(-1)?.state).toEqual(turn);
+
+      const opened = { t: 'claimsOpened', deadlineMs: serverNow + 1_000 } as const;
+      await act(async () => emit({ t: 'delta', state: claims, events: [opened], serverNow }));
+      expect(useGame.getState().state?.pendingClaims).toMatchObject({
+        deadlineMs: now + 1_000,
+        softExpiryMs: now + 5_000,
+        hardDeadlineMs: now + 10_000,
+      });
+      const frame = useRecorder.getState().draft?.frames.at(-1);
+      expect(frame?.state).toEqual(claims);
+      expect(frame?.events).toEqual([opened]);
+
+      // An older server sends no timestamp: its deadlines are used as they are.
+      await act(async () => emit({ t: 'delta', state: turn, events: [] }));
+      expect(useGame.getState().state?.turnDeadlineMs).toBe(serverNow + 15_000);
+    },
+  );
 });

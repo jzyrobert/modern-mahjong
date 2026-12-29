@@ -1115,6 +1115,7 @@ export class MatchSession {
       protocolVersion: PROTOCOL_VERSION,
       ...(matchSummary !== null ? { matchSummary } : {}),
       ...(recentFrames !== undefined ? { recentFrames } : {}),
+      serverNow: this.now(),
     };
   }
 
@@ -1740,6 +1741,7 @@ export class MatchSession {
                   t: 'delta',
                   events: redactEventsFor(events, action.seat, this.publicHandSeed),
                   state: projectStateFor(this.state, action.seat, this.publicHandSeed),
+                  serverNow: this.now(),
                 },
               },
             ]
@@ -1982,6 +1984,7 @@ export class MatchSession {
    */
   private deltaBroadcast(events: Event[], cachedSpecState: GameState | null = null): Outbound[] {
     const out: Outbound[] = [];
+    const serverNow = this.now();
     for (const seat of SEATS) {
       const connId = this.seats[seat].connectionId;
       if (connId === null) continue;
@@ -1992,6 +1995,7 @@ export class MatchSession {
           t: 'delta',
           events: redactEventsFor(events, seat, this.publicHandSeed),
           state: projectStateFor(this.state, seat, this.publicHandSeed),
+          serverNow,
         },
       });
     }
@@ -2000,6 +2004,7 @@ export class MatchSession {
         t: 'delta',
         events: redactEventsFor(events, 'spectator', this.publicHandSeed),
         state: cachedSpecState ?? projectStateFor(this.state, 'spectator', this.publicHandSeed),
+        serverNow,
       };
       for (const connId of this.spectators) {
         out.push({ kind: 'sendTo', connectionId: connId, msg: specMsg });
@@ -2045,6 +2050,7 @@ export class MatchSession {
         rules: this.state.rules,
         viewers: this.spectators.size,
         matchmaking,
+        serverNow: this.now(),
       },
     };
   }

@@ -1,6 +1,6 @@
-import { DEFAULT_RULES } from '@mahjong/game-logic';
+import { DEFAULT_RULES, type RuleConfig } from '@mahjong/game-logic';
 import { type Action, rulePatchSchema } from '@mahjong/protocol';
-import { act, type ReactNode } from 'react';
+import { act, type ReactNode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../state/game';
 import { RulePanel } from './RulePanel';
@@ -146,6 +146,7 @@ describe('RulePanel', () => {
     ['10.1234', 10_123],
     ['19.99', 19_990],
     ['12.6', 12_600],
+    ['10,5', 10_500],
     ['1', 5_000],
     ['999', 120_000],
     ['abc', 5_000],
@@ -201,5 +202,51 @@ describe('RulePanel', () => {
 
     expect(onAction).not.toHaveBeenCalled();
     expect(input.value).toBe('10.123');
+  });
+
+  it('keeps fractional seconds when a committed timer remounts the field', async () => {
+    const onAction = vi.fn<(a: Action) => void>();
+    // Feeds each edit back as the new rules, the way the live table does.
+    function Table() {
+      const [rules, setRules] = useState<RuleConfig>({ ...DEFAULT_RULES, turnTimeoutMs: 20_000 });
+      return (
+        <RulePanel
+          rules={rules}
+          isHost
+          onAction={(action) => {
+            onAction(action);
+            if (action.t === 'setRules') {
+              setRules((live) => ({ ...live, ...action.rules }) as RuleConfig);
+            }
+          }}
+        />
+      );
+    }
+    const field = () =>
+      host.querySelector('[data-testid="turn-timeout-seconds"]') as HTMLInputElement;
+
+    await act(async () => root.render(<Table />));
+    const before = field();
+    await act(async () => setInputValueAndBlur(before, '10.1234'));
+
+    expect(field()).not.toBe(before);
+    expect(field().value).toBe('10.123');
+    expect(onAction).toHaveBeenCalledTimes(1);
+
+    // Leaving the field again must not move the saved time.
+    await act(async () => {
+      field().focus();
+      field().blur();
+    });
+    expect(field().value).toBe('10.123');
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(useGame.getState().settings.lobbyRulePrefs.turnTimeoutMs).toBe(10_123);
+
+    // A collapsed panel starts on its one-line summary.
+    const saved = { ...DEFAULT_RULES, turnTimeoutMs: 10_123 };
+    await act(async () =>
+      root.render(<RulePanel key="summary" rules={saved} isHost collapsible onAction={onAction} />),
+    );
+    expect(host.textContent).toContain('10.123 s turns');
   });
 });

@@ -284,8 +284,20 @@ export type ServerMessage =
        * frames included on mid-hand spectator join for live DVR rewind.
        */
       recentFrames?: SpectatorFrame[];
+      /**
+       * Server clock (epoch ms) when the message was made. Every deadline in
+       * the message is on that clock, so clients need it to work out the time
+       * left when their own clock is wrong. Older servers leave it out.
+       */
+      serverNow?: number;
     }
-  | { t: 'delta'; events: Event[]; state: GameState }
+  | {
+      t: 'delta';
+      events: Event[];
+      state: GameState;
+      /** See `serverNow` on `state`. */
+      serverNow?: number;
+    }
   | {
       t: 'lobby';
       players: PublicPlayer[];
@@ -300,6 +312,8 @@ export type ServerMessage =
        * Active quick-match countdown status, or null when inactive/cleared.
        */
       matchmaking?: QuickMatchStatus | null;
+      /** See `serverNow` on `state`. */
+      serverNow?: number;
     }
   | { t: 'error'; code: string; detail?: string }
   | { t: 'pong' }
@@ -675,11 +689,13 @@ export const serverMessageSchema = z.discriminatedUnion('t', [
     protocolVersion: z.number().int().positive().optional(),
     matchSummary: matchSummarySchema.optional(),
     recentFrames: z.array(spectatorFrameSchema).max(MAX_SPECTATOR_HISTORY).optional(),
+    serverNow: z.number().optional(),
   }),
   z.object({
     t: z.literal('delta'),
     events: z.array(engineEventSchema),
     state: gameStateSchema,
+    serverNow: z.number().optional(),
   }),
   z.object({
     t: z.literal('lobby'),
@@ -688,6 +704,7 @@ export const serverMessageSchema = z.discriminatedUnion('t', [
     rules: ruleConfigSchema,
     viewers: z.number().int().min(0).optional(),
     matchmaking: quickMatchStatusSchema.nullable().optional(),
+    serverNow: z.number().optional(),
   }),
   z.object({
     t: z.literal('error'),

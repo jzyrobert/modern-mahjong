@@ -5,7 +5,7 @@ import { type MutableRefObject, useEffect, useRef } from 'react';
 import { getMessages } from '../i18n';
 import { useRecorder } from '../replay/recorder';
 import { playDiceRoll, playTileClick, playWinFanfare } from '../sound';
-import { type QuickMatchStatus, useGame } from '../state/game';
+import { useGame } from '../state/game';
 import { saveSoloSnapshot } from '../state/solo-persist';
 import { isLessonHand, useTutorial } from '../state/tutorial';
 import { SPECTATOR_DVR_MAX_FRAMES } from '../ui/match/spectatorDvr';
@@ -13,6 +13,7 @@ import { detectAutoDiscardSeats, shouldClearDrawAnimationOnDiscard } from './aut
 import { type JoinInfo, matchCodeFor } from './join-info';
 import { setReconnectToken } from './reconnect-token';
 import { roomClosedNotice } from './refusal';
+import { createServerClockTranslator } from './server-clock';
 import type { SoloTransportControls } from './solo-transport';
 import { statsOnEvents } from './stats';
 import type { Transport } from './transport';
@@ -107,6 +108,9 @@ export function useWireRouter({
       draftAtMount.header.joinKind === joinAtMount.kind &&
       spectateMatchesAtMount &&
       (localSeatAtMount === null || draftAtMount.header.localSeat === localSeatAtMount);
+    // The UI counts down with this device's clock, so the store gets deadlines
+    // moved onto it. Replays keep the message as the server sent it.
+    const toDeviceClock = createServerClockTranslator();
     return transport.onMessage((m: ServerMessage) => {
       // Any inbound that mutates engine / lobby state needs to flow back
       // into the solo snapshot so a reload of `/match?solo=1` rebuilds
@@ -116,11 +120,12 @@ export function useWireRouter({
       switch (m.t) {
         case 'state': {
           joinedRef.current = transport;
-          setState(m.state, m.you, m.matchSummary);
-          if (m.recentFrames && m.recentFrames.length > 0) {
+          const shown = toDeviceClock(m);
+          setState(shown.state, m.you, m.matchSummary);
+          if (shown.recentFrames && shown.recentFrames.length > 0) {
             useGame
               .getState()
-              .setSpectatorRecentFrames(m.recentFrames.slice(-SPECTATOR_DVR_MAX_FRAMES));
+              .setSpectatorRecentFrames(shown.recentFrames.slice(-SPECTATOR_DVR_MAX_FRAMES));
           } else if (m.you !== 'spectator' || m.state.phase === 'waiting') {
             useGame.getState().setSpectatorRecentFrames(null);
           }
@@ -152,8 +157,9 @@ export function useWireRouter({
           break;
         }
         case 'delta': {
-          setState(m.state);
-          appendEvents(m.events);
+          const shown = toDeviceClock(m);
+          setState(shown.state);
+          appendEvents(shown.events);
           const { you, lobby, settings } = useGame.getState();
           const join = reconnectInfoRef.current;
           if (!isLessonHand(m.state)) {
@@ -234,10 +240,7 @@ export function useWireRouter({
           break;
         }
         case 'lobby': {
-          const matchmaking =
-            'matchmaking' in m
-              ? ((m as { matchmaking?: QuickMatchStatus | null }).matchmaking ?? null)
-              : null;
+          const matchmaking = toDeviceClock(m).matchmaking ?? null;
           setLobby({
             players: m.players,
             host: m.host,
