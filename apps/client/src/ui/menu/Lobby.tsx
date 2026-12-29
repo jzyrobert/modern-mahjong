@@ -32,6 +32,7 @@ import { useRefusal } from '../useRefusal';
 import { useStableViewportHeight } from '../useStableViewportHeight';
 import { ConfirmLeaveMatchModal, hasActiveMatchToConfirm } from './ConfirmLeaveMatchModal';
 import { HeroBandSlot } from './HeroBandSlot';
+import { isPortraitPhone } from './heroAnchor';
 import {
   BotIcon,
   DiceIcon,
@@ -48,8 +49,15 @@ import { LobbyBackdrop } from './LobbyBackdrop';
 import { BrandMark, IdentityPill, TitleBlock } from './LobbyHeader';
 import { LobbyPreview } from './LobbyPreview';
 import { GlassButton, GoldButton, MenuTextField, Pill } from './MenuButtons';
-import { AppBarIconButtons, landscapeStacks, MobileLobby, useIsPhoneViewport } from './MobileLobby';
+import {
+  AppBarIconButtons,
+  landscapeStacks,
+  MobileLobby,
+  SettingsIconButton,
+  useIsPhoneViewport,
+} from './MobileLobby';
 import { Columns, ModeCard } from './ModeCard';
+import { OneHandedDock } from './OneHandedDock';
 import { Reveal } from './Reveal';
 import { MENU, TYPE } from './theme';
 import { useConfirmLeaveMatch } from './useConfirmLeaveMatch';
@@ -74,7 +82,7 @@ export function Lobby() {
   const router = useRouter();
   const transport = useTransport();
   const { locale, t, m } = useI18n();
-  const { width } = useWindowDimensions();
+  const { width, height: liveHeight } = useWindowDimensions();
   // Width-latched: a tablet's URL bar retracting mid-scroll must not
   // resize the hero column (and with it the hero canvas).
   const height = useStableViewportHeight();
@@ -209,6 +217,15 @@ export function Lobby() {
   const heroMinHeight = Math.max(280, Math.min(380, Math.round(height * 0.345)));
   const inlineFooter = width >= 1120;
   const sideways = isPhone && isLandscape;
+  const thumbSide = useGame((s) => s.settings.thumbSide);
+  // The side whose thumb the main buttons are docked for.
+  const dockSide = isPortraitPhone(width, height) && thumbSide !== 'off' ? thumbSide : null;
+  // An on-screen keyboard that shrinks the page needs the dock's room for the field.
+  const typing =
+    Platform.OS === 'web' &&
+    !joining &&
+    liveHeight < height - 120 &&
+    document.activeElement instanceof HTMLInputElement;
   const cardProps = {
     compact: isPhone,
     radius: isPhone ? 12 : 16,
@@ -223,6 +240,49 @@ export function Lobby() {
   const join = () => {
     if (!joining && code.length === 5) runOrConfirmLeave({ kind: 'join', code });
   };
+
+  const quickMatchAction = (
+    <GlassButton
+      ref={quickMatchButton}
+      full
+      tone="jade"
+      style={{ minHeight: 44 }}
+      size={size}
+      testID="quick-match-button"
+      disabled={joining}
+      onPress={() => runOrConfirmLeave({ kind: 'quickMatch' })}
+    >
+      {t.quickMatch}
+    </GlassButton>
+  );
+  const onlineStatus = (
+    <>
+      {quickMatchError ? (
+        <Text style={{ fontSize: 12, color: MENU.redHi, fontWeight: '700', lineHeight: 16 }}>
+          {quickMatchErrorText(quickMatchError.errorCode, locale, quickMatchError.status)}
+        </Text>
+      ) : null}
+      <OnlineConnectionStatus compact={isPhone} side={dockSide ?? 'left'} />
+    </>
+  );
+  const resumeAction = resumeMatch ? (
+    <GoldButton full size={size} testID="resume-match-button" onPress={resumeMatch} occlude>
+      {t.resumeMatch}
+    </GoldButton>
+  ) : null;
+  const playAction = (
+    <PlayButton
+      accessibilityLabel={t.playVsBots}
+      full
+      size={size}
+      onPress={() => runOrConfirmLeave({ kind: 'solo' })}
+      style={{ minHeight: 44 }}
+      icon={<DiceIcon color={resumeMatch ? MENU.goldHi : MENU.goldInk} size={17} />}
+      occlude
+    >
+      {t.playVsBots}
+    </PlayButton>
+  );
 
   const onlineCard = (
     <ModeCard
@@ -294,25 +354,15 @@ export function Lobby() {
         </Text>
       ) : null}
       <View style={{ gap: isPhone ? 6 : 8 }}>
-        <GlassButton
-          ref={quickMatchButton}
-          full
-          tone="jade"
-          style={{ minHeight: 44 }}
-          size={size}
-          testID="quick-match-button"
-          disabled={joining}
-          onPress={() => runOrConfirmLeave({ kind: 'quickMatch' })}
-        >
-          {t.quickMatch}
-        </GlassButton>
-        {joining ? (
+        {dockSide ? null : quickMatchAction}
+        {joining && !dockSide ? (
           <PendingJoin returnFocusTo={quickMatchButton} />
         ) : (
           <View style={{ flexDirection: 'row', gap: isPhone ? 6 : 8 }}>
             <GlassButton
               size={size}
               accessibilityLabel={t.createNewMatch}
+              disabled={joining}
               style={pairedButton}
               onPress={() => runOrConfirmLeave({ kind: 'create' })}
             >
@@ -321,6 +371,7 @@ export function Lobby() {
             <GlassButton
               size={size}
               accessibilityLabel={t.browseOpenLobbies}
+              disabled={joining}
               style={pairedButton}
               onPress={() => setBrowseLobbiesOpen(true)}
             >
@@ -329,11 +380,6 @@ export function Lobby() {
           </View>
         )}
       </View>
-      {quickMatchError ? (
-        <Text style={{ fontSize: 12, color: MENU.redHi, fontWeight: '700', lineHeight: 16 }}>
-          {quickMatchErrorText(quickMatchError.errorCode, locale, quickMatchError.status)}
-        </Text>
-      ) : null}
       {liveActivityLabel ? (
         <View
           testID="lobby-live-activity"
@@ -342,7 +388,7 @@ export function Lobby() {
           <Pill tone="gold">{liveActivityLabel}</Pill>
         </View>
       ) : null}
-      <OnlineConnectionStatus compact={isPhone} />
+      {dockSide ? null : onlineStatus}
     </ModeCard>
   );
 
@@ -376,22 +422,8 @@ export function Lobby() {
         </View>
       )}
       <View style={{ gap: isPhone ? 6 : 8, flexGrow: 1, justifyContent: 'flex-end' }}>
-        {resumeMatch ? (
-          <GoldButton full size={size} testID="resume-match-button" onPress={resumeMatch} occlude>
-            {t.resumeMatch}
-          </GoldButton>
-        ) : null}
-        <PlayButton
-          accessibilityLabel={t.playVsBots}
-          full
-          size={size}
-          onPress={() => runOrConfirmLeave({ kind: 'solo' })}
-          style={{ minHeight: 44 }}
-          icon={<DiceIcon color={resumeMatch ? MENU.goldHi : MENU.goldInk} size={17} />}
-          occlude
-        >
-          {t.playVsBots}
-        </PlayButton>
+        {dockSide ? null : resumeAction}
+        {dockSide ? null : playAction}
         <View style={{ flexDirection: 'row', gap: isPhone ? 6 : 8 }}>
           <GlassButton
             size={size}
@@ -594,6 +626,25 @@ export function Lobby() {
             practiceCard={practiceCard}
             lanBody={lanBody}
             noticeBanner={noticeBanner}
+            oneHanded={dockSide !== null}
+            dock={
+              dockSide && !typing ? (
+                <OneHandedDock
+                  side={dockSide}
+                  status={onlineStatus}
+                  resume={resumeAction}
+                  play={playAction}
+                  online={
+                    joining ? (
+                      <PendingJoin returnFocusTo={quickMatchButton} side={dockSide} />
+                    ) : (
+                      quickMatchAction
+                    )
+                  }
+                  settings={<SettingsIconButton onPress={() => setSettingsOpen(true)} />}
+                />
+              ) : null
+            }
           />
         ) : (
           <ScrollView
@@ -754,7 +805,7 @@ export function Lobby() {
 /** Grow-to-fill style for the last card of a desktop column. */
 const GROW = { flex: 1 } as const;
 
-const SOUND_SITE = 'みんなの創作支援サイトＴスタ';
+const SOUND_SITE = 'みんなの創作支援サイトTスタ/T-STUDIO';
 
 // The guides have their own HTML entry points outside the Expo router.
 const guideLinkStyle = {
@@ -850,8 +901,15 @@ export function Footer({
  * or waits for its seat. The pressed button is disabled or gone by then, so
  * keyboard focus moves to Cancel, and to `returnFocusTo` if there is no seat.
  * On a short phone the row can lie below the fold, so it scrolls into view.
+ * In one-handed play it stands in for Quick Match, with Cancel on `side`.
  */
-function PendingJoin({ returnFocusTo }: { returnFocusTo: RefObject<View | null> }) {
+function PendingJoin({
+  returnFocusTo,
+  side,
+}: {
+  returnFocusTo: RefObject<View | null>;
+  side?: 'left' | 'right';
+}) {
   const transport = useTransport();
   const { t } = useI18n();
   const row = useRef<View>(null);
@@ -878,7 +936,12 @@ function PendingJoin({ returnFocusTo }: { returnFocusTo: RefObject<View | null> 
     <View
       ref={row}
       testID="join-pending"
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 }}
+      style={{
+        flexDirection: side === 'left' ? 'row-reverse' : 'row',
+        alignItems: 'center',
+        gap: 8,
+        minHeight: 44,
+      }}
     >
       <Text
         accessibilityLiveRegion="polite"
@@ -898,9 +961,16 @@ function PendingJoin({ returnFocusTo }: { returnFocusTo: RefObject<View | null> 
  * Inline status line under the Online match buttons: "Connecting…"
  * while the WebSocket opens, the server's reason when it turns the join
  * down, and a "Couldn't reach server" hint once the socket closes without
- * delivering a state.
+ * delivering a state. Its button is on `side`.
  */
-export function OnlineConnectionStatus({ compact = false }: { compact?: boolean }) {
+export function OnlineConnectionStatus({
+  compact = false,
+  side = 'left',
+}: {
+  compact?: boolean;
+  side?: 'left' | 'right';
+}) {
+  const justifyContent = side === 'right' ? 'flex-end' : 'flex-start';
   const transport = useTransport();
   const refusal = useRefusal();
   const { t } = useI18n();
@@ -923,7 +993,7 @@ export function OnlineConnectionStatus({ compact = false }: { compact?: boolean 
           {refusal.message}
         </Text>
         {refusal.action ? (
-          <View style={{ flexDirection: 'row' }}>
+          <View style={{ flexDirection: 'row', justifyContent }}>
             <GlassButton onPress={refusal.action.onPress}>{refusal.action.label}</GlassButton>
           </View>
         ) : null}
@@ -966,7 +1036,7 @@ export function OnlineConnectionStatus({ compact = false }: { compact?: boolean 
             t.serverUnreachableHint
           )}
         </Text>
-        <View style={{ flexDirection: 'row', marginTop: 4 }}>
+        <View style={{ flexDirection: 'row', justifyContent, marginTop: 4 }}>
           <GlassButton testID="join-retry" onPress={transport.reconnectNow}>
             {t.tryAgain}
           </GlassButton>

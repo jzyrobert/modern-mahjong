@@ -6,8 +6,12 @@ import { useFadeInOut, usePulse } from './animations';
 type FadeCallback = (result?: { finished: boolean }) => void;
 
 const rn = vi.hoisted(() => ({
+  os: 'android',
   osReducesMotion: false,
   loops: 0,
+  /** The last loop: where each step goes, how long it takes, and how often it is run. */
+  steps: [] as { toValue: number; duration: number }[],
+  iterations: undefined as number | undefined,
   fades: 0,
   lastFadeCallback: undefined as FadeCallback | undefined,
 }));
@@ -21,17 +25,27 @@ vi.mock('react-native', () => ({
       }
       stopAnimation() {}
     },
-    timing: () => ({
+    timing: (_: unknown, { toValue, duration }: { toValue: number; duration: number }) => ({
+      toValue,
+      duration,
       start: (cb?: FadeCallback) => {
         rn.fades++;
         rn.lastFadeCallback = cb;
       },
     }),
-    sequence: vi.fn(),
-    loop: () => ({ start: () => rn.loops++, stop: () => rn.loops-- }),
+    sequence: (steps: typeof rn.steps) => steps,
+    loop: (steps: typeof rn.steps, { iterations }: { iterations: number }) => {
+      rn.steps = steps.map(({ toValue, duration }) => ({ toValue, duration }));
+      rn.iterations = iterations;
+      return { start: () => rn.loops++, stop: () => rn.loops-- };
+    },
   },
   Easing: { inOut: vi.fn() },
-  Platform: { OS: 'android' },
+  Platform: {
+    get OS() {
+      return rn.os;
+    },
+  },
   AccessibilityInfo: {
     isReduceMotionEnabled: async () => rn.osReducesMotion,
     addEventListener: () => ({ remove: () => {} }),
@@ -42,6 +56,7 @@ let root: { render(element: ReactElement): void; unmount(): void };
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  rn.os = 'android';
   rn.osReducesMotion = false;
   rn.fades = 0;
   rn.lastFadeCallback = undefined;
@@ -59,15 +74,32 @@ afterEach(async () => {
 
 describe('usePulse on native', () => {
   let pulse: { current: number };
-  function Cue({ enabled }: { enabled: boolean }) {
-    pulse = usePulse({ enabled }) as unknown as { current: number };
+  function Cue({ enabled, settleAfter }: { enabled: boolean; settleAfter: number | undefined }) {
+    pulse = usePulse({ enabled, settleAfter }) as unknown as { current: number };
     return null;
   }
-  const show = (enabled = true) => act(async () => root.render(createElement(Cue, { enabled })));
+  const show = (enabled = true, settleAfter?: number) =>
+    act(async () => root.render(createElement(Cue, { enabled, settleAfter })));
 
   it('loops', async () => {
     await show();
     expect(rn.loops).toBe(1);
+  });
+
+  it('comes to rest halfway on web only, and only where asked to', async () => {
+    await show(true, 2);
+    expect(rn.iterations).toBe(-1);
+    expect(rn.steps.map((s) => s.toValue)).toEqual([1, 0]);
+
+    rn.os = 'web';
+    await show();
+    expect(rn.iterations).toBe(-1);
+    // Asked for while it runs, it begins anew.
+    await show(true, 2);
+    expect(rn.loops).toBe(1);
+    expect(rn.iterations).toBe(1);
+    expect(rn.steps.map((s) => s.toValue)).toEqual([1, 0, 1, 0.5]);
+    expect(rn.steps.reduce((ms, s) => ms + s.duration, 0)).toBe(2800);
   });
 
   it('holds still halfway when the system asks for reduced motion', async () => {

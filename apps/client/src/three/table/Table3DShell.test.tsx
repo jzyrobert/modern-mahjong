@@ -33,6 +33,13 @@ vi.mock('../../ui/match/ClaimMissedToast', () => ({ ClaimMissedToast: () => null
 vi.mock('../../ui/match/CoachingHintBar', () => ({ CoachingHintBar: () => null }));
 vi.mock('../../ui/match/ConnectionBanner', () => ({ ConnectionBanner: () => null }));
 vi.mock('../../ui/match/MatchModals', () => ({ MatchModals: () => null }));
+const thumbControls = vi.fn();
+vi.mock('../../ui/match/ThumbControls', () => ({
+  ThumbControls: (props: object) => {
+    thumbControls(props);
+    return createElement('div', { 'data-testid': 'thumb-controls' });
+  },
+}));
 vi.mock('../../ui/tutorial/TargetRegistry', () => ({
   TutorialTarget: ({
     id,
@@ -250,6 +257,7 @@ beforeEach(async () => {
   activeHandle = null;
   camMatrix.identity();
   tileRectCalls.mockClear();
+  thumbControls.mockClear();
   fakeScene.sync.mockClear();
   fakeScene.update.mockClear();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -565,6 +573,92 @@ describe('Table3DShell reproject throttle and post-kong ownHand ordering', () =>
     });
     expect(shell?.getAttribute('data-reduced-motion')).toBeNull();
   });
+
+  test('one-thumb controls take the menu and the footer over on an upright phone only', async () => {
+    const has = (selector: string) => container.querySelector(selector) !== null;
+    const menu = '[data-testid="open-settings"]';
+    const badge = '[data-seat-badge="you"]';
+    const props = makeShellProps({ needsDraw: true, thumbSide: 'left', onSelectTile: vi.fn() });
+    windowDims.width = 390;
+    windowDims.height = 844;
+    await act(async () => root.render(createElement(Table3DShell, props)));
+    expect(has('[data-testid="thumb-controls"]')).toBe(true);
+    expect(has(menu)).toBe(false);
+    expect(container.querySelectorAll(badge)).toHaveLength(1);
+    // The turn is still told, but the button for it is with the controls.
+    expect(container.querySelector('[data-testid="turn-chip"]')?.tagName).toBe('DIV');
+    const given = thumbControls.mock.lastCall![0];
+    expect(given).toMatchObject({ side: 'left', canDraw: true });
+    given.onDraw();
+    expect(vi.mocked(props.onAction).mock.calls).toEqual([[{ t: 'draw', seat: 0 }]]);
+
+    // The arrows follow the hand in the order of its tiles on the table.
+    await act(async () =>
+      root.render(createElement(Table3DShell, { ...props, sortMode: 'num', needsDraw: false })),
+    );
+    const shown = Array.from(container.querySelectorAll('[data-testid="own-hand-tile"]'), (el) =>
+      el.getAttribute('data-tile-id'),
+    );
+    const order = thumbControls.mock.lastCall![0].tiles.map((tile: Tile) => String(tileId(tile)));
+    expect(order).toEqual(shown);
+
+    for (const off of [
+      { size: [390, 844], thumbSide: null },
+      { size: [844, 390], thumbSide: 'left' as const },
+      { size: [1280, 720], thumbSide: 'left' as const },
+    ]) {
+      [windowDims.width, windowDims.height] = off.size as [number, number];
+      await act(async () =>
+        root.render(createElement(Table3DShell, { ...props, thumbSide: off.thumbSide })),
+      );
+      expect(has('[data-testid="thumb-controls"]')).toBe(false);
+      expect(has(menu)).toBe(true);
+    }
+  });
+
+  test.each([null, 'left', 'right'] as const)(
+    'portrait: a win and three gangs are low buttons that fit a small phone (%s)',
+    async (thumbSide) => {
+      windowDims.width = 320;
+      windowDims.height = 568;
+      const man = (rank: number) => ({ kind: 'suit', suit: 'man', rank, copy: 0 }) as Tile;
+      const props = makeShellProps({
+        thumbSide,
+        canTsumo: true,
+        tsumoFaan: 13,
+        concealedGangTiles: [man(1), man(2)],
+        promotedGangTiles: [man(3)],
+      });
+      await act(async () => root.render(createElement(Table3DShell, props)));
+      const tray = container.querySelector<HTMLElement>('[data-testid="claim-float"]')!;
+      const buttons = Array.from(tray.querySelectorAll('button'));
+      expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+        'Declare win (13 faan)',
+        'Declare gang (1m)',
+        'Declare gang (2m)',
+        'Promote gang (3m)',
+      ]);
+      expect(
+        buttons.map((b) => Array.from(b.querySelectorAll('span'), (line) => line.textContent)),
+      ).toEqual([
+        ['Win', '13 faan'],
+        ['Gang', '1m'],
+        ['Gang', '2m'],
+        ['Promote', '3m'],
+      ]);
+      for (const b of buttons) expect(b.style.height).toBe('44px');
+      expect(tray.style.alignItems).toBe(
+        { none: 'center', left: 'flex-start', right: 'flex-end' }[thumbSide ?? 'none'],
+      );
+      for (const b of buttons) await act(async () => b.click());
+      expect(vi.mocked(props.onAction).mock.calls.map(([action]) => action.t)).toEqual([
+        'declareWin',
+        'declareGangConcealed',
+        'declareGangConcealed',
+        'declareGangPromoted',
+      ]);
+    },
+  );
 
   test('raises portrait walnutRack above action tray when bottom safe-area inset is non-zero', async () => {
     windowDims.width = 390;

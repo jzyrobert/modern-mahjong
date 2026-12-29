@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as RN from 'react-native';
-import { Animated, Easing } from 'react-native';
+import { Animated, Easing, Platform } from 'react-native';
 import { useReducedMotion } from './tutorial/useReducedMotion';
 
 function getAppState(): typeof RN.AppState | undefined {
@@ -64,6 +64,13 @@ interface UsePulseOptions {
    * to 800 ms for a slightly slower / softer cadence.
    */
   durationMs?: number;
+  /**
+   * On web, pulse this many times and then rest halfway, for a cue that stays up
+   * as long as the player thinks: there every frame of a pulse costs battery. It
+   * pulses again when it is mounted or enabled anew, or this changes. Native
+   * loops as ever.
+   */
+  settleAfter?: number | undefined;
 }
 
 /**
@@ -84,7 +91,7 @@ interface UsePulseOptions {
  * With reduced motion the value rests at 0.5 instead of looping: some
  * callers fade out at 0 and others at 1, and halfway every cue shows.
  */
-export function usePulse({ enabled = true, durationMs = 700 }: UsePulseOptions = {}) {
+export function usePulse({ enabled = true, durationMs = 700, settleAfter }: UsePulseOptions = {}) {
   const reducedMotion = useReducedMotion();
   const value = useRef(new Animated.Value(0)).current;
   const [foreground, setForeground] = useState<boolean>(isForegroundActive);
@@ -115,25 +122,25 @@ export function usePulse({ enabled = true, durationMs = 700 }: UsePulseOptions =
       value.setValue(enabled && reducedMotion ? 0.5 : 0);
       return;
     }
+    const pulses = Platform.OS === 'web' ? settleAfter : undefined;
+    const steps = Array.from({ length: pulses ?? 1 }, () => [1, 0]).flat();
+    if (pulses) steps[steps.length - 1] = 0.5;
     const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(value, {
-          toValue: 1,
-          duration: durationMs,
-          useNativeDriver: true,
-          easing: Easing.inOut(Easing.ease),
-        }),
-        Animated.timing(value, {
-          toValue: 0,
-          duration: durationMs,
-          useNativeDriver: true,
-          easing: Easing.inOut(Easing.ease),
-        }),
-      ]),
+      Animated.sequence(
+        steps.map((toValue) =>
+          Animated.timing(value, {
+            toValue,
+            duration: durationMs,
+            useNativeDriver: true,
+            easing: Easing.inOut(Easing.ease),
+          }),
+        ),
+      ),
+      { iterations: pulses ? 1 : -1 },
     );
     loop.start();
     return () => loop.stop();
-  }, [enabled, reducedMotion, foreground, durationMs, value]);
+  }, [enabled, reducedMotion, foreground, durationMs, settleAfter, value]);
   return value;
 }
 

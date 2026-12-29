@@ -287,7 +287,19 @@ For the online server: `pnpm --filter @mahjong/server dev` (`wrangler dev` on `:
 
 Open <https://mahjong.robertj.in> in a mobile browser or install the web app from the browser menu. The [Android APK](./docs/DEPLOY.md#android-apk) is retired. Existing installations no longer receive releases.
 
+Hold your phone upright and choose **Left** or **Right** under **One-handed play** on the home screen or in Settings. This moves the main play buttons and the controls for each turn towards that thumb. The choice is saved. Choose **Off** to return to the usual layout. Lessons and landscape games keep their own controls.
+
+Tap **Draw**. To choose a tile on the other side of your hand, tap the arrows or slide across them. Check the tile pictured on **Discard** before tapping it. Sliding only changes the selection. You can still tap tiles directly, and the usual discard confirmation setting applies to those taps.
+
+If 3D graphics stop working, the browser can continue the same hand in 2D. You can also choose **2D** under **Settings → Table view** at any time.
+
+## Sound credits
+
+The tile, dice and shuffle recordings in `apps/client/assets/sounds` come from [みんなの創作支援サイトTスタ/T-STUDIO](https://tnosite.com/en/board-game_casino_mahjong_sound-effects/). The creator [permits use in games and retains the rights to the recordings](https://tnosite.com/en/agreement-4/). Please keep the credit with edited effects and link to the original source instead of distributing the recordings as a sound pack.
+
 ## Running tests
+
+On Linux with CPUs 0 and 1 available, you can monitor a check with `node scripts/run-bounded.mjs --cpus 0,1 --max-rss-mb 2200 --telemetry /tmp/mahjong-check.json -- pnpm -r typecheck`. The runner samples each thread’s CPU affinity and counts memory once per process. It stops the command if it observes a thread outside the selected CPUs or total RSS above the limit. The report records the peak thread count and any offending thread. The default sampling interval is 100 ms, so a short spike can fall between samples.
 
 The full pre-push check pipeline (the same one CI runs):
 

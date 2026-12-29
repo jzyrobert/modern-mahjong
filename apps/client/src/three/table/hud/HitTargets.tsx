@@ -306,9 +306,9 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
         focusDraw.current = true;
       },
       setTileRect(id, rect, settled, slots) {
-        // Tiles project ≥ 44 px wide on every preset; the floor only
-        // kicks in on very narrow phones, where neighbours may overlap
-        // by a few px rather than leave a sub-44 px target.
+        // Tiles project ≥ 44 px wide on every preset but the narrowest
+        // phones' (`heldRowFit`), where the floor lets neighbours overlap
+        // by a few px; `handHitInset` shares those out.
         // Keep the hit-target covering the settled bottom edge while
         // lifted vertically so hovering near the bottom edge cannot
         // bounce between lifted and settled rects in a hover loop.

@@ -43,6 +43,13 @@ export function sheetMaxHeightFrac(width: number, height: number): number {
   return SHEET_MAX_FRAC;
 }
 
+/**
+ * Cap on a one-handed sheet, CSS px above the system bar. Low enough for a
+ * thumb at the bottom to get to the first setting under the preview, and still
+ * more than 400 px to read in.
+ */
+export const THUMB_SHEET_MAX_H = 480;
+
 /** Height of the fade that marks a scrollable body's fold, CSS px. */
 export const SHEET_FADE_PX = 40;
 /**

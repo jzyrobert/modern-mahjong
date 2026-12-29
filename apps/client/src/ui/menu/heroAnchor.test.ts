@@ -5,6 +5,7 @@ import {
   DOM_FAN_TILES,
   domFan,
   heroAnchor,
+  isPortraitPhone,
   PHONE_SHORT_EDGE_MAX,
 } from './heroAnchor';
 import { HERO_GAP_BOTTOM_PX, HERO_GAP_TOP_PX, heroBox } from './heroBand';
@@ -45,6 +46,18 @@ describe('hero anchor', () => {
     expect(heroAnchor(700 / 412).cls).toBe('wide');
     // The DOM fan reads the same class: 7 tiles (phone), not the wide 9.
     expect(domFan(700, 412)).toHaveLength(7);
+  });
+
+  test('isPortraitPhone: upright and no wider than a phone', () => {
+    expect(isPortraitPhone(320, 568)).toBe(true);
+    expect(isPortraitPhone(412, 915)).toBe(true);
+    expect(isPortraitPhone(480, 900)).toBe(true);
+    expect(isPortraitPhone(481, 900)).toBe(false);
+    // A small tablet, a square window and phones on their side.
+    expect(isPortraitPhone(600, 900)).toBe(false);
+    expect(isPortraitPhone(480, 480)).toBe(false);
+    expect(isPortraitPhone(480, 320)).toBe(false);
+    expect(isPortraitPhone(915, 412)).toBe(false);
   });
 
   test('anchor keeps the hero in the upper part on portrait / wide and left on landscape', () => {

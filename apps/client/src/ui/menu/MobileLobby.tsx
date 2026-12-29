@@ -13,7 +13,7 @@ import { useIsLandscape } from '../useOrientation';
 import { useStableViewportHeight } from '../useStableViewportHeight';
 import { GlassCard } from './GlassCard';
 import { HeroBandSlot } from './HeroBandSlot';
-import { PHONE_SHORT_EDGE_MAX } from './heroAnchor';
+import { isPortraitPhone, PHONE_SHORT_EDGE_MAX } from './heroAnchor';
 import {
   ChevronRightIcon,
   PlayIcon,
@@ -31,7 +31,8 @@ import { GlassButton } from './MenuButtons';
 import { IconSwatch } from './ModeCard';
 import { Reveal } from './Reveal';
 import { replaySubtitleFor, summariseReplays } from './replaySubtitle';
-import { glass, HOVER_TRANSITION, MENU, TYPE } from './theme';
+import { ThumbSidePicker } from './ThumbSidePicker';
+import { glass, HOVER_TRANSITION, MENU, TYPE, webStyle } from './theme';
 import { useMenuOccluder } from './useMenuOccluder';
 
 /**
@@ -138,6 +139,10 @@ interface MobileLobbyProps {
   practiceCard: ReactNode;
   lanBody: ReactNode;
   noticeBanner: ReactNode;
+  /** One-handed play: the main buttons and Settings, below the page. Null when
+   *  it is off, and while the keyboard needs the room. */
+  dock: ReactNode;
+  oneHanded: boolean;
 }
 
 export function MobileLobby({
@@ -152,6 +157,8 @@ export function MobileLobby({
   practiceCard,
   lanBody,
   noticeBanner,
+  dock,
+  oneHanded,
 }: MobileLobbyProps) {
   const router = useRouter();
   const { t, r } = useI18n();
@@ -183,6 +190,7 @@ export function MobileLobby({
   const tightRows = isLandscape && rowFit.tight;
   const trimRows = isLandscape && rowFit.trim;
   const narrowRows = isLandscape && rowFit.narrow;
+  const portraitPhone = isPortraitPhone(width, height);
   const rowIconSize = trimRows ? 14 : 18;
   const rowCell = tightRows ? LANDSCAPE_TIGHT_ROW_CELL : LANDSCAPE_ROW_CELL;
   const tutorialExpanded = !isLandscape && expandedRow === 'tutorial';
@@ -218,6 +226,7 @@ export function MobileLobby({
       tight={tightRows}
       trim={trimRows}
       narrow={narrowRows}
+      cellIndex={portraitPhone ? 2 : undefined}
       testID="mode-tutorial"
     >
       {tutorialBody}
@@ -233,6 +242,7 @@ export function MobileLobby({
       tight={tightRows}
       trim={trimRows}
       narrow={narrowRows}
+      cellIndex={portraitPhone ? 3 : undefined}
       testID="mode-lan"
     >
       {lanBody}
@@ -247,6 +257,7 @@ export function MobileLobby({
       tight={tightRows}
       trim={trimRows}
       narrow={narrowRows}
+      cellIndex={portraitPhone ? 4 : undefined}
       testID="mode-replays"
     />
   );
@@ -408,7 +419,7 @@ export function MobileLobby({
           name={name}
           onChangeName={onChangeName}
           onOpenStats={onOpenStats}
-          onOpenSettings={onOpenSettings}
+          onOpenSettings={oneHanded ? undefined : onOpenSettings}
         />
         <Main>
           <View style={{ paddingHorizontal: 12, paddingTop: 6 }}>
@@ -420,14 +431,37 @@ export function MobileLobby({
             {noticeBanner}
             <Reveal index={0}>{practiceCard}</Reveal>
             <Reveal index={1}>{onlineCard}</Reveal>
-            <Reveal index={2}>{tutorialRow}</Reveal>
-            <Reveal index={3}>{lanRow}</Reveal>
-            <Reveal index={4}>{replaysRow}</Reveal>
+            {oneHanded || !portraitPhone ? null : (
+              <Reveal index={2}>
+                <GlassCard
+                  quiet
+                  hover={false}
+                  radius={PHONE_RADIUS}
+                  style={{ paddingVertical: 4, paddingHorizontal: 12 }}
+                >
+                  <ThumbSidePicker />
+                </GlassCard>
+              </Reveal>
+            )}
+            {portraitPhone ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+                {tutorialRow}
+                {lanRow}
+                {replaysRow}
+              </View>
+            ) : (
+              <>
+                <Reveal index={2}>{tutorialRow}</Reveal>
+                <Reveal index={3}>{lanRow}</Reveal>
+                <Reveal index={4}>{replaysRow}</Reveal>
+              </>
+            )}
             {lobby ? <LobbyPreview lobby={lobby} matchCode={null} /> : null}
           </View>
         </Main>
         <Footer compact />
       </ScrollView>
+      {dock}
       {modals}
     </>
   );
@@ -438,6 +472,9 @@ export function MobileLobby({
 const LANDSCAPE_ROW_CELL = { flexGrow: 1, flexBasis: LANDSCAPE_ROW_MIN_W, minWidth: 0 } as const;
 /** Three equal cells on one line (`landscapeRowFit`). */
 const LANDSCAPE_TIGHT_ROW_CELL = { flex: 1, minWidth: 0 } as const;
+/** An open section on an upright phone: a line of its own below the three
+ *  cells, though it follows its own button in the page (and so for Tab). */
+const PORTRAIT_SECTION = { width: '100%', ...webStyle({ order: 1 }) } as const;
 
 // ─── App bar (portrait) ─────────────────────────────────────────────
 
@@ -458,7 +495,7 @@ function AppBar({
   name: string;
   onChangeName: (v: string) => void;
   onOpenStats: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (() => void) | undefined;
 }) {
   const occluder = useMenuOccluder('glass');
   return (
@@ -487,13 +524,14 @@ function AppBar({
   );
 }
 
-/** Stats and Settings as bare icons, where the bar has no room for labels. */
+/** Stats and Settings as bare icons, where the bar has no room for labels.
+ *  Without `onOpenSettings`, Settings is elsewhere on the page. */
 export function AppBarIconButtons({
   onOpenStats,
   onOpenSettings,
 }: {
   onOpenStats: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   return (
@@ -504,13 +542,20 @@ export function AppBarIconButtons({
         onPress={onOpenStats}
         icon={<TrophyIcon size={17} color={MENU.goldHi} />}
       />
-      <AppBarIconButton
-        testID="lobby-settings-button"
-        label={t.settings}
-        onPress={onOpenSettings}
-        icon={<SettingsIcon size={18} color={MENU.text} />}
-      />
+      {onOpenSettings ? <SettingsIconButton onPress={onOpenSettings} /> : null}
     </>
+  );
+}
+
+export function SettingsIconButton({ onPress }: { onPress: () => void }) {
+  const { t } = useI18n();
+  return (
+    <AppBarIconButton
+      testID="lobby-settings-button"
+      label={t.settings}
+      onPress={onPress}
+      icon={<SettingsIcon size={18} color={MENU.text} />}
+    />
   );
 }
 
@@ -568,6 +613,9 @@ interface SecondaryRowProps {
   trim?: boolean;
   /** With `trim`: no icon, and down to a 44 px target. */
   narrow?: boolean;
+  /** One of three cells side by side on an upright phone, with the icon above
+   *  the text: its turn in the entrance. */
+  cellIndex?: number | undefined;
   children?: ReactNode;
 }
 
@@ -584,15 +632,82 @@ function SecondaryRow({
   tight = false,
   trim = false,
   narrow = false,
+  cellIndex,
   children,
 }: SecondaryRowProps) {
   const { m } = useI18n();
+  const label = `${expanded ? m.collapse(title) : title} · ${subtitle}`;
+  const body = expanded ? (
+    <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12, gap: 12 }}>
+      {children}
+    </View>
+  ) : null;
+  const chevron = (
+    <View style={{ transform: [{ rotate: expanded ? '90deg' : '0deg' }] }}>
+      <ChevronRightIcon size={11} color={MENU.text4} />
+    </View>
+  );
+  if (cellIndex !== undefined) {
+    return (
+      <>
+        <Reveal index={cellIndex} style={LANDSCAPE_TIGHT_ROW_CELL}>
+          <GlassCard radius={PHONE_RADIUS} quiet={!expanded} style={{ flexGrow: 1 }}>
+            <Pressable
+              onPress={onPress}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              aria-expanded={expanded}
+              testID={testID}
+              style={({ pressed }) => ({
+                flexGrow: 1,
+                alignItems: 'center',
+                paddingHorizontal: 4,
+                paddingVertical: 6,
+                borderRadius: PHONE_RADIUS,
+                backgroundColor: pressed ? MENU.fillHi : 'transparent',
+                ...HOVER_TRANSITION,
+                transform: [{ scale: pressed ? 0.98 : 1 }],
+              })}
+            >
+              {icon}
+              <Text
+                style={[
+                  TYPE.sans,
+                  {
+                    fontSize: 14,
+                    fontWeight: '700',
+                    color: MENU.text,
+                    lineHeight: 18,
+                    marginTop: 2,
+                    textAlign: 'center',
+                  },
+                ]}
+              >
+                {title}{' '}
+              </Text>
+              <Text
+                style={[TYPE.cardSubtitle, { fontSize: 12, lineHeight: 16, textAlign: 'center' }]}
+              >
+                {subtitle}
+              </Text>
+              <View style={{ position: 'absolute', top: 9, right: 8 }}>{chevron}</View>
+            </Pressable>
+          </GlassCard>
+        </Reveal>
+        {body ? (
+          <GlassCard radius={PHONE_RADIUS} style={PORTRAIT_SECTION} testID={`${testID}-section`}>
+            {body}
+          </GlassCard>
+        ) : null}
+      </>
+    );
+  }
   return (
     <GlassCard radius={PHONE_RADIUS} quiet={!expanded}>
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={`${expanded ? m.collapse(title) : title} · ${subtitle}`}
+        accessibilityLabel={label}
         aria-expanded={expanded}
         testID={testID}
         style={({ pressed }) => ({
@@ -625,17 +740,9 @@ function SecondaryRow({
             {subtitle}
           </Text>
         </View>
-        {tight ? null : (
-          <View style={{ transform: [{ rotate: expanded ? '90deg' : '0deg' }] }}>
-            <ChevronRightIcon size={11} color={MENU.text4} />
-          </View>
-        )}
+        {tight ? null : chevron}
       </Pressable>
-      {expanded ? (
-        <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12, gap: 12 }}>
-          {children}
-        </View>
-      ) : null}
+      {body}
     </GlassCard>
   );
 }

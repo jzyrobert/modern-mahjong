@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { emptyState } from '@mahjong/game-logic';
 import { emptyMatchStats } from '@mahjong/match-session';
-import type { ReactNode, Ref } from 'react';
+import type { CSSProperties, ReactNode, Ref } from 'react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../../state/game';
@@ -10,7 +10,8 @@ import { useTutorial } from '../../state/tutorial';
 import { ConfirmLeaveMatchModal, hasActiveMatchToConfirm } from './ConfirmLeaveMatchModal';
 import { clearInviteQueryParams, useConfirmLeaveMatch } from './useConfirmLeaveMatch';
 
-const { mockRouter, mockTransport } = vi.hoisted(() => ({
+const { mockRouter, mockTransport, viewport } = vi.hoisted(() => ({
+  viewport: { width: 412, height: 915, scale: 1, fontScale: 1 },
   mockRouter: { dismissTo: vi.fn() },
   mockTransport: {
     joinInfo: { kind: 'solo' as const },
@@ -39,12 +40,19 @@ vi.mock('react-native', async () => {
         children,
         testID,
         dataSet,
-      }: { children?: ReactNode; testID?: string; dataSet?: Record<string, string> },
+        style,
+      }: {
+        children?: ReactNode;
+        testID?: string;
+        dataSet?: Record<string, string>;
+        style?: CSSProperties;
+      },
       ref: Ref<HTMLDivElement>,
     ) => (
       <div
         ref={ref}
         data-testid={testID}
+        style={{ flexDirection: style?.flexDirection, justifyContent: style?.justifyContent }}
         {...Object.fromEntries(Object.entries(dataSet ?? {}).map(([k, v]) => [`data-${k}`, v]))}
       >
         {children}
@@ -114,6 +122,7 @@ vi.mock('react-native', async () => {
     Pressable,
     Text,
     View,
+    useWindowDimensions: () => viewport,
   };
 });
 
@@ -269,6 +278,70 @@ describe('ConfirmLeaveMatchModal', () => {
     });
     expect(document.activeElement).toBe(opener);
     opener.remove();
+  });
+
+  describe('in one-handed play', () => {
+    const stay = () => host.querySelector<HTMLElement>('[data-testid="confirm-leave-match-stay"]')!;
+    const leave = () =>
+      host.querySelector<HTMLElement>('[data-testid="confirm-leave-match-confirm"]')!;
+    /** How the two buttons are laid out, and where the sheet sits. */
+    const layout = () => {
+      const row = leave().parentElement!;
+      const placed = Array.from(host.querySelectorAll<HTMLElement>('dialog div')).find(
+        (el) => el.style.justifyContent !== '',
+      )!;
+      return [row.style.flexDirection, row.style.justifyContent, placed.style.justifyContent];
+    };
+    const USUAL = ['row', 'flex-end', 'center'];
+    const show = async (thumbSide: 'off' | 'left' | 'right', onStay = () => {}) => {
+      await act(async () => useGame.getState().setSettings({ thumbSide }));
+      await act(async () => {
+        root.render(<ConfirmLeaveMatchModal open onStay={onStay} onConfirm={() => {}} />);
+      });
+    };
+
+    // Runs before the outer cleanup, while the dialog is still on the page.
+    afterEach(async () => {
+      await act(async () => {
+        useGame.getState().setSettings({ thumbSide: 'off' });
+        useTutorial.getState().dismiss();
+      });
+      viewport.width = 412;
+      viewport.height = 915;
+    });
+
+    it.each([
+      ['off', USUAL],
+      ['left', ['row', 'flex-start', 'flex-end']],
+      ['right', ['row-reverse', 'flex-start', 'flex-end']],
+    ] as const)('%s: puts Stay at the edge and keeps it first and focused', async (side, want) => {
+      const onStay = vi.fn();
+      await show(side, onStay);
+      expect(layout()).toEqual(want);
+      expect(
+        stay().compareDocumentPosition(leave()) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(document.activeElement).toBe(stay());
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      expect(onStay).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [915, 412],
+      [600, 900],
+    ])('keeps the usual dialog at %ix%i', async (width, height) => {
+      Object.assign(viewport, { width, height });
+      await show('right');
+      expect(layout()).toEqual(USUAL);
+    });
+
+    it('keeps the usual dialog in a lesson', async () => {
+      await act(async () => useTutorial.getState().begin('basics'));
+      await show('left');
+      expect(layout()).toEqual(USUAL);
+    });
   });
 
   it('marks Stay with data-autofocus and keeps focus past a closing modal focus trap', async () => {

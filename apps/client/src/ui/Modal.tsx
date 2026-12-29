@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
 import { DialogCloseButton } from './DialogCloseButton';
 import { DialogCard, DialogScrim } from './DialogScrim';
-import { SHEET_MAX_FRAC, sheetMaxHeightFrac } from './match/sheetLayout';
+import { SHEET_MAX_FRAC, sheetMaxHeightFrac, THUMB_SHEET_MAX_H } from './match/sheetLayout';
 import { GLASS_SHEET } from './match/sheetTheme';
 import { MENU } from './menu/palette';
 import { useReducedMotion } from './tutorial/useReducedMotion';
@@ -42,7 +42,16 @@ interface ModalProps {
    *     leaves the table visible.
    */
   placement?: 'center' | 'bottom' | 'right';
+  /**
+   * One-handed play, for a bottom sheet: the title bar goes to the bottom with
+   * Close on this side, and the sheet is low enough for a thumb there.
+   */
+  thumbSide?: 'left' | 'right' | null;
 }
+
+/** Opening a sheet focuses Close, even with its title bar below the content. */
+const AUTOFOCUS: { dataSet?: { autofocus: string } } =
+  Platform.OS === 'web' ? { dataSet: { autofocus: 'true' } } : {};
 
 const SCRIM = 'rgba(4,8,6,0.5)';
 
@@ -122,10 +131,12 @@ export function Modal({
   children,
   maxWidth = 460,
   placement = 'center',
+  thumbSide = null,
 }: ModalProps) {
   const { m } = useI18n();
   const isBottom = placement === 'bottom';
   const isRight = placement === 'right';
+  const barSide = isBottom ? thumbSide : null;
   const insets = useSafeAreaInsets();
   const reduce = useReducedMotion();
   const { visible, progress } = useGlassPresence(open, reduce, onOpened);
@@ -141,6 +152,9 @@ export function Modal({
   if (Platform.OS === 'web' && !visible) return null;
 
   const maxFrac = isBottom ? sheetMaxHeightFrac(width, height) : SHEET_MAX_FRAC;
+  const maxHeight = barSide
+    ? Math.min(height * maxFrac, THUMB_SHEET_MAX_H + insets.bottom)
+    : (`${Math.round(maxFrac * 100)}%` as const);
   // Only add horizontal card padding where the viewport edge actually reaches a cutout.
   const rightLeftPad = isRight ? Math.max(0, insets.left - Math.max(0, width - maxWidth)) : 0;
   const bottomSideSlack = isBottom ? Math.max(0, (width - maxWidth) / 2) : 0;
@@ -169,6 +183,38 @@ export function Modal({
       },
     ],
   };
+  const titleBar = (
+    <View
+      testID="dialog-title-bar"
+      {...(barSide && AUTOFOCUS)}
+      style={{
+        flexDirection: barSide === 'left' ? 'row-reverse' : 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        paddingHorizontal: 18,
+        paddingVertical: 12,
+        paddingTop: isRight ? Math.max(12, insets.top) : 12,
+        borderBottomWidth: barSide ? 0 : 1,
+        borderTopWidth: barSide ? 1 : 0,
+        borderColor: MENU.hairlineSoft,
+      }}
+    >
+      <Text
+        accessibilityRole="header"
+        style={{
+          flexShrink: 1,
+          fontSize: 17,
+          fontWeight: '800',
+          letterSpacing: -0.3,
+          color: GLASS_SHEET.text,
+        }}
+      >
+        {title}
+      </Text>
+      <DialogCloseButton label={m.close} onClose={onClose} />
+    </View>
+  );
   return (
     <RNModal
       aria-label={title}
@@ -215,7 +261,7 @@ export function Modal({
           style={{
             width: '100%',
             maxWidth,
-            maxHeight: isRight ? '100%' : `${Math.round(maxFrac * 100)}%`,
+            maxHeight: isRight ? '100%' : maxHeight,
             ...(isRight && { height: '100%' }),
             ...motion,
           }}
@@ -252,34 +298,9 @@ export function Modal({
               boxShadow: '0px 12px 40px rgba(0,0,0,0.35)',
             }}
           >
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                paddingHorizontal: 18,
-                paddingVertical: 12,
-                paddingTop: isRight ? Math.max(12, insets.top) : 12,
-                borderBottomWidth: 1,
-                borderColor: MENU.hairlineSoft,
-              }}
-            >
-              <Text
-                accessibilityRole="header"
-                style={{
-                  flexShrink: 1,
-                  fontSize: 17,
-                  fontWeight: '800',
-                  letterSpacing: -0.3,
-                  color: GLASS_SHEET.text,
-                }}
-              >
-                {title}
-              </Text>
-              <DialogCloseButton label={m.close} onClose={onClose} />
-            </View>
+            {barSide ? null : titleBar}
             {open ? children : lastShown.current}
+            {barSide ? titleBar : null}
             {/* `navigationBarTranslucent` lets the modal extend behind
               the system nav bar so the scrim dims that strip too —
               the trade is that the sheet's tail end would sit under

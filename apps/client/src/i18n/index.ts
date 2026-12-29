@@ -94,6 +94,9 @@ export interface MessageCatalog {
   sectionTileBack: string;
   sectionLanguage: string;
   sectionBehaviour: string;
+  oneHandedPlay: string;
+  oneHandedPlayHint: string;
+  thumbSideLabels: Record<'off' | 'left' | 'right', string>;
   languageLabel: string;
   terminologyLabel: string;
   terminologyHint: string;
@@ -640,7 +643,7 @@ const EN: MessageCatalog = {
   edit: 'EDIT',
   done: 'DONE',
   soundCredit: (site) => `Sound by ${site}`,
-  assetCredit: 'Procedural tiles & felt · CC0 assets only · open source',
+  assetCredit: 'Procedural tiles & felt · open source',
   joinLanPick: "Pick a nearby host below, or paste the host's URL + match code manually.",
   joinLanPaste: 'Enter the URL and match code shared by the host.',
   hostUrl: 'Host URL',
@@ -657,6 +660,10 @@ const EN: MessageCatalog = {
   sectionTileBack: 'Tile back',
   sectionLanguage: 'Language',
   sectionBehaviour: 'Behaviour',
+  oneHandedPlay: 'One-handed play',
+  oneHandedPlayHint:
+    'For phones held upright. Moves the main buttons within reach of the thumb you choose.',
+  thumbSideLabels: { off: 'Off', left: 'Left', right: 'Right' },
   languageLabel: 'Display language',
   terminologyLabel: 'Claim terms',
   terminologyHint:
@@ -1209,7 +1216,7 @@ const ZH_HK: MessageCatalog = {
   edit: '更改',
   done: '完成',
   soundCredit: (site) => `音效：${site}`,
-  assetCredit: '牌面與枱布由程式繪製 · 只使用 CC0 素材 · 開放原始碼',
+  assetCredit: '牌面與枱布由程式繪製 · 開放原始碼',
   joinLanPick: '在下方選擇附近的房主，或自行貼上房主的網址和房號。',
   joinLanPaste: '向房主索取網址和房號，然後貼在下方。',
   hostUrl: '房主網址',
@@ -1226,6 +1233,9 @@ const ZH_HK: MessageCatalog = {
   sectionTileBack: '牌背',
   sectionLanguage: '語言與術語',
   sectionBehaviour: '操作與音效',
+  oneHandedPlay: '單手操作',
+  oneHandedPlayHint: '適用於直向握持的手機。主要按鈕會移到所選拇指容易按到的位置。',
+  thumbSideLabels: { off: '關閉', left: '左手', right: '右手' },
   languageLabel: '顯示語言',
   terminologyLabel: '上碰槓叫法',
   terminologyHint: '切換普通話（吃 / 碰 / 槓 / 糊）或廣東話（上 / 碰 / 槓 / 食糊）。',
@@ -1747,7 +1757,7 @@ const ZH_HANS: MessageCatalog = {
   edit: '更改',
   done: '完成',
   soundCredit: (site) => `音效：${site}`,
-  assetCredit: '牌面与桌布由程序绘制 · 只使用 CC0 素材 · 开放源代码',
+  assetCredit: '牌面与桌布由程序绘制 · 开放源代码',
   joinLanPick: '在下方选择附近的房主，或自行粘贴房主的网址和房间号。',
   joinLanPaste: '向房主索取网址和房间号，然后粘贴到下方。',
   hostUrl: '房主网址',
@@ -1764,6 +1774,9 @@ const ZH_HANS: MessageCatalog = {
   sectionTileBack: '牌背',
   sectionLanguage: '语言与术语',
   sectionBehaviour: '操作与音效',
+  oneHandedPlay: '单手操作',
+  oneHandedPlayHint: '适用于竖向握持的手机。主要按钮会移到所选拇指容易按到的位置。',
+  thumbSideLabels: { off: '关闭', left: '左手', right: '右手' },
   languageLabel: '显示语言',
   terminologyLabel: '吃碰杠叫法',
   terminologyHint: '切换普通话（吃 / 碰 / 杠 / 和）或粤语（上 / 碰 / 杠 / 食糊）。',

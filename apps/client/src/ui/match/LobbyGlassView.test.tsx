@@ -4,13 +4,16 @@ import type { PublicPlayer } from '@mahjong/protocol';
 import { act, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type LobbyState, useGame } from '../../state/game';
+import { useTutorial } from '../../state/tutorial';
 import { LobbyGlassView } from './LobbyGlassView';
+
+const viewport = vi.hoisted(() => ({ width: 375, height: 667, scale: 2, fontScale: 1 }));
 
 vi.mock('react-native', async () => {
   const rnw = (await vi.importActual('react-native-web' as string)) as Record<string, unknown>;
   return {
     ...rnw,
-    useWindowDimensions: () => ({ width: 375, height: 667, scale: 2, fontScale: 1 }),
+    useWindowDimensions: () => viewport,
   };
 });
 vi.mock('react-native-safe-area-context', () => ({
@@ -24,7 +27,7 @@ vi.mock('./LobbyCopy', () => ({
   useLobbyCopy: () => ({ copiedText: null, copy: vi.fn() }),
 }));
 vi.mock('../FullscreenPrompt', () => ({ FullscreenPrompt: () => null }));
-vi.mock('../useStableViewportHeight', () => ({ useStableViewportHeight: () => 667 }));
+vi.mock('../useStableViewportHeight', () => ({ useStableViewportHeight: () => viewport.height }));
 vi.mock('../tutorial/useReducedMotion', () => ({ useReducedMotion: () => true }));
 vi.mock('../RulePanel', () => ({
   RulePanel: ({ collapsible }: { collapsible?: boolean }) => (
@@ -187,6 +190,65 @@ describe('LobbyGlassView in portrait 3D', () => {
     );
     await act(async () => start?.click());
     expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ t: 'startHand' }));
+  });
+
+  const setSide = (thumbSide: 'off' | 'left' | 'right') =>
+    act(async () => useGame.getState().setSettings({ thumbSide }));
+
+  it('puts Start, or Cancel in a Quick Match, nearest the chosen thumb', async () => {
+    const row = (id: string) => byTestId(id)?.style;
+    try {
+      for (const [side, start, cancel] of [
+        ['left', 'row', 'row-reverse'],
+        ['right', 'row-reverse', 'row'],
+      ] as const) {
+        await setSide(side);
+        await renderView(makeLobby(false));
+        expect(row('lobby-start-leave')?.flexDirection).toBe(start);
+        expect(row('lobby-start-leave')?.width).toBe('236px');
+        await renderView(makeLobby(true));
+        expect(row('quick-match-banner')?.flexDirection).toBe(cancel);
+        expect(row('quick-match-banner')?.justifyContent).toBe('flex-end');
+      }
+      await setSide('off');
+      await renderView(makeLobby(true));
+      expect(row('quick-match-banner')?.flexDirection).toBe('');
+      await renderView(makeLobby(false));
+      expect(row('lobby-start-leave')?.width).toBe('');
+    } finally {
+      await setSide('off');
+    }
+  });
+
+  it('keeps the usual buttons on a small tablet and in a lesson', async () => {
+    const width = () => byTestId('lobby-start-leave')?.style.width;
+    // A new room each time, as its size and the lesson are set from outside.
+    const show = async () => {
+      await act(async () => root.render(null));
+      await renderView(makeLobby(false));
+    };
+    try {
+      await setSide('left');
+      for (const [w, h, expected] of [
+        [480, 900, '236px'],
+        [481, 900, ''],
+        [600, 900, ''],
+      ] as const) {
+        Object.assign(viewport, { width: w, height: h });
+        await show();
+        expect(width()).toBe(expected);
+      }
+
+      Object.assign(viewport, { width: 375, height: 667 });
+      await act(async () => useTutorial.getState().begin('claims'));
+      await show();
+      expect(width()).toBe('');
+    } finally {
+      await act(async () => root.render(null));
+      Object.assign(viewport, { width: 375, height: 667 });
+      await act(async () => useTutorial.getState().dismiss());
+      await setSide('off');
+    }
   });
 
   it('keeps the usual title, Start and Leave in a room without a countdown', async () => {

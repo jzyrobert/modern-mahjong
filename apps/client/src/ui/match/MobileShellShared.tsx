@@ -2,9 +2,10 @@ import type { GameState } from '@mahjong/game-logic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import type { LobbyState } from '../../state/game';
+import { type LobbyState, useGame } from '../../state/game';
 import { PULSE_TEMPO, usePulse } from '../animations';
 import { MENU } from '../menu/theme';
+import { DISMISS_MS } from '../timing';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { WIND_GLYPH } from '../winds';
 import { MeldStrip } from './MeldStrip';
@@ -26,6 +27,15 @@ import type { SeatPlacement } from './seatPlacement';
  */
 export const OPP_PLAYING_ORDER: readonly Position[] = ['right', 'top', 'left'];
 
+/** Pulses that call for a discard before the cue rests: 2.8 s of them. */
+const TURN_PULSES = 2;
+/** The dealer's first turn begins under the opening dice, so those come on top. */
+const OPENING_PULSES = TURN_PULSES + Math.ceil(DISMISS_MS / (2 * PULSE_TEMPO.state));
+
+function useTurnPulses(): number {
+  return useGame((s) => (s.state?.discardOrder.length === 0 ? OPENING_PULSES : TURN_PULSES));
+}
+
 /**
  * Breathing gold halo painted over the user's hand row when it's their
  * turn. Direct port of OppHandStrip's `ActiveHalo` — same tempo
@@ -39,7 +49,7 @@ export const OPP_PLAYING_ORDER: readonly Position[] = ['right', 'top', 'left'];
  * this shared module rather than in either orientation file.
  */
 export function YourHandActiveHalo() {
-  const t = usePulse({ durationMs: PULSE_TEMPO.state });
+  const t = usePulse({ durationMs: PULSE_TEMPO.state, settleAfter: useTurnPulses() });
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const GROWTH_PX = 4;
   const sx = size && size.w > 0 ? 1 + (GROWTH_PX * 2) / size.w : 1;
@@ -156,7 +166,12 @@ interface YourTurnBadgeProps {
 
 export function YourTurnBadge({ needsDraw, compact = false, stacked = false }: YourTurnBadgeProps) {
   const { m } = useI18n();
-  const t = usePulse({ durationMs: PULSE_TEMPO.state });
+  // To draw is urgent, and pulses until it is done. The discard may take a while.
+  const pulses = useTurnPulses();
+  const t = usePulse({
+    durationMs: PULSE_TEMPO.state,
+    settleAfter: needsDraw ? undefined : pulses,
+  });
   const opacity = t.interpolate({ inputRange: [0, 1], outputRange: [0.78, 1] });
   const [width, height] = stacked
     ? [YOUR_TURN_BADGE_WIDTH_STACKED, YOUR_TURN_BADGE_HEIGHT_STACKED]

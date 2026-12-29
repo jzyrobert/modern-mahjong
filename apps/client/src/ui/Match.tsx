@@ -36,7 +36,9 @@ import { SpectatorView } from './match/SpectatorView';
 import { type Position, SEAT_COLOR } from './match/seatColor';
 import { layoutFor, type SeatPlacement } from './match/seatPlacement';
 import { FELT_SKINS } from './match/skins';
+import { activeThumbSide } from './match/thumbHelpers';
 import { useDeadlineCrossed, useSecondsUntil } from './match/useClaimCue';
+import { isPortraitPhone } from './menu/heroAnchor';
 import { GlassButton, GoldButton } from './menu/MenuButtons';
 import { MENU } from './menu/palette';
 import { useRefusal } from './useRefusal';
@@ -95,6 +97,11 @@ export function Match() {
   // strips into a single horizontal row so the discard pane gets real
   // vertical real estate.
   const isLandscape = !isDesktop && viewportWidth > viewportHeight;
+  const thumbSide = activeThumbSide(settings.thumbSide, {
+    portraitPhone: isPortraitPhone(viewportWidth, viewportHeight),
+    inLesson: tutorialActive,
+    handOver: Boolean(state?.lastResult),
+  });
   // Always start a fresh match in suit-sorted mode. The SortPicker is
   // visible immediately so the user can flip to NUMBER / MANUAL the
   // moment they want a different order — no need for a separate "auto
@@ -241,7 +248,8 @@ export function Match() {
   const turnDeadline = state?.phase === 'turn' ? (state.turnDeadlineMs ?? null) : null;
   const turnCountdown = useSecondsUntil(turnDeadline);
 
-  // Selected tile for the opt-in "Confirm discard (double-tap)" setting.
+  // Selected tile for the opt-in "Confirm discard (double-tap)" setting and
+  // the one-thumb controls.
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
   const canDiscardNow =
     state !== null &&
@@ -249,8 +257,9 @@ export function Match() {
     state.phase === 'turn' &&
     state.turn === seat &&
     state.hasDrawn;
+  const keepsSelection = settings.confirmDiscard || thumbSide !== null;
   useEffect(() => {
-    if (!canDiscardNow || !settings.confirmDiscard) {
+    if (!canDiscardNow || !keepsSelection) {
       setSelectedTileId(null);
       return;
     }
@@ -262,7 +271,7 @@ export function Match() {
     ) {
       setSelectedTileId(null);
     }
-  }, [canDiscardNow, settings.confirmDiscard, selectedTileId, state, seat]);
+  }, [canDiscardNow, keepsSelection, selectedTileId, state, seat]);
 
   // Subtle Web Audio cues: claim opportunity chime (rising edge) + low-timer
   // woodblock tick in the final 5 seconds of the local player's active clock.
@@ -565,6 +574,8 @@ export function Match() {
     drawnTileId,
     hintTileId,
     selectedTileId,
+    onSelectTile: setSelectedTileId,
+    thumbSide,
     dismissCoach,
     readyWaits,
     sortMode,

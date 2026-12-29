@@ -14,6 +14,7 @@ import { buildCalculatorPathFromState } from './calculator/calculatorHelpers';
 import { MatchSummaryModal } from './match/MatchSummaryModal';
 import { MeldStrip } from './match/MeldStrip';
 import { GLASS_SHEET } from './match/sheetTheme';
+import type { ThumbSide } from './match/thumbHelpers';
 import { useReplaySave } from './match/useReplaySave';
 import { GlassButton, GoldButton } from './menu/MenuButtons';
 import { MENU, webStyle } from './menu/theme';
@@ -42,7 +43,17 @@ interface ResultPanelProps {
   /** Override the winning-hand tile width (height follows at 36/26);
    *  the 3D desktop veil bumps it to ~40 px inside its 700 px card. */
   handTileWidth?: number | undefined;
+  /** One-handed play: the actions stay at the bottom, the next one lowest and
+   *  the others above it from this side. The host leaves no space below the panel
+   *  in what scrolls, or they would move up at the end of it. */
+  thumbSide?: ThumbSide | null;
 }
+
+/** Room that a scrolling host leaves for the two rows of one-handed actions, px. */
+export const THUMB_ACTIONS_H = 140;
+/** Under the lowest action: 35 px to the edge of the screen, of which `ResultVeil`
+ *  has 13 outside its card's padding. */
+const THUMB_ACTIONS_BELOW = { card: 35, veil: 22 } as const;
 
 /** The panel takes focus so that Tab goes on from it. It has nothing to press. */
 const NO_FOCUS_RING = webStyle({ outlineStyle: 'none' });
@@ -60,6 +71,7 @@ export function ResultPanel({
   card = true,
   compact = false,
   handTileWidth,
+  thumbSide = null,
 }: ResultPanelProps) {
   const replay = useReplaySave();
   const { height } = useWindowDimensions();
@@ -70,6 +82,10 @@ export function ResultPanel({
   const actionStyle = compact
     ? { flexGrow: 1, flexBasis: 92, minHeight: 44, paddingHorizontal: 8 }
     : { minHeight: 44 };
+  const nextActionStyle = thumbSide
+    ? { minHeight: 44, flexBasis: '100%' as const }
+    : { ...actionStyle, ...(compact ? { flexBasis: 104 } : null) };
+  const otherActionStyle = thumbSide ? { minHeight: 44, paddingHorizontal: 8 } : actionStyle;
   const saveAction =
     replay && !replay.autoRecord ? (
       <GlassButton
@@ -165,6 +181,9 @@ export function ResultPanel({
               borderWidth: 1,
               borderColor: r.kind === 'win' ? MENU.goldEdge : MENU.hairline,
               boxShadow: MENU.shadow,
+              ...(thumbSide
+                ? { borderBottomWidth: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }
+                : null),
               ...(skipBlur
                 ? null
                 : webStyle({
@@ -173,6 +192,8 @@ export function ResultPanel({
                   })),
             }
           : null),
+        // The actions end the panel, so they rest where they stick.
+        ...(thumbSide ? { paddingBottom: 0 } : null),
         ...NO_FOCUS_RING,
       }}
     >
@@ -290,27 +311,35 @@ export function ResultPanel({
       </View>
 
       <View
+        testID="result-actions"
         style={{
-          flexDirection: 'row',
+          flexDirection: thumbSide === 'right' ? 'row-reverse' : 'row',
           gap: compactShort ? 6 : 8,
           alignItems: 'center',
-          flexWrap: 'wrap',
+          // Reversed, the first line is the lowest.
+          flexWrap: thumbSide ? 'wrap-reverse' : 'wrap',
+          ...(thumbSide
+            ? {
+                paddingTop: 8,
+                paddingBottom: card ? THUMB_ACTIONS_BELOW.card : THUMB_ACTIONS_BELOW.veil,
+                borderTopWidth: 1,
+                borderColor: MENU.hairline,
+                backgroundColor: MENU.voidMid,
+                // A long result scrolls behind them.
+                ...webStyle({ position: 'sticky', bottom: 0, zIndex: 1 }),
+              }
+            : null),
         }}
       >
-        <GoldButton
-          size="sm"
-          style={{ ...actionStyle, ...(compact ? { flexBasis: 104 } : null) }}
-          disabled={!isHost}
-          onPress={primary.onPress}
-        >
+        <GoldButton size="sm" style={nextActionStyle} disabled={!isHost} onPress={primary.onPress}>
           {primary.label}
         </GoldButton>
         {matchSummary ? (
-          <GlassButton size="sm" style={actionStyle} onPress={() => setSummary('open')}>
+          <GlassButton size="sm" style={otherActionStyle} onPress={() => setSummary('open')}>
             {t.matchSummaryTitle}
           </GlassButton>
         ) : null}
-        <GlassButton size="sm" style={actionStyle} onPress={onLeave}>
+        <GlassButton size="sm" style={otherActionStyle} onPress={onLeave}>
           {t.menuLeaveMatch}
         </GlassButton>
         {matchOver ? null : (
@@ -324,6 +353,10 @@ export function ResultPanel({
               marginLeft: 'auto',
               flexShrink: 1,
               maxWidth: '100%',
+              // Beside Leave, however long the name is.
+              ...(thumbSide
+                ? { marginLeft: 0, flexGrow: 1, flexBasis: 0, textAlign: thumbSide }
+                : null),
             }}
           >
             {m.nextDealer(nameOf(dealerForNext))}
@@ -347,6 +380,7 @@ export function ResultPanel({
         onClose={() => setSummary('closed')}
         onLeave={onLeave}
         onRematch={onRematch}
+        thumbSide={thumbSide}
       />
     </View>
   );

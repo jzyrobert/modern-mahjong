@@ -1,8 +1,10 @@
+import { emptyState } from '@mahjong/game-logic';
 import type { ReactNode } from 'react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../../state/game';
-import { YourHandActiveHalo } from './MobileShellShared';
+import { DISMISS_MS } from '../timing';
+import { YourHandActiveHalo, YourTurnBadge } from './MobileShellShared';
 
 interface TimingCall {
   toValue: number;
@@ -102,6 +104,7 @@ describe('YourHandActiveHalo reduced motion', () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     host.remove();
+    useGame.setState({ state: null });
     useGame.getState().setSettings({ animations: true });
     vi.unstubAllGlobals();
   });
@@ -111,6 +114,22 @@ describe('YourHandActiveHalo reduced motion', () => {
       root.render(<YourHandActiveHalo />);
     });
     expect(animMock.timings.some((t) => t.duration === 1200 && t.toValue === 1)).toBe(true);
+  });
+
+  it('lets the badge rest once there is no draw to wait for', async () => {
+    const goesTo = () => animMock.timings.map((t) => t.toValue);
+    await act(async () => root.render(<YourTurnBadge needsDraw />));
+    expect(goesTo()).toEqual([1, 0]);
+    animMock.timings = [];
+    await act(async () => root.render(<YourTurnBadge needsDraw={false} />));
+    expect(goesTo()).toEqual([1, 0, 1, 0.5]);
+
+    // The dealer's first turn lasts through the opening dice, and longer.
+    animMock.timings = [];
+    await act(async () => useGame.setState({ state: emptyState() }));
+    const total = animMock.timings.reduce((ms, t) => ms + t.duration, 0);
+    expect(total).toBeGreaterThanOrEqual(DISMISS_MS + 2800);
+    expect(goesTo().at(-1)).toBe(0.5);
   });
 
   it('skips the 1200ms fade-in and sets opacity immediately when reduced motion is active', async () => {

@@ -2,12 +2,16 @@ import type { Meld, Seat } from '@mahjong/game-logic';
 import type { CameraPreset } from '../core/camera';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/dimensions';
 import {
+  DRAWN_GAP,
   FELT_HALF,
+  HAND_PITCH,
   HAND_TILT,
   HAND_Z,
   HELD_ROW_GAP,
+  HELD_ROW_MAX,
   HELD_ROW_UNITS,
   type HeldHandFrame,
+  type HeldRowFit,
   OWN_HAND_Z,
   ownRowSpan,
   RAIL_H,
@@ -1065,13 +1069,48 @@ const norm = (a: V3): V3 => {
   return [a[0] / l, a[1] / l, a[2] / l];
 };
 
-/** On-screen width of one held tile for a viewport, CSS px. */
+/** On-screen width of one held tile for a viewport, CSS px, before `heldRowFit`. */
 export function heldHandTilePx(width: number, height: number = PORTRAIT_TALL_H): number {
   // The widest row is the front one: HELD_ROW_MAX − 1 tiles at pitch +
   // the drawn tile with its gap (7.78 tile widths at the default
   // metrics). `heldRowSplit` never lets a row exceed it.
   const px = (width - HELD_SIDE_PX * 2) / HELD_ROW_UNITS;
   return Math.min(portraitMetrics(height).tileMax, Math.max(HELD_TILE_MIN_PX, px));
+}
+
+/** What a full held row keeps from the screen's edges when it has to be drawn together, CSS px. */
+export const HELD_FIT_EDGE_PX = 1.5;
+/** The least space between two held tiles and before the drawn one, world units. */
+const HELD_GAP_MIN = 0.02;
+const HELD_DRAWN_GAP_MIN = 0.22;
+
+/**
+ * Seven tiles of `HELD_TILE_MIN_PX` and the drawn tile's gap need ≈ 349 px.
+ * On a narrower phone the row gives up its spaces first and then a little
+ * of the tiles' size (4 % at 320 px), so that no face is cut off. `d` is the
+ * hand's distance from the camera. Undefined where the row fits as it is.
+ *
+ * It depends on the viewport alone: a draw, a discard or a meld changes no
+ * tile's size. `heldHandTilePx` stays as it was, since the camera and the
+ * rack take the hand's height from it.
+ */
+function heldRowFit(width: number, tilePx: number, d: number): HeldRowFit | undefined {
+  // The faces stand half a tile's depth nearer to the camera than the frame.
+  const face = 1 - ((TILE_D / 2) * Math.cos(HELD_LEAN)) / d;
+  const room = ((width - HELD_FIT_EDGE_PX * 2) * face) / tilePx;
+  if (room >= HELD_ROW_UNITS) return undefined;
+  const gaps = HELD_ROW_MAX - 1;
+  const least = gaps * HELD_GAP_MIN + HELD_DRAWN_GAP_MIN;
+  const most = HELD_ROW_UNITS - HELD_ROW_MAX * TILE_W;
+  const spare = room - HELD_ROW_MAX * TILE_W;
+  if (spare < least) {
+    const scale = (room - least) / (HELD_ROW_MAX * TILE_W);
+    return { scale, gap: HELD_GAP_MIN, drawnGap: HELD_DRAWN_GAP_MIN };
+  }
+  const t = (spare - least) / (most - least);
+  const gap = HELD_GAP_MIN + (HAND_PITCH - TILE_W - HELD_GAP_MIN) * t;
+  const drawnGap = HELD_DRAWN_GAP_MIN + (DRAWN_GAP - HELD_DRAWN_GAP_MIN) * t;
+  return { scale: 1, gap, drawnGap };
 }
 
 /**
@@ -1177,6 +1216,7 @@ export function heldHandFrameFor(
   const tilePx = heldHandTilePx(width, height);
   // Distance along the view axis where one world unit is `tilePx`.
   const d = height / 2 / (tanV * tilePx);
+  const fit = heldRowFit(width, tilePx, d);
   const pos = preset.position;
   const fwd = norm(sub(preset.target, pos));
   const right = norm(cross(fwd, [0, 1, 0]));
@@ -1197,6 +1237,7 @@ export function heldHandFrameFor(
     lean: HELD_LEAN,
     pxPerUnit: tilePx,
     rowPitch: TILE_H + m.rowGap,
+    ...(fit ? { fit } : null),
   };
 }
 

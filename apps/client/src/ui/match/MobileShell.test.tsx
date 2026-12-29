@@ -1,16 +1,26 @@
 import { emptyState, type GameState } from '@mahjong/game-logic';
 import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useGame } from '../../state/game';
+import { useTutorial } from '../../state/tutorial';
 import { MobileShell } from './MobileShell';
 import { FELT_SKINS } from './skins';
 
-vi.mock('react-native', () => vi.importActual('react-native-web' as string));
+const viewport = vi.hoisted(() => ({ width: 412, height: 915, scale: 1, fontScale: 1 }));
+
+vi.mock('react-native', async () => ({
+  ...((await vi.importActual('react-native-web' as string)) as Record<string, unknown>),
+  useWindowDimensions: () => viewport,
+}));
 vi.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
 vi.mock('../ResultPanel', () => ({
-  ResultPanel: () => <div data-testid="mock-result-panel" />,
+  THUMB_ACTIONS_H: 112,
+  ResultPanel: ({ thumbSide }: { thumbSide?: string | null }) => (
+    <div data-testid="mock-result-panel" data-thumb={thumbSide ?? 'off'} />
+  ),
 }));
 vi.mock('./ChatBubbles', () => ({ ChatBubbles: () => null }));
 vi.mock('./ClaimAnnouncementToast', () => ({ ClaimAnnouncementToast: () => null }));
@@ -147,5 +157,46 @@ describe('MobileShell ResultPanel focus containment', () => {
       expect(backdrop?.contains(result)).toBe(false);
       expect(backdrop?.contains(banner)).toBe(false);
     }
+  });
+
+  describe('in one-handed play', () => {
+    const resolved: GameState = {
+      ...emptyState(),
+      phase: 'resolved',
+      lastResult: { kind: 'draw', reason: 'wall-empty' },
+    };
+    const resultSide = () =>
+      host.querySelector<HTMLElement>('[data-testid="mock-result-panel"]')?.dataset.thumb;
+    const setSide = (thumbSide: 'off' | 'left' | 'right') =>
+      act(async () => useGame.getState().setSettings({ thumbSide }));
+
+    // Runs before the outer cleanup, while the shell is still on the page.
+    afterEach(async () => {
+      await setSide('off');
+      await act(async () => useTutorial.setState({ active: null }));
+      Object.assign(viewport, { width: 412, height: 915 });
+    });
+
+    it.each(['off', 'left', 'right'] as const)('lays the result out for %s', async (side) => {
+      await setSide(side);
+      await renderShell({ ...emptyState(), phase: 'turn' });
+      await renderShell(resolved);
+      expect(resultSide()).toBe(side);
+    });
+
+    it('keeps the usual result in a lesson and sideways', async () => {
+      await setSide('left');
+      await act(async () =>
+        useTutorial.setState({ active: { lessonId: 'scoring-intro', stepIndex: 0 } }),
+      );
+      await renderShell(resolved);
+      expect(resultSide()).toBe('off');
+
+      await act(async () => useTutorial.setState({ active: null }));
+      await renderShell({ ...emptyState(), phase: 'turn' });
+      Object.assign(viewport, { width: 915, height: 412 });
+      await renderShell(resolved, true);
+      expect(resultSide()).toBe('off');
+    });
   });
 });

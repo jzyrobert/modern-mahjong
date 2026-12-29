@@ -1,5 +1,5 @@
 import type { MatchMessages } from '../../i18n/match';
-import type { QualityChoice, RendererChoice } from '../../state/game';
+import type { QualityChoice, RendererChoice, ThumbSide } from '../../state/game';
 
 /**
  * Option lists and hints for the settings panel's segmented controls.
@@ -12,6 +12,8 @@ export interface SegmentOption<T extends string> {
 
 export const RENDERER_CHOICES: readonly RendererChoice[] = ['auto', '3d', 'classic'];
 export const QUALITY_CHOICES: readonly QualityChoice[] = ['auto', 'low', 'mid', 'high'];
+/** In the order they lie on screen, so each hand has its own end of the row. */
+export const THUMB_SIDES: readonly ThumbSide[] = ['left', 'off', 'right'];
 
 export function segmentOptions<T extends string>(
   values: readonly T[],

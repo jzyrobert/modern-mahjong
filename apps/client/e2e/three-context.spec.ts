@@ -1,4 +1,6 @@
+import { tileId } from '@mahjong/game-logic';
 import type { Page } from '@playwright/test';
+import { tileName } from '../src/i18n/tiles';
 import { expect, hermeticTest as test } from './_helpers';
 import {
   handTileBoxes,
@@ -94,6 +96,54 @@ const setLastResult = (page: Page, won: boolean): Promise<void> =>
     });
   }, won);
 
+/** Lose the context a third time, after which the match goes on in 2D. */
+async function loseContextForGood(page: Page): Promise<void> {
+  for (let loss = 1; loss <= 2; loss++) {
+    await loseContext(page);
+    await expect(veil(page)).toBeVisible();
+    await restoreContext(page);
+    await expect(veil(page)).toBeHidden();
+  }
+  await loseContext(page);
+  await expect(page.getByTestId('table-3d')).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator('canvas')).toHaveCount(0);
+}
+
+/** The player's tiles and all they have thrown, from the live game. */
+const ownTiles = (page: Page) =>
+  page.evaluate(() => {
+    const state = globalThis.__MAHJONG_TEST_GET_STATE__!().state!;
+    const thrown = state.discardOrder.filter((d) => d.from === 0).map((d) => d.tile);
+    return { hand: state.hands[0], thrown };
+  });
+
+const holdInLeftHand = (page: Page): Promise<void> =>
+  page.evaluate(() =>
+    globalThis.__MAHJONG_TEST_GET_STATE__!().setSettings({ thumbSide: 'left', renderer: '3d' }),
+  );
+
+async function expectLeftGrip(page: Page): Promise<void> {
+  const controls = page.getByTestId('thumb-controls');
+  await expect(controls).toBeVisible({ timeout: 20_000 });
+  expect((await controls.boundingBox())!.x).toBeLessThanOrEqual(20);
+}
+
+/** Choose a tile with an arrow and discard it: that one goes, and no other. */
+async function discardWithThumb(page: Page): Promise<void> {
+  const before = await ownTiles(page);
+  expect(before.thrown).toEqual([]);
+  const discard = page.getByTestId('thumb-discard');
+  await page.getByTestId('thumb-next').click();
+  await expect(discard).toBeEnabled();
+  const label = await discard.getAttribute('aria-label');
+  await discard.click();
+  await expect.poll(async () => (await ownTiles(page)).thrown.length).toBe(1);
+  const after = await ownTiles(page);
+  const thrown = after.thrown[0]!;
+  expect(label).toBe(`Discard ${tileName(thrown, 'en')}`);
+  expect([...after.hand, thrown].map(tileId).sort()).toEqual(before.hand.map(tileId).sort());
+}
+
 async function leaveMatch(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Open menu' }).first().click();
   await page.getByRole('button', { name: 'Leave match' }).click();
@@ -155,15 +205,7 @@ test('a third lost context hands the match to the classic table and keeps the se
   await startSolo(page, []);
   await waitForDealSettled(page);
   const setting = await savedRenderer(page);
-  for (let loss = 1; loss <= 2; loss++) {
-    await loseContext(page);
-    await expect(veil(page)).toBeVisible();
-    await restoreContext(page);
-    await expect(veil(page)).toBeHidden();
-  }
-  await loseContext(page);
-  await expect(page.getByTestId('table-3d')).toBeHidden({ timeout: 20_000 });
-  await expect(page.locator('canvas')).toHaveCount(0);
+  await loseContextForGood(page);
 
   // The fallback has the same non-blocking seal and working score controls.
   await setLastResult(page, true);
@@ -181,6 +223,26 @@ test('a third lost context hands the match to the classic table and keeps the se
     )
     .toBe(13);
   expect(await savedRenderer(page)).toBe(setting);
+});
+
+test('a third lost context leaves a one-handed player the same hand, grip and setting', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 412, height: 915 });
+  await startSolo(page, []);
+  await holdInLeftHand(page);
+  await waitForDealSettled(page);
+  await expectLeftGrip(page);
+  await expect(page.getByTestId('table-3d')).toBeVisible();
+  const { hand } = await ownTiles(page);
+  expect(hand).toHaveLength(14);
+
+  await loseContextForGood(page);
+  await expectLeftGrip(page);
+  await expect(page.getByTestId('own-hand-tile')).toHaveCount(14);
+  expect((await ownTiles(page)).hand).toEqual(hand);
+  await discardWithThumb(page);
+  expect(await savedRenderer(page)).toBe('3d');
 });
 
 test('a failed waiting-room scene reclaims its space and starts the same room in 2D', async ({
@@ -258,6 +320,13 @@ test('a saved 3D choice shows the classic table in a browser without WebGL2', as
   await expect(hand).toBeInViewport({ ratio: 1 });
   // Fourteen tiles and the winning frame fit on one row.
   await expect.poll(() => hand.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(38);
+
+  // Back in the hand, the one-handed controls work here too.
+  await setLastResult(page, false);
+  await holdInLeftHand(page);
+  await expectLeftGrip(page);
+  await discardWithThumb(page);
+  expect(await savedRenderer(page)).toBe('3d');
 });
 
 test('going back and forth between the menu and matches releases every WebGL context it is done with', async ({

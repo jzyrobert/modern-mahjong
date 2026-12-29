@@ -5,7 +5,8 @@ import type { TransportStatus } from '../../net/transport';
 import type { FeltSkin, LobbyState } from '../../state/game';
 import { useTutorial } from '../../state/tutorial';
 import { compactResultTileWidth } from '../handFit';
-import { ResultPanel } from '../ResultPanel';
+import { webStyle } from '../menu/theme';
+import { ResultPanel, THUMB_ACTIONS_H } from '../ResultPanel';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { ChatBubbles } from './ChatBubbles';
 import { ClaimAnnouncementToast } from './ClaimAnnouncementToast';
@@ -20,6 +21,8 @@ import type { SortMode } from './SortPicker';
 import type { Position } from './seatColor';
 import type { SeatPlacement } from './seatPlacement';
 import type { FELT_SKINS } from './skins';
+import type { ThumbSide } from './thumbHelpers';
+import { useSheetThumbSide } from './useSheetThumbSide';
 
 interface MobileShellProps {
   state: GameState;
@@ -66,6 +69,9 @@ interface MobileShellProps {
    *  heuristic ranker's recommended discard. */
   hintTileId: number | null;
   selectedTileId?: number | null | undefined;
+  onSelectTile?: ((id: number) => void) | undefined;
+  /** Where the one-thumb controls are, if anywhere. */
+  thumbSide?: ThumbSide | null | undefined;
   /** Sends the coach's bar away; `null` while the coach has nothing to say. */
   dismissCoach: (() => void) | null;
   /** Distinct wait faces when the user's concealed hand is at shanten
@@ -150,6 +156,8 @@ export function MobileShell(props: MobileShellProps) {
     drawnTileId,
     hintTileId,
     selectedTileId = null,
+    onSelectTile,
+    thumbSide = null,
     dismissCoach,
     readyWaits,
     sortMode,
@@ -175,6 +183,8 @@ export function MobileShell(props: MobileShellProps) {
     setMenuOpen,
   } = props;
   const resolved = Boolean(state.lastResult);
+  const sheetSide = useSheetThumbSide(resolved);
+  const resultSide = inLesson ? null : sheetSide;
   // Give the caption the same right-hand column as in the 3D scoring
   // lessons. The tiles must fit the panel, not the full landscape screen.
   const sideLesson = isLandscape && inLesson;
@@ -263,6 +273,8 @@ export function MobileShell(props: MobileShellProps) {
               drawnTileId={drawnTileId}
               hintTileId={hintTileId}
               selectedTileId={selectedTileId}
+              onSelectTile={onSelectTile}
+              thumbSide={thumbSide}
               dismissCoach={dismissCoach}
               readyWaits={readyWaits}
               sortMode={sortMode}
@@ -272,6 +284,7 @@ export function MobileShell(props: MobileShellProps) {
               byPosition={byPosition}
               seatToPosition={seatToPosition}
               setPlayersOpen={setPlayersOpen}
+              menuOpen={menuOpen}
               setMenuOpen={setMenuOpen}
             />
           )}
@@ -287,7 +300,12 @@ export function MobileShell(props: MobileShellProps) {
             "this tile flipped and flew into my hand" rather than
             "I tapped over there and a thing happened in the middle". */}
           <MobileDrawCue
-            tile={needsDraw && state.wall.length > 0 ? state.wall[state.wall.length - 1]! : null}
+            tile={
+              // The one-thumb controls have their own.
+              needsDraw && !thumbSide && state.wall.length > 0
+                ? state.wall[state.wall.length - 1]!
+                : null
+            }
             onPress={() => onAction({ t: 'draw', seat })}
           />
         </View>
@@ -311,14 +329,16 @@ export function MobileShell(props: MobileShellProps) {
               bottom: 0,
               top: 0,
               backgroundColor: 'rgba(0,0,0,0.55)',
+              // Keeps a focused button clear of the actions.
+              ...(resultSide ? webStyle({ scrollPaddingBottom: THUMB_ACTIONS_H }) : null),
             }}
             contentContainerStyle={{
               flexGrow: 1,
-              justifyContent: 'center',
+              justifyContent: resultSide ? 'flex-end' : 'center',
               paddingHorizontal: 16,
               // Clear the seat strip and leave space for the spotlight edge.
               paddingTop: sideLesson ? 64 : verticalInset,
-              paddingBottom: verticalInset,
+              paddingBottom: resultSide ? 0 : verticalInset,
             }}
           >
             <View
@@ -336,6 +356,7 @@ export function MobileShell(props: MobileShellProps) {
                   mySeat={seat}
                   isHost={isHost}
                   onLeave={onLeave}
+                  thumbSide={resultSide}
                 />
               </TutorialTarget>
             </View>

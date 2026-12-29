@@ -5,6 +5,7 @@ import {
   type FeltSkin,
   type QualityChoice,
   type RendererChoice,
+  type ThumbSide,
   type TileBackSkin,
   type UserSettings,
   useGame,
@@ -24,10 +25,12 @@ import {
   rendererDetail,
   type SegmentOption,
   segmentOptions,
+  THUMB_SIDES,
 } from './settingsOptions';
 import { isWideSheetViewport } from './sheetLayout';
 import { GLASS_SHEET, glassSwitchProps } from './sheetTheme';
 import { FELT_SKINS, TILE_BACK_SKINS } from './skins';
+import { useSheetThumbSide } from './useSheetThumbSide';
 
 interface SettingsPanelProps {
   open: boolean;
@@ -51,6 +54,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   const settings = useGame((s) => s.settings);
   const setSettings = useGame((s) => s.setSettings);
   const { t, m } = useI18n();
+  const thumbSide = useSheetThumbSide(open);
   const { width, height } = useWindowDimensions();
   // Mirrors `Match.tsx`'s shell breakpoint so the sheet placement follows the shell.
   const isDesktop = isWideSheetViewport(width, height);
@@ -76,6 +80,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
       title={t.settingsTitle}
       onClose={onClose}
       placement={isDesktop ? 'right' : 'bottom'}
+      thumbSide={thumbSide}
       maxWidth={isDesktop ? 440 : 600}
     >
       <SheetBody
@@ -186,6 +191,18 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             compact={isDesktop}
           />
           <Hint>{t.terminologyHint}</Hint>
+        </Section>
+
+        <Section label={t.oneHandedPlay}>
+          <Segmented<ThumbSide>
+            options={segmentOptions(THUMB_SIDES, t.thumbSideLabels)}
+            value={settings.thumbSide}
+            onChange={(thumbSide) => setSettings({ thumbSide })}
+            testIDPrefix="thumb-side"
+            groupLabel={t.oneHandedPlay}
+            compact={isDesktop}
+          />
+          <Hint>{t.oneHandedPlayHint}</Hint>
         </Section>
 
         <Section label={t.sectionBehaviour}>
