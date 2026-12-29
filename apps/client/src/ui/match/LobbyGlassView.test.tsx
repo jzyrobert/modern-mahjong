@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { DEFAULT_RULES } from '@mahjong/game-logic';
 import type { PublicPlayer } from '@mahjong/protocol';
-import { act, type ReactNode } from 'react';
+import { act, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type LobbyState, useGame } from '../../state/game';
 import { LobbyGlassView } from './LobbyGlassView';
@@ -52,7 +52,7 @@ function makeLobby(withMatchmaking: boolean): LobbyState {
   };
 }
 
-describe('LobbyGlassView portrait 3D rules auto-collapse', () => {
+describe('LobbyGlassView in portrait 3D', () => {
   let host: HTMLDivElement;
   let root: DomRoot;
 
@@ -77,9 +77,8 @@ describe('LobbyGlassView portrait 3D rules auto-collapse', () => {
     ) {
       if (this.dataset?.testid === 'lobby-portrait-scroll') {
         const hasExpandedRules = this.querySelector('[data-testid="rules-expanded"]') !== null;
-        const hasBanner = this.querySelector('[data-testid="quick-match-banner"]') !== null;
         const hasBots = this.querySelector('[data-testid="lobby-portrait-bots"]') !== null;
-        if (hasExpandedRules && (hasBanner || hasBots)) return 640;
+        if (hasExpandedRules && hasBots) return 640;
         return 300;
       }
       return 0;
@@ -94,7 +93,10 @@ describe('LobbyGlassView portrait 3D rules auto-collapse', () => {
     vi.unstubAllGlobals();
   });
 
-  const renderView = async (lobby: LobbyState | null) => {
+  const renderView = async (
+    lobby: LobbyState | null,
+    props: Partial<ComponentProps<typeof LobbyGlassView>> = {},
+  ) => {
     await act(async () => {
       root.render(
         <LobbyGlassView
@@ -115,6 +117,7 @@ describe('LobbyGlassView portrait 3D rules auto-collapse', () => {
           onUnseatBot={vi.fn()}
           backdrop={() => <div data-testid="mock-3d" />}
           feltBands={{ landscape: 40, portrait: 80 }}
+          {...props}
         />,
       );
     });
@@ -135,5 +138,62 @@ describe('LobbyGlassView portrait 3D rules auto-collapse', () => {
     await renderView(makeLobby(true));
     expect(host.querySelector('[data-testid="quick-match-banner"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="lobby-portrait-rules"]')).not.toBeNull();
+  });
+
+  const byTestId = (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  const buttonNames = () =>
+    Array.from(host.querySelectorAll('button')).map((b) => b.textContent?.trim() ?? '');
+  const allSeated = (): LobbyState => {
+    const lobby = makeLobby(true);
+    return {
+      ...lobby,
+      players: lobby.players.map((p) => (p.seat === 0 ? p : { ...p, isBot: true })),
+    };
+  };
+
+  it.each([
+    { name: 'the host', props: {} },
+    { name: 'a guest', props: { isHost: false } },
+  ])('gives $name of a Quick Match one way out and nothing to start', async ({ props }) => {
+    const onLeave = vi.fn();
+    await renderView(makeLobby(true), { ...props, onLeave });
+    expect(host.querySelector('h1')?.textContent).toBe('Quick Match');
+    expect(host.textContent).toContain('Bots will fill any open seats');
+    expect(host.textContent).not.toMatch(
+      /Start when everyone|Fill every seat|Waiting for the host/,
+    );
+    expect(buttonNames()).not.toContain('Start match');
+    expect(buttonNames()).not.toContain('Leave');
+
+    // Out of the scrolling panel, so it stays in view.
+    expect(byTestId('lobby-portrait-scroll')?.contains(byTestId('quick-match-banner'))).toBe(false);
+    expect(byTestId('quick-match-countdown')?.getAttribute('role')).toBe('timer');
+    expect(byTestId('quick-match-banner')?.closest('[aria-live]')).toBeNull();
+    expect(byTestId('quick-match-humans')?.textContent).toBe('1/4 players');
+
+    await act(async () => byTestId('quick-match-cancel')?.click());
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets only the host start early, once every seat is taken', async () => {
+    const onAction = vi.fn();
+    await renderView(allSeated(), { onAction, isHost: false });
+    expect(buttonNames()).not.toContain('Start match');
+
+    await renderView(allSeated(), { onAction });
+    expect(host.textContent).not.toContain('Bots will fill any open seats');
+    const start = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Start match',
+    );
+    await act(async () => start?.click());
+    expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ t: 'startHand' }));
+  });
+
+  it('keeps the usual title, Start and Leave in a room without a countdown', async () => {
+    await renderView(makeLobby(false));
+    expect(host.querySelector('h1')?.textContent).toBe('Lobby');
+    expect(byTestId('quick-match-banner')).toBeNull();
+    expect(buttonNames()).toEqual(expect.arrayContaining(['Start match', 'Leave']));
+    expect(host.textContent).toContain('Fill every seat');
   });
 });

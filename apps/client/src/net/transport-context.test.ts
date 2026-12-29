@@ -286,6 +286,17 @@ describe('TransportProvider', () => {
     expect(FakeSocket.last.url).toContain('ws://192.168.1.42:7777/ws?');
   });
 
+  it('goes on trying a LAN host while the last table is on screen', async () => {
+    await step(() => net.joinOnline('ABCDE'));
+    await accept();
+    await step(() => net.joinLan('http://192.168.1.42:7777', 'WXYZ9'));
+    await step(() => FakeSocket.last.close());
+    await wait(2_000);
+    expect(FakeSocket.all).toHaveLength(3);
+    expect(FakeSocket.last.url).toContain('192.168.1.42');
+    expect(net.reconnectExhausted).toBe(false);
+  });
+
   it('shows the token of an online seat to no LAN host that a link names', async () => {
     await step(() => net.joinOnline('ABCDE'));
     await accept();
@@ -869,7 +880,7 @@ describe('TransportProvider', () => {
       expect(net.reconnectAttempt).toBe(0);
 
       // Even before `open` arrives, no stale solo close event scheduled retries.
-      await wait(60_000);
+      await wait(5_000);
       expect(FakeSocket.all).toHaveLength(1);
       expect(net.hasTransport).toBe(true);
       expect(net.reconnectAttempt).toBe(0);
@@ -1103,6 +1114,276 @@ describe('TransportProvider', () => {
       expect(firstRes).toEqual({ ok: false, errorCode: 'aborted' });
       expect(net.matchCode).toBe('HKMNP');
       expect(FakeSocket.all).toHaveLength(1);
+    });
+  });
+
+  describe('a quick match whose table fills up first', () => {
+    let searches: {
+      body: unknown;
+      signal: AbortSignal | null | undefined;
+      answer: (res: Response) => void;
+    }[];
+
+    beforeEach(() => {
+      searches = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (_url: string, init?: RequestInit) =>
+            new Promise<Response>((answer) => {
+              searches.push({ body: JSON.parse(String(init?.body)), signal: init?.signal, answer });
+            }),
+        ),
+      );
+    });
+
+    /** Answer a search, then let the provider work through its promises. */
+    const findTable = async (search: number, matchCode: string) => {
+      const res = { ok: true, status: 200, json: async () => ({ matchCode, created: false }) };
+      await act(async () => {
+        searches[search]!.answer(res as unknown as Response);
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+      });
+    };
+    const refuseFull = async () => {
+      await step(() => FakeSocket.last.open());
+      await refuse('ROOM_FULL');
+    };
+    const joinTable = async () => {
+      await step(() => void net.quickMatch(3));
+      await findTable(0, 'HKMNP');
+    };
+
+    it('looks once more at the same minimum and sits down at the new table', async () => {
+      await step(() => void net.quickMatch(3));
+      expect(net.joinPhase).toBe('finding');
+      await findTable(0, 'HKMNP');
+      expect(net.joinPhase).toBe('connecting');
+      await refuseFull();
+      expect(searches.map((s) => s.body)).toEqual([{ faanMin: 3 }, { faanMin: 3 }]);
+      expect(net.joinPhase).toBe('finding');
+      expect(net.refusal).toBeNull();
+      expect(net.matchCode).toBeNull();
+
+      await findTable(1, 'WXYZ9');
+      expect(FakeSocket.all).toHaveLength(2);
+      await accept();
+      expect(net.joinPhase).toBeNull();
+      expect(FakeSocket.last.sent[0]).toMatchObject({
+        t: 'hello',
+        matchCode: 'WXYZ9',
+        quickMatch: true,
+        faanMin: 3,
+      });
+      expect(FakeSocket.last.sent[0]).not.toHaveProperty('spectate');
+      expect(net.joinInfo).toMatchObject({ code: 'WXYZ9', quickMatch: true });
+      expect(useGame.getState().you).toBe(1);
+    });
+
+    it('reports a second full table instead of searching on', async () => {
+      await joinTable();
+      await refuseFull();
+      await findTable(1, 'WXYZ9');
+      await refuseFull();
+      await wait(60_000);
+      expect(net.refusal).toBe('ROOM_FULL');
+      expect(net.joinPhase).toBeNull();
+      expect(net.matchCode).toBeNull();
+      expect(searches).toHaveLength(2);
+      expect(FakeSocket.all).toHaveLength(2);
+
+      // "Try again" is a new request, so it may look twice as well.
+      await step(() => net.reconnectNow());
+      expect(net.refusal).toBeNull();
+      expect(searches).toHaveLength(3);
+      await findTable(2, 'ABCDE');
+      await refuseFull();
+      expect(searches).toHaveLength(4);
+    });
+
+    it('says the table was full when the second search fails', async () => {
+      await joinTable();
+      await refuseFull();
+      await act(async () => {
+        searches[1]!.answer({ ok: false, status: 500 } as Response);
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+      });
+      expect(net.refusal).toBe('ROOM_FULL');
+      expect(net.joinPhase).toBeNull();
+      expect(FakeSocket.all).toHaveLength(1);
+    });
+
+    it.each([
+      { name: 'cancelling', act: () => net.leave(), code: null },
+      { name: 'joining a room', act: () => net.joinOnline('ABCDE'), code: 'ABCDE' },
+      { name: 'starting a solo match', act: () => net.joinSolo(), code: 'SOLO' },
+    ])('drops the second search on $name', async ({ act: choose, code }) => {
+      await joinTable();
+      await refuseFull();
+      expect(searches).toHaveLength(2);
+
+      await step(choose);
+      expect(searches[1]!.signal?.aborted).toBe(true);
+      const sockets = FakeSocket.all.length;
+      await findTable(1, 'WXYZ9');
+      expect(net.matchCode).toBe(code);
+      expect(FakeSocket.all).toHaveLength(sockets);
+    });
+
+    it('never moves a player who already had a seat', async () => {
+      await joinTable();
+      await accept();
+      await step(() => FakeSocket.last.close());
+      await wait(5_000);
+      expect(FakeSocket.all).toHaveLength(2);
+      await refuseFull();
+      expect(net.refusal).toBe('ROOM_FULL');
+
+      await step(() => net.reconnectNow());
+      await refuseFull();
+      expect(net.refusal).toBe('ROOM_FULL');
+      expect(net.matchCode).toBe('HKMNP');
+      expect(searches).toHaveLength(1);
+    });
+
+    it('does not search for a player who asked for one room', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await refuseFull();
+      expect(net.refusal).toBe('ROOM_FULL');
+      expect(net.matchCode).toBe('ABCDE');
+      expect(searches).toHaveLength(0);
+    });
+  });
+
+  describe('a first online connection that gets no answer', () => {
+    // Any limit from 10 to 15 s passes. The heartbeat only starts at 25 s.
+    const TOO_SOON = 9_000;
+    const TOO_LONG = 15_500;
+
+    it.each([
+      { name: 'never opens', opens: false },
+      { name: 'opens but never sends the match', opens: true },
+    ])('gives up when the socket $name, and can be retried', async ({ opens }) => {
+      await step(() => net.joinOnline('ABCDE'));
+      if (opens) await step(() => FakeSocket.last.open());
+      await wait(TOO_SOON);
+      expect(net.hasTransport).toBe(true);
+
+      await wait(TOO_LONG - TOO_SOON);
+      expect(net.hasTransport).toBe(false);
+      expect(net.status).toBe('closed');
+      expect(net.refusal).toBeNull();
+      expect(FakeSocket.last.closed).toBe(true);
+      // The room may hold this player's live game, so its seat is not given up.
+      expect(FakeSocket.last.sent.map((m) => m.t)).toEqual(opens ? ['hello'] : []);
+      await wait(60_000);
+      expect(FakeSocket.all).toHaveLength(1);
+
+      await step(() => net.reconnectNow());
+      expect(FakeSocket.all).toHaveLength(2);
+      await accept();
+      await wait(TOO_LONG);
+      expect(net.status).toBe('open');
+    });
+
+    it('gives up the seat of a Quick Match that never answers', async () => {
+      const json = async () => ({ matchCode: 'HKMNP', created: false });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => ({ ok: true, status: 200, json })),
+      );
+      await act(async () => {
+        await net.quickMatch(3);
+      });
+      const socket = FakeSocket.last;
+      await step(() => socket.open());
+      expect(socket.sent[0]).toMatchObject({ t: 'hello', matchCode: 'HKMNP', quickMatch: true });
+      expect(socket.sent[0]).not.toHaveProperty('reconnectToken');
+      await wait(TOO_LONG);
+      expect(socket.sent.map((m) => m.t)).toEqual(['hello', 'leave']);
+      expect(socket.closed).toBe(true);
+      expect(net.status).toBe('closed');
+    });
+
+    it('leaves a match in play alone', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await wait(TOO_SOON);
+      await accept();
+      await wait(TOO_LONG);
+      expect(net.status).toBe('open');
+      expect(FakeSocket.last.closed).toBe(false);
+    });
+
+    it('goes on retrying a match in play when a new connection stalls', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await accept();
+      await step(() => FakeSocket.last.close());
+      await wait(2_000);
+      expect(FakeSocket.all).toHaveLength(2);
+
+      await step(() => FakeSocket.last.open());
+      await wait(TOO_LONG);
+      expect(FakeSocket.all[1]!.closed).toBe(true);
+      expect(FakeSocket.all[1]!.sent).not.toContainEqual({ t: 'leave' });
+      expect(net.reconnectAttempt).toBe(2);
+      expect(FakeSocket.all).toHaveLength(3);
+      await accept();
+      expect(net.reconnectAttempt).toBe(0);
+    });
+
+    it('stops waiting when the player leaves for a solo match', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await wait(TOO_SOON);
+      await step(() => net.leave());
+      await wait(TOO_LONG);
+      expect(net.status).toBe('idle');
+
+      await step(() => net.joinOnline('ABCDE'));
+      await step(() => net.joinSolo());
+      await wait(TOO_LONG);
+      expect(net.matchCode).toBe('SOLO');
+      expect(net.hasTransport).toBe(true);
+    });
+
+    it('keeps the seat of a reloaded match when its server stalls', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await accept();
+      // A reload starts a new provider; the seat token outlives it.
+      await act(async () => root.render(createElement('div')));
+      await act(async () => mount());
+      await step(() => net.joinOnline('ABCDE'));
+      await step(() => FakeSocket.last.open());
+      expect(FakeSocket.last.sent[0]).toMatchObject({ reconnectToken: 'token-1' });
+      await wait(TOO_LONG);
+      expect(FakeSocket.last.closed).toBe(true);
+      expect(FakeSocket.last.sent).not.toContainEqual({ t: 'leave' });
+    });
+
+    it('gives up the seat it asked for when the player picks another room first', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      const first = FakeSocket.last;
+      await step(() => first.open());
+      await step(() => net.joinOnline('WXYZ9'));
+      expect(first.sent.map((m) => m.t)).toEqual(['hello', 'leave']);
+      expect(first.closed).toBe(true);
+    });
+
+    it('has no seat to give up after a refusal', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      const first = FakeSocket.last;
+      await step(() => first.open());
+      await refuse('ROOM_FULL');
+      await step(() => net.joinOnline('WXYZ9'));
+      expect(first.sent.map((m) => m.t)).toEqual(['hello']);
+    });
+
+    it('gives the next room its own full wait', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await wait(TOO_SOON);
+      await step(() => net.joinOnline('WXYZ9'));
+      await wait(TOO_SOON);
+      expect(net.hasTransport).toBe(true);
+      expect(net.matchCode).toBe('WXYZ9');
     });
   });
 

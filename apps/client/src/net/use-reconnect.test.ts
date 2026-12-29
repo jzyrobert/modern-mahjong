@@ -3,6 +3,7 @@ import { act, createElement, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../state/game';
 import type { JoinInfo } from './join-info';
+import type { Transport } from './transport';
 import { useReconnectOnForeground } from './use-reconnect';
 
 const { appState } = vi.hoisted(() => ({
@@ -29,12 +30,13 @@ interface ReactDomRoot {
 interface HarnessProps {
   reconnectInfoRef: { current: JoinInfo | null };
   refusalRef: { current: string | null };
+  transportRef?: { current: Transport | null };
   joinOnline: (code: string, opts?: { asSpectator?: boolean }) => void;
   joinLan: (hostUrl: string, code: string) => void;
 }
 
 function Harness(props: HarnessProps) {
-  useReconnectOnForeground(props);
+  useReconnectOnForeground({ transportRef: { current: null }, ...props });
   return null;
 }
 
@@ -161,5 +163,34 @@ describe('useReconnectOnForeground', () => {
     reconnectInfoRef.current = null;
     flipToForeground('background');
     expect(joinOnline).not.toHaveBeenCalled();
+  });
+
+  it('re-dials a lost online match when the network returns, and nothing else', async () => {
+    const joinOnline = vi.fn();
+    const joinLan = vi.fn();
+    const reconnectInfoRef: { current: JoinInfo | null } = {
+      current: { kind: 'online', host: 'https://server.test', code: 'ABCDE' },
+    };
+    const refusalRef: { current: string | null } = { current: null };
+    const transportRef: { current: Transport | null } = { current: null };
+    await mount({ reconnectInfoRef, refusalRef, transportRef, joinOnline, joinLan });
+    const goOnline = () => act(() => void window.dispatchEvent(new Event('online')));
+
+    goOnline(); // No match yet.
+    useGame.getState().setState({ ...emptyState(DEFAULT_RULES), phase: 'turn' }, 0);
+    transportRef.current = {} as Transport;
+    goOnline(); // Still connected.
+    transportRef.current = null;
+    appState.currentState = 'background';
+    goOnline();
+    appState.currentState = 'active';
+    refusalRef.current = 'SUPERSEDED';
+    goOnline();
+    expect(joinOnline).not.toHaveBeenCalled();
+
+    refusalRef.current = null;
+    goOnline();
+    expect(joinOnline.mock.calls).toEqual([['ABCDE', undefined]]);
+    expect(joinLan).not.toHaveBeenCalled();
   });
 });

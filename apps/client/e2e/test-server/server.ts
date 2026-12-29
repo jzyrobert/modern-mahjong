@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage } from 'node:http';
-import { MatchSession, type Outbound } from '@mahjong/match-session';
+import { MatchSession, type Outbound, startsTooSoonToJoin } from '@mahjong/match-session';
 import {
   generateMatchCode,
   type ListLobbiesResponse,
@@ -97,6 +97,7 @@ export function startTestServer(port = 0, opts?: TestServerOptions): Promise<Tes
         ? opts.quickMatchCountdownMs
         : parseCountdownValue(process.env.QUICK_MATCH_COUNTDOWN_MS);
     let nextConnId = 1;
+    let closing = false;
 
     const prunePending = (now: number): void => {
       for (const [code, res] of pendingQuickMatch) {
@@ -227,6 +228,8 @@ export function startTestServer(port = 0, opts?: TestServerOptions): Promise<Tes
     };
 
     const dispatch = (matchCode: string, ctx: RoomCtx, outs: Outbound[]): void => {
+      // The sockets `close()` cuts report it later; a new alarm would outlive the server.
+      if (closing) return;
       for (const out of outs) {
         if (out.kind === 'sendTo') {
           ctx.connections.get(out.connectionId)?.send(JSON.stringify(out.msg));
@@ -328,6 +331,7 @@ export function startTestServer(port = 0, opts?: TestServerOptions): Promise<Tes
             if (s.isInProgress) continue;
             if (s.quickMatch === false) continue;
             if (s.humanCount <= 0) continue;
+            if (startsTooSoonToJoin(s, now)) continue;
             const activeJoins = activePendingJoinCount(code, now);
             if (s.humanCount + s.botCount + activeJoins >= s.totalSeats) continue;
             if (faanMin !== undefined && effectiveFaanMinFor(s, now) !== faanMin) continue;
@@ -444,6 +448,7 @@ export function startTestServer(port = 0, opts?: TestServerOptions): Promise<Tes
           port: addr.port,
           close: () =>
             new Promise<void>((done) => {
+              closing = true;
               for (const ctx of rooms.values()) {
                 if (ctx.alarmTimer) clearTimeout(ctx.alarmTimer);
                 for (const ws of ctx.connections.values()) ws.terminate();

@@ -28,7 +28,7 @@ import { isLessonHand, LESSONS, useTutorial } from '../state/tutorial';
 import { preload3DScenes } from '../three/entry';
 import { resolveRenderer } from '../three/renderer';
 import { buildKickSeatMessage, buildTransferHostMessage } from './host-controls';
-import type { JoinInfo } from './join-info';
+import { isSameJoin, type JoinInfo } from './join-info';
 import { getActiveLanHostBridge, stopLanHosting } from './lan-host-bridge';
 import type { LobbyListFilters } from './lobby-filters';
 import { normalizeLanHostUrl } from './match-route';
@@ -46,6 +46,7 @@ import {
   createLanTransport,
   createOnlineTransport,
   type FetchLobbyListOptions,
+  FIRST_STATE_TIMEOUT_MS,
   fetchLobbyList,
   type Transport,
   type TransportStatus,
@@ -53,8 +54,18 @@ import {
 import { useReconnectOnForeground } from './use-reconnect';
 import { useWireRouter } from './use-wire-router';
 
+/**
+ * How far an online join has come before the server delivers the match:
+ * `'finding'` while Quick Match looks for a table (also when it looks again
+ * because the first one filled up), `'connecting'` from dialing a table until
+ * its first `state`. Null otherwise, also while a match reconnects.
+ */
+export type JoinPhase = 'finding' | 'connecting' | null;
+
 interface TransportContextValue {
   matchCode: string | null;
+  /** The online join under way, or null. `leave()` cancels it in either phase. */
+  joinPhase: JoinPhase;
   hasTransport: boolean;
   /** 'idle' before any join, otherwise the underlying transport's status. */
   status: 'idle' | TransportStatus;
@@ -65,7 +76,8 @@ interface TransportContextValue {
   /** Error code with which the server turned this client away, or null.
    *  Nothing reconnects on its own then; see `useRefusal` for the UI side. */
   refusal: string | null;
-  /** Immediately reset backoff and attempt to reconnect the current online/LAN match. */
+  /** Immediately reset backoff and attempt to reconnect the current online/LAN match.
+   *  A Quick Match that never got a seat looks for a table again. */
   reconnectNow: () => void;
   /** Resolved server host string for the most recent online join, for diagnostics. */
   resolvedHost: string;
@@ -77,7 +89,8 @@ interface TransportContextValue {
    * lobby-browser "Watch" path.
    */
   joinOnline: (code: string, opts?: { asSpectator?: boolean; quickMatch?: boolean }) => void;
-  /** Request an open matching room (or create one) via `POST /quick-match` and join immediately. */
+  /** Request an open matching room (or create one) via `POST /quick-match` and join immediately.
+   *  Resolves once it dials the table; `joinPhase` and `refusal` tell how that goes. */
   quickMatch: (faanMin?: RuleConfig['faanMin']) => Promise<QuickMatchResult>;
   joinLan: (hostUrl: string, code: string) => void;
   joinSolo: () => void;
@@ -170,6 +183,13 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   const refusalRef = useRef<string | null>(null);
   const reconnectAttemptRef = useRef(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [joinPhase, setJoinPhase] = useState<JoinPhase>(null);
+  /** The server has delivered the match of `reconnectInfoRef`, so a lost connection is retried. */
+  const establishedRef = useRef(false);
+  /** An online connection that asked for a new seat and has heard nothing back yet. */
+  const awaitingSeatRef = useRef<Transport | null>(null);
+  /** The Quick Match behind the current join, and whether it already looked for a second table. */
+  const quickMatchRef = useRef<{ faanMin: RuleConfig['faanMin']; requeued: boolean } | null>(null);
   const joinSeqRef = useRef(0);
   const quickMatchAbortRef = useRef<AbortController | null>(null);
   const hostedLanRef = useRef<{ bridge: object; hostUrl: string; code: string } | null>(null);
@@ -244,6 +264,20 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   // landed too late.
   const lastMeaningfulClaimRef = useRef<number>(0);
 
+  /**
+   * Close a connection. If it asked for a new seat and was never answered, give
+   * that seat up, or the server would keep it with a stand-in. A player who may
+   * already hold a seat (joined before, or sent its token) keeps it.
+   */
+  const hangUp = useCallback((old: Transport | null) => {
+    if (old !== null && old === awaitingSeatRef.current) {
+      awaitingSeatRef.current = null;
+      // Does nothing unless the socket is open.
+      old.send({ t: 'leave' });
+    }
+    old?.close();
+  }, []);
+
   /** Put `next` on the wire; null stands for a connection that never started. */
   const swap = useCallback(
     (next: Transport | null, code: string | null) => {
@@ -253,12 +287,12 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       }
       const prev = transportRef.current;
       transportRef.current = next;
-      if (prev !== next) prev?.close();
+      if (prev !== next) hangUp(prev);
       setTransport(next);
       setMatchCode(code);
       setStatus(next?.status() ?? 'closed');
     },
-    [cancelPendingQuickMatch],
+    [cancelPendingQuickMatch, hangUp],
   );
 
   const recordRefusal = useCallback((code: string | null) => {
@@ -271,13 +305,31 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   // need the latest value without a useCallback dep churn).
   const recordJoin = useCallback(
     (info: JoinInfo) => {
+      establishedRef.current &&= isSameJoin(reconnectInfoRef.current, info);
+      quickMatchRef.current = null;
       reconnectInfoRef.current = info;
       setJoinInfo(info);
+      setJoinPhase(info.kind === 'online' && !establishedRef.current ? 'connecting' : null);
       recordRefusal(null);
       useGame.getState().setRoomNotice(null);
     },
     [recordRefusal],
   );
+
+  /** Forget a join that never got a seat, along with its room code. */
+  const dropUnseatedJoin = useCallback(() => {
+    const prev = transportRef.current;
+    transportRef.current = null;
+    hangUp(prev);
+    resetReconnectState();
+    setTransport(null);
+    setMatchCode(null);
+    setStatus('idle');
+    reconnectInfoRef.current = null;
+    setJoinInfo(null);
+    setJoinPhase(null);
+    recordRefusal(null);
+  }, [hangUp, resetReconnectState, recordRefusal]);
 
   const openOnline = useCallback(
     (
@@ -332,6 +384,8 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         }),
         code,
       );
+      awaitingSeatRef.current =
+        reconnectToken || establishedRef.current ? null : transportRef.current;
     },
     [swap, recordJoin, resetReconnectState, clearReconnectTimer, stopLeakedLanHost],
   );
@@ -343,15 +397,22 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     [openOnline],
   );
 
-  const quickMatch = useCallback(
-    async (faanMin?: RuleConfig['faanMin']): Promise<QuickMatchResult> => {
+  const findTable = useCallback(
+    async (
+      preferredFaanMin: RuleConfig['faanMin'],
+      requeued: boolean,
+    ): Promise<QuickMatchResult> => {
       cancelPendingQuickMatch();
+      // A join still waiting for its seat must not take over when it answers late.
+      if (reconnectInfoRef.current?.kind !== 'solo' && !establishedRef.current) dropUnseatedJoin();
+      const search = { faanMin: preferredFaanMin, requeued };
+      quickMatchRef.current = search;
+      setJoinPhase('finding');
       const seq = joinSeqRef.current;
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
       quickMatchAbortRef.current = controller;
       const host = resolveServerHost();
       setResolvedHost(host);
-      const preferredFaanMin = faanMin ?? useGame.getState().settings.lobbyRulePrefs.faanMin;
       try {
         const result = await requestQuickMatch(host, {
           faanMin: preferredFaanMin,
@@ -361,11 +422,15 @@ export function TransportProvider({ children }: { children: ReactNode }) {
           return { ok: false, errorCode: 'aborted' };
         }
         if (result.ok) {
+          establishedRef.current = false;
           openOnline(result.matchCode, {
             quickMatch: true,
             faanMin: preferredFaanMin,
             resetBackoff: true,
           });
+          quickMatchRef.current = search;
+        } else {
+          setJoinPhase(null);
         }
         return result;
       } finally {
@@ -374,7 +439,13 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [cancelPendingQuickMatch, openOnline],
+    [cancelPendingQuickMatch, dropUnseatedJoin, openOnline],
+  );
+
+  const quickMatch = useCallback(
+    (faanMin?: RuleConfig['faanMin']) =>
+      findTable(faanMin ?? useGame.getState().settings.lobbyRulePrefs.faanMin, false),
+    [findTable],
   );
 
   const openLan = useCallback(
@@ -418,6 +489,14 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   );
 
   const reconnectNow = useCallback(() => {
+    const search = quickMatchRef.current;
+    if (search && !establishedRef.current) {
+      void findTable(search.faanMin, false).then((result) => {
+        // Nobody else hears about this search.
+        if (!result.ok && result.errorCode !== 'aborted') setStatus('closed');
+      });
+      return;
+    }
     const info = reconnectInfoRef.current;
     if (!info || info.kind === 'solo') return;
     if (info.kind === 'online') {
@@ -429,7 +508,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     } else if (info.kind === 'lan') {
       openLan(info.hostUrl, info.code, true);
     }
-  }, [openOnline, openLan]);
+  }, [findTable, openOnline, openLan]);
 
   // Tear down all local transport / match state. Used by both an
   // explicit `leave()` and room-closing server messages (HOST_LEFT,
@@ -478,7 +557,10 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     setMatchCode(null);
     setStatus('idle');
     reconnectInfoRef.current = null;
+    establishedRef.current = false;
+    quickMatchRef.current = null;
     setJoinInfo(null);
+    setJoinPhase(null);
     recordRefusal(null);
     reset();
   }, [cancelPendingQuickMatch, reset, recorderFinalizeMatch, resetReconnectState, recordRefusal]);
@@ -738,27 +820,32 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     [transport],
   );
 
-  // Surface "Connecting…" / "Couldn't reach server" feedback to the
-  // lobby and drive bounded exponential-backoff reconnection during an
-  // active online/LAN match. On a `closed` flip while foregrounded with
-  // an established match state, schedule a jittered backoff retry up to
+  // Drive bounded exponential-backoff reconnection during an active
+  // online/LAN match. On a lost connection while foregrounded with
+  // an established match, schedule a jittered backoff retry up to
   // `BACKOFF_MAX_RETRIES`, then surface a manual Reconnect CTA instead
   // of spinning in a tight loop. Initial lobby joins that fail before
   // any state arrives stay `'closed'` immediately so the user sees the
   // error line without waiting on retries. A refused join waits for the
   // player: the server would only turn it down again.
-  useEffect(() => {
-    if (!transport) return;
-    return transport.onStatus((s) => {
-      if (transportRef.current !== transport) return;
-      setStatus(s);
-      if (s !== 'closed') return;
+  const onConnectionLost = useCallback(
+    (lost: Transport) => {
       const info = reconnectInfoRef.current;
       if (!info || info.kind === 'solo') return;
       transportRef.current = null;
-      setTransport((cur) => (cur === transport ? null : cur));
+      setTransport((cur) => (cur === lost ? null : cur));
       if (refusalRef.current !== null) return;
-      if (useGame.getState().state === null) {
+      // A guest on the same network goes on trying while a table is on screen.
+      const retries =
+        info.kind === 'lan' ? useGame.getState().state !== null : establishedRef.current;
+      if (!retries) {
+        setJoinPhase(null);
+        if (quickMatchRef.current) {
+          dropUnseatedJoin();
+          setStatus('closed');
+        }
+        // The table still on screen belongs to the match before this join.
+        if (useGame.getState().state !== null) setReconnectExhausted(true);
         // The server turns down a malformed code before the socket opens.
         if (info.kind === 'online' && !isValidMatchCode(info.code)) recordRefusal('MATCH_CODE');
         return;
@@ -790,21 +877,47 @@ export function TransportProvider({ children }: { children: ReactNode }) {
           openLan(latest.hostUrl, latest.code, false);
         }
       }, delayMs);
+    },
+    [openOnline, openLan, recordRefusal, clearReconnectTimer, dropUnseatedJoin],
+  );
+
+  // Surface "Connecting…" / "Couldn't reach server" feedback to the lobby.
+  useEffect(() => {
+    if (!transport) return;
+    return transport.onStatus((s) => {
+      if (transportRef.current !== transport) return;
+      setStatus(s);
+      if (s === 'closed') onConnectionLost(transport);
     });
-  }, [transport, openOnline, openLan, recordRefusal, clearReconnectTimer]);
+  }, [transport, onConnectionLost]);
 
   const onRefused = useCallback(
     (code: string) => {
+      // Turned away, so there is no seat to give up.
+      awaitingSeatRef.current = null;
       const join = reconnectInfoRef.current;
       // Asking again with the seat token the server just rejected can't work.
       if (code === 'AUTH' && join && join.kind !== 'solo') clearReconnectToken(join);
       clearReconnectTimer();
+      const search = establishedRef.current ? null : quickMatchRef.current;
+      if (search) {
+        dropUnseatedJoin();
+        if (code === 'ROOM_FULL' && !search.requeued) {
+          void findTable(search.faanMin, true).then((result) => {
+            if (result.ok || result.errorCode === 'aborted') return;
+            recordRefusal(code);
+            setStatus('closed');
+          });
+          return;
+        }
+      }
       recordRefusal(code);
       transportRef.current = null;
       setTransport(null);
       setStatus('closed');
+      setJoinPhase(null);
     },
-    [recordRefusal, clearReconnectTimer],
+    [recordRefusal, clearReconnectTimer, dropUnseatedJoin, findTable],
   );
 
   useWireRouter({
@@ -822,10 +935,28 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   //      recovers resolved hand endings missed while briefly disconnected
   //      (deduped against `delta` recordings by hand identity).
   //   2. `delta` hand endings, except for a lesson's hand → update local personal stats.
+  // An online server that never gets as far as `state` counts as a lost connection.
   useEffect(() => {
     if (!transport) return;
-    return transport.onMessage((m) => {
+    const firstStateTimer =
+      reconnectInfoRef.current?.kind === 'online'
+        ? setTimeout(() => {
+            if (transportRef.current !== transport) return;
+            // Behind a room code may be the player's own live game, joined by
+            // player id without a token. Only a table that Quick Match just
+            // found is sure to hold nothing worth keeping.
+            if (quickMatchRef.current === null) awaitingSeatRef.current = null;
+            hangUp(transport);
+            setStatus('closed');
+            onConnectionLost(transport);
+          }, FIRST_STATE_TIMEOUT_MS)
+        : undefined;
+    const stopListening = transport.onMessage((m) => {
       if (m.t === 'state') {
+        clearTimeout(firstStateTimer);
+        establishedRef.current = true;
+        awaitingSeatRef.current = null;
+        setJoinPhase(null);
         resetReconnectState();
         if (!isLessonHand(m.state)) {
           usePersonalStats
@@ -838,9 +969,13 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         usePersonalStats.getState().recordEvents(m.events, useGame.getState().you, handKey);
       }
     });
-  }, [transport, resetReconnectState]);
+    return () => {
+      clearTimeout(firstStateTimer);
+      stopListening();
+    };
+  }, [transport, hangUp, resetReconnectState, onConnectionLost]);
 
-  useReconnectOnForeground({ reconnectInfoRef, refusalRef, joinOnline, joinLan });
+  useReconnectOnForeground({ reconnectInfoRef, refusalRef, transportRef, joinOnline, joinLan });
 
   // Daily-active beacon (deduped per UTC day inside `reportVisit`).
   useEffect(() => {
@@ -863,6 +998,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   const value = useMemo<TransportContextValue>(
     () => ({
       matchCode,
+      joinPhase,
       hasTransport: transport !== null,
       status,
       reconnectAttempt,
@@ -889,6 +1025,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     }),
     [
       matchCode,
+      joinPhase,
       transport,
       status,
       reconnectAttempt,

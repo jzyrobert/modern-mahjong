@@ -107,6 +107,8 @@ describe('useWireRouter', () => {
     vi.clearAllMocks();
     useGame.getState().reset();
     useGame.setState((s) => ({
+      // Outlives `reset()`, so that the lobby can say why a room closed.
+      roomNotice: null,
       settings: { ...s.settings, locale: 'en', autoRecordReplays: false },
     }));
     useRecorder.getState().finalizeMatch(false, 50);
@@ -507,6 +509,109 @@ describe('useWireRouter', () => {
     expect(onRefused).toHaveBeenCalledTimes(1);
     expect(joined.transport.close).not.toHaveBeenCalled();
     expect(solo.transport.close).not.toHaveBeenCalled();
+  });
+
+  describe('messages for the room that arrive before the first state', () => {
+    const quick = {
+      kind: 'online',
+      host: 'https://server.test',
+      code: 'QUICK',
+      quickMatch: true,
+    } as const;
+    const lobby: ServerMessage = {
+      t: 'lobby',
+      players: [{ playerId: 'p0', displayName: 'Ann', seat: 0, connected: true, isBot: false }],
+      host: 'p0',
+      rules: DEFAULT_RULES,
+    };
+    const state = { t: 'state', state: emptyState(DEFAULT_RULES), you: 0 } as const;
+    const hostLeft = { t: 'error', code: 'HOST_LEFT' } as const;
+    const teardown = vi.fn();
+    const onRefused = vi.fn();
+
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    const connect = async (join: JoinInfo) => {
+      const { transport, emit } = createMockTransport();
+      await mount({
+        transport,
+        reconnectInfoRef: { current: join },
+        lastMeaningfulClaimRef: { current: 0 },
+        claimRaceWindowMs: 5_000,
+        teardown,
+        onRefused,
+      });
+      return { transport, emit: (m: ServerMessage) => act(async () => emit(m)) };
+    };
+
+    it('keeps a new Quick Match going when the player before them cancels', async () => {
+      const { transport, emit } = await connect(quick);
+      await emit(lobby);
+      expect(useGame.getState().lobby).toBeNull();
+      await emit(hostLeft);
+      expect(transport.close).not.toHaveBeenCalled();
+      expect(teardown).not.toHaveBeenCalled();
+      expect(onRefused).not.toHaveBeenCalled();
+      expect(useGame.getState().roomNotice).toBeNull();
+
+      await emit(state);
+      await emit(lobby);
+      expect(useGame.getState().you).toBe(0);
+      expect(useGame.getState().lobby?.host).toBe('p0');
+
+      // From here on the host is theirs.
+      await emit(hostLeft);
+      expect(transport.close).toHaveBeenCalledTimes(1);
+      expect(teardown).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores them too with the table of an earlier match still in the store', async () => {
+      const earlier = await connect({ ...quick, code: 'OLDER' });
+      await earlier.emit(state);
+      const { transport, emit } = await connect(quick);
+      await emit(hostLeft);
+      expect(transport.close).not.toHaveBeenCalled();
+      expect(teardown).not.toHaveBeenCalled();
+    });
+
+    it('still refuses or removes a new Quick Match player', async () => {
+      const full = await connect(quick);
+      await full.emit(lobby);
+      await full.emit({ t: 'error', code: 'ROOM_FULL' });
+      expect(onRefused.mock.calls).toEqual([['ROOM_FULL']]);
+      expect(useGame.getState().lobby).toBeNull();
+
+      const kicked = await connect(quick);
+      await kicked.emit({ t: 'error', code: 'KICKED' });
+      expect(kicked.transport.close).toHaveBeenCalledTimes(1);
+      expect(teardown).toHaveBeenCalledTimes(1);
+    });
+
+    it('still ends a Quick Match in play that closes during a reconnect', async () => {
+      const first = await connect(quick);
+      await first.emit(state);
+      const again = await connect({ ...quick });
+      await again.emit(lobby);
+      expect(useGame.getState().lobby?.host).toBe('p0');
+      await again.emit(hostLeft);
+      expect(again.transport.close).toHaveBeenCalledTimes(1);
+      expect(teardown).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves other joins as they were', async () => {
+      const { transport, emit } = await connect({
+        kind: 'online',
+        host: 'https://server.test',
+        code: 'ROOM5',
+      });
+      await emit(lobby);
+      expect(useGame.getState().lobby?.host).toBe('p0');
+      await emit(hostLeft);
+      expect(transport.close).toHaveBeenCalledTimes(1);
+      expect(teardown).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('stores typed recentFrames on mid-hand spectator join and immediately seeds Spectator DVR', async () => {

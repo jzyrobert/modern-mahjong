@@ -80,6 +80,160 @@ async function expectCountdownsRun(
   }).toPass({ timeout: 8_000, intervals: [200] });
 }
 
+const seconds = async (page: Page): Promise<number> =>
+  Number(/\d+/.exec((await page.getByTestId('quick-match-countdown').textContent()) ?? '')?.[0]);
+
+/** Search from the main menu and wait for the room. Returns its code. */
+async function searchFromMenu(page: Page, server: TestServerHandle): Promise<string> {
+  await page.goto(`/?serverUrl=${encodeURIComponent(`ws://127.0.0.1:${server.port}`)}`);
+  await page.getByTestId('quick-match-button').click();
+  await expect(page.getByTestId('quick-match-countdown')).toBeVisible({ timeout: 15_000 });
+  return readRoomCode(page);
+}
+
+test.describe('Waiting for a Quick Match', () => {
+  test('cancelling takes only that player out: guest, then host, then the last one', async ({
+    browser,
+  }) => {
+    test.setTimeout(60_000);
+    const server = await startTestServer(0, { quickMatchCountdownMs: 5 * MINUTE_MS });
+    const contexts = await Promise.all(
+      ['Alice', 'Bob', 'Cara'].map((name) =>
+        newPlayer(browser, { id: `p-cancel-${name}`, name, offsetMs: 0 }),
+      ),
+    );
+    try {
+      const [alice, bob, cara] = await Promise.all(contexts.map((ctx) => ctx.newPage()));
+      if (!alice || !bob || !cara) throw new Error('missing page');
+      const humans = (page: Page) => page.getByTestId('quick-match-humans');
+      const code = await searchFromMenu(alice, server);
+      expect(await searchFromMenu(bob, server)).toBe(code);
+      expect(await searchFromMenu(cara, server)).toBe(code);
+      await expect(humans(alice)).toHaveText('3/4 players');
+      const before = await seconds(cara);
+
+      // A guest: back at the menu for good, and the others wait on.
+      await bob.getByTestId('quick-match-cancel').click();
+      await expect(bob.getByTestId('quick-match-button')).toBeVisible();
+      await expect(humans(alice)).toHaveText('2/4 players');
+
+      // The host: the next player takes over the same room and countdown.
+      await alice.getByTestId('quick-match-cancel').click();
+      await expect(alice.getByTestId('quick-match-button')).toBeVisible();
+      await expect(humans(cara)).toHaveText('1/4 players');
+      expect(await readRoomCode(cara)).toBe(code);
+      expect(await seconds(cara)).toBeLessThanOrEqual(before);
+      // Only a host can choose the bots.
+      await expect(cara.getByTestId('lobby-bot-row').first()).toBeVisible();
+
+      // The last one: the room closes, and searching again finds a new one.
+      await cara.getByTestId('quick-match-cancel').click();
+      await expect(cara.getByTestId('quick-match-button')).toBeVisible();
+      await cara.getByTestId('quick-match-button').click();
+      await expect(humans(cara)).toHaveText('1/4 players', { timeout: 15_000 });
+      expect(await readRoomCode(cara)).not.toBe(code);
+
+      // By now neither of the others has been pulled back in.
+      for (const page of [alice, bob]) {
+        expect(new URL(page.url()).pathname).toBe('/');
+        await expect(page.getByTestId('quick-match-button')).toBeEnabled();
+        await expect(page.getByTestId('quick-match-banner')).toHaveCount(0);
+      }
+    } finally {
+      await Promise.all(contexts.map((c) => c.close()));
+      await server.close();
+    }
+  });
+
+  test('a host who drops out finds the guest and their own seat again', async ({ browser }) => {
+    test.setTimeout(60_000);
+    const server = await startTestServer(0, { quickMatchCountdownMs: 5 * MINUTE_MS });
+    const contexts = await Promise.all(
+      ['Alice', 'Bob'].map((name) =>
+        newPlayer(browser, { id: `p-drop-${name}`, name, offsetMs: 0 }),
+      ),
+    );
+    try {
+      const [host, guest] = await Promise.all(contexts.map((ctx) => ctx.newPage()));
+      if (!host || !guest) throw new Error('missing page');
+      const code = await searchFromMenu(host, server);
+      expect(await searchFromMenu(guest, server)).toBe(code);
+      const humans = guest.getByTestId('quick-match-humans');
+      await expect(humans).toHaveText('2/4 players');
+      const before = await seconds(guest);
+
+      // Closing the tab tells the server nothing but that the socket is gone.
+      await host.close();
+      await expect(humans).toHaveText('1/4 players');
+      await expect(guest.getByTestId('quick-match-cancel')).toBeVisible();
+
+      const back = await contexts[0]!.newPage();
+      expect(await searchFromMenu(back, server)).toBe(code);
+      await expect(humans).toHaveText('2/4 players');
+      await expect(back.getByTestId('lobby-seat-0')).toContainText('You');
+      expect(await seconds(guest)).toBeLessThanOrEqual(before);
+    } finally {
+      await Promise.all(contexts.map((c) => c.close()));
+      await server.close();
+    }
+  });
+
+  test('the countdown and Cancel stay in view while the room scrolls', async ({ page }) => {
+    const server = await startTestServer(0, { quickMatchCountdownMs: 5 * MINUTE_MS });
+    try {
+      await page.setViewportSize({ width: 320, height: 568 });
+      await searchFromMenu(page, server);
+      await expect(page.getByRole('heading', { name: 'Quick Match' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Leave' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Start match' })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Expand Rules' }).click();
+
+      const cancel = page.getByTestId('quick-match-cancel');
+      const scroller = page.locator(
+        '[data-testid="lobby-portrait-scroll"], [data-testid="lobby-merged-scroll"]',
+      );
+      for (const [width, height] of [
+        [320, 568],
+        [375, 667],
+        [568, 320],
+        [740, 360],
+      ] as const) {
+        await test.step(`${width}x${height}`, async () => {
+          await page.setViewportSize({ width, height });
+          await expect(async () => {
+            const scrolled = await scroller.evaluate((el) => {
+              el.scrollTop = el.scrollHeight;
+              return { top: el.scrollTop, height: el.clientHeight };
+            });
+            expect(scrolled.top).toBeGreaterThan(0);
+            // The pinned bar leaves the room itself usable.
+            expect(scrolled.height).toBeGreaterThan(100);
+          }).toPass({ timeout: 5_000 });
+          for (const id of ['quick-match-banner', 'quick-match-countdown', 'quick-match-cancel']) {
+            await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 });
+          }
+          await cancel.click({ trial: true });
+          const box = await cancel.boundingBox();
+          expect(box?.height).toBeGreaterThanOrEqual(44);
+          const overflow = await page
+            .getByTestId('quick-match-banner')
+            .evaluate((el) => el.scrollWidth - el.clientWidth);
+          expect(overflow).toBeLessThanOrEqual(0);
+        });
+      }
+
+      const before = await seconds(page);
+      await expect.poll(() => seconds(page)).toBeLessThan(before);
+
+      await cancel.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('quick-match-button')).toBeVisible();
+    } finally {
+      await server.close();
+    }
+  });
+});
+
 test.describe('Quick matchmaking with countdown & bot fallback (R3)', () => {
   test('2 concurrent players pair into the same room, see live countdown banner, and bot-fill into active play when deadline expires', async ({
     browser,

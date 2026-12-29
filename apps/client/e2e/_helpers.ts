@@ -1,4 +1,4 @@
-import type { LobbyAggregateSummary } from '@mahjong/protocol';
+import type { ListLobbiesResponse, LobbyAggregateSummary } from '@mahjong/protocol';
 import { type BrowserContext, test as base, expect, type Page } from '@playwright/test';
 
 /**
@@ -12,6 +12,9 @@ export const EMPTY_LOBBY_SUMMARY: LobbyAggregateSummary = {
   totalViewers: 0,
 };
 
+/** `/lobbies` payload of the default stub: a server where nobody has opened a room. */
+export const EMPTY_LOBBY_LIST: ListLobbiesResponse = { lobbies: [] };
+
 function isLocalHostname(hostname: string): boolean {
   return (
     hostname === 'localhost' ||
@@ -21,25 +24,33 @@ function isLocalHostname(hostname: string): boolean {
   );
 }
 
+/** `GET /lobbies/:code`. The aggregate `/lobbies/summary` has the same shape, so test it first. */
+const ROOM_PREVIEW_PATH = /^\/lobbies\/[^/]+$/;
+
 /**
- * Matches non-localhost `/lobbies/summary` and `/stats/event` requests so local
+ * Matches non-localhost `/lobbies`, `/lobbies/*` and `/stats/event` requests so local
  * `?serverUrl=` test servers (`127.0.0.1` / `localhost` / `*.localhost`) are
  * never intercepted.
  */
 export function isStubbedExternalWorkerUrl(url: URL): boolean {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
   if (isLocalHostname(url.hostname)) return false;
-  return url.pathname === '/lobbies/summary' || url.pathname === '/stats/event';
+  return (
+    url.pathname === '/lobbies' ||
+    ROOM_PREVIEW_PATH.test(url.pathname) ||
+    url.pathname === '/stats/event'
+  );
 }
 
 const stubbedTargets = new WeakSet<Page | BrowserContext>();
 
 /**
  * Register default Playwright route stubs for external non-localhost worker
- * endpoints (`/lobbies/summary` → 200 empty summary JSON, `/stats/event` → 204)
+ * endpoints (`/lobbies/summary` → 200 empty summary JSON, `/lobbies` → 200 with no
+ * rooms, `/lobbies/:code` → 404 like any unknown room, `/stats/event` → 204)
  * with permissive CORS headers. Registered on the context fixture before test
  * code runs so per-spec `page.route` and `context.route` handlers for
- * `/lobbies/summary` win via LIFO.
+ * these paths win via LIFO.
  */
 export async function installExternalWorkerStubs(target: Page | BrowserContext): Promise<void> {
   if (stubbedTargets.has(target)) return;
@@ -68,6 +79,21 @@ export async function installExternalWorkerStubs(target: Page | BrowserContext):
         contentType: 'application/json',
         headers: { 'Access-Control-Allow-Origin': '*' },
         body: JSON.stringify(EMPTY_LOBBY_SUMMARY),
+      });
+      return;
+    }
+    if (url.pathname === '/lobbies' || ROOM_PREVIEW_PATH.test(url.pathname)) {
+      // The app only reads these. Anything else is a mistake the test should see.
+      if (req.method() !== 'GET') {
+        await route.fallback();
+        return;
+      }
+      const list = url.pathname === '/lobbies';
+      await route.fulfill({
+        status: list ? 200 : 404,
+        contentType: 'application/json',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify(list ? EMPTY_LOBBY_LIST : { error: 'lobby not found' }),
       });
       return;
     }
