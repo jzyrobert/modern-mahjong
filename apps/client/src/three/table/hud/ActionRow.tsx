@@ -83,6 +83,8 @@ export interface ActionCtasProps {
    * holds one row of controls.
    */
   readyBadge?: boolean | undefined;
+  /** The low ready-hand badge, for the landscape footer. */
+  dense?: boolean | undefined;
 }
 
 interface ReadyBadgeCtaProps {
@@ -90,6 +92,8 @@ interface ReadyBadgeCtaProps {
   compact: boolean;
   /** Portrait footer: the compact badge replaces the sort control during a claim window. */
   dense?: boolean | undefined;
+  /** Number of waits instead of their tiles. */
+  countOnly?: boolean | undefined;
 }
 
 /**
@@ -99,13 +103,19 @@ interface ReadyBadgeCtaProps {
  * while the claim strip owns the action tray, so a tenpai player who is
  * offered a chi still sees 聽 and the waits.
  */
-export function ReadyBadgeCta({ waits, compact, dense = false }: ReadyBadgeCtaProps) {
+export function ReadyBadgeCta({
+  waits,
+  compact,
+  dense = false,
+  countOnly = false,
+}: ReadyBadgeCtaProps) {
   if (waits.length === 0) return null;
   return (
     <TutorialTarget id="ready-hand-badge">
       <div style={{ pointerEvents: 'auto', display: 'inline-flex' }}>
         <ReadyHandBadge
           waits={waits}
+          countOnly={countOnly}
           {...(dense
             ? { tileWidth: 18, tileHeight: 25, dense: true }
             : compact
@@ -151,7 +161,7 @@ export function ActionCtas(p: ActionCtasProps) {
         pointerEvents: 'none',
       }}
     >
-      {readyBadge ? <ReadyBadgeCta waits={readyWaits} compact={compact} /> : null}
+      {readyBadge ? <ReadyBadgeCta waits={readyWaits} compact={compact} dense={p.dense} /> : null}
       {hasCta ? (
         <TutorialTarget id="tsumo-button">
           <div style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8, pointerEvents: 'auto' }}>
@@ -219,6 +229,8 @@ interface ActionRowProps extends ActionCtasProps {
   sortAlign?: 'auto' | 'end' | 'replace' | undefined;
   /** Centred footer content (desktop / landscape claim strip). */
   centre?: ReactNode;
+  /** `sortAlign: 'replace'`: `centre` may take all the room beside the badge. */
+  centreFills?: boolean | undefined;
   /**
    * `sortAlign: 'end'`: px the sort control stops short of the row's
    * right edge. Desktop passes the run from the footer's edge to the
@@ -234,12 +246,7 @@ interface ActionRowProps extends ActionCtasProps {
   sortReplacement?: ReactNode;
 }
 
-/**
- * Landscape claim footer: the user's badge is capped at this width so
- * the centred strip (`calc(100% − 2·(cap + gap))`) can never run under
- * it, and a three-option chi row still fits in the ~590 px that leaves
- * on a 915 px phone (≈ 540 px).
- */
+/** Landscape claim footer: the widest the user's badge gets beside the strip. */
 export const FOOTER_LEADING_MAX = 176;
 
 /**
@@ -258,6 +265,7 @@ export function ActionRow(props: ActionRowProps) {
     dense = false,
     sortAlign = 'auto',
     centre,
+    centreFills = false,
     sortReplacement,
     sortInset = 0,
   } = props;
@@ -288,22 +296,20 @@ export function ActionRow(props: ActionRowProps) {
         // Landscape claim window: the claim strip *replaces* the sort
         // control (irrelevant while a claim is pending) and sits centred
         // on the viewport in the footer row, so it never lies on the near
-        // wall's tile backs; the badge keeps its corner.
+        // wall's tile backs; the badge keeps its corner. A strip too wide for
+        // that moves right, into the empty end of the row.
         <div
           style={{
-            position: 'relative',
             display: 'flex',
-            justifyContent: 'center',
             alignItems: 'flex-end',
+            gap: 8,
             minHeight: dense ? 40 : 44,
           }}
         >
           <div
             style={{
-              position: 'absolute',
-              left: 0,
-              bottom: 0,
-              maxWidth: FOOTER_LEADING_MAX,
+              flex: '1 1 0',
+              minWidth: 'max-content',
               display: 'flex',
               alignItems: 'center',
             }}
@@ -312,7 +318,8 @@ export function ActionRow(props: ActionRowProps) {
           </div>
           <div
             style={{
-              maxWidth: `calc(100% - ${2 * (FOOTER_LEADING_MAX + 12)}px)`,
+              flex: '0 1 auto',
+              maxWidth: centreFills ? undefined : `calc(100% - ${2 * (FOOTER_LEADING_MAX + 12)}px)`,
               minWidth: 0,
               display: 'flex',
               justifyContent: 'center',
@@ -322,6 +329,7 @@ export function ActionRow(props: ActionRowProps) {
           >
             {centre}
           </div>
+          <div style={{ flex: '1 1 0' }} />
         </div>
       ) : sortAlign === 'end' ? (
         // Three columns: [leading] [centre] [sort], bottom-aligned so a

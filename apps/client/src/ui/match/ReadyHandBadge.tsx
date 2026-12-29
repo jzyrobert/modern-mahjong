@@ -21,6 +21,8 @@ interface ReadyHandBadgeProps {
    * for the sort control during a claim window.
    */
   dense?: boolean;
+  /** Show how many tiles win instead of the tiles, where a claim needs the room. */
+  countOnly?: boolean;
   /**
    * Desktop footer variant — 28 px 聽, 13 px READY and wider pads, so
    * the badge reads from the hand's centre rather than as a footnote in
@@ -48,6 +50,7 @@ export function ReadyHandBadge({
   tileWidth,
   tileHeight,
   dense = false,
+  countOnly = false,
   large = false,
 }: ReadyHandBadgeProps) {
   const { m, locale } = useI18n();
@@ -112,11 +115,17 @@ export function ReadyHandBadge({
             </Text>
           )}
         </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
-          {waits.map((tile) => (
-            <Tile key={tileId(tile)} tile={tile} width={tw} height={th} />
-          ))}
-        </View>
+        {countOnly ? (
+          <Text style={{ fontSize: 14, lineHeight: 22, fontWeight: '800', color: G.text }}>
+            {waits.length}
+          </Text>
+        ) : (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+            {waits.map((tile) => (
+              <Tile key={tileId(tile)} tile={tile} width={tw} height={th} />
+            ))}
+          </View>
+        )}
       </Pressable>
       {canPreview ? (
         <TenpaiPreview

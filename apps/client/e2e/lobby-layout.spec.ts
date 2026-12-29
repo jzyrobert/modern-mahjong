@@ -158,6 +158,79 @@ test.describe('Lobby mode cards', () => {
     });
   }
 
+  for (const [width, height] of [
+    [320, 568],
+    [568, 320],
+  ] as const) {
+    test(`the name and its pencil take taps over 44 px at ${width}x${height}`, async ({ page }) => {
+      await page.addInitScript(() =>
+        localStorage.setItem('mahjong.displayName', 'Wilhelmina Featherstonehaugh'),
+      );
+      await page.setViewportSize({ width, height });
+      await page.goto('/');
+      const name = page.getByRole('textbox', { name: 'Display name' });
+      const pencil = page.getByRole('button', { name: 'Edit display name' });
+      await expect(name).toBeVisible();
+      /** Px along the row and the column through its middle where a tap reaches it. */
+      const reach = (control: typeof name) =>
+        control.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const [cx, cy] = [r.left + r.width / 2, r.top + r.height / 2];
+          const count = (size: number, at: (n: number) => Element | null) =>
+            Array.from({ length: size }, (_, n) => at(n + 0.5)).filter((hit) => el.contains(hit))
+              .length;
+          return {
+            wide: count(innerWidth, (x) => document.elementFromPoint(x, cy)),
+            tall: count(innerHeight, (y) => document.elementFromPoint(cx, y)),
+          };
+        });
+      await expect.poll(async () => (await reach(name)).tall).toBeGreaterThanOrEqual(44);
+      const pencilReach = await reach(pencil);
+      expect(pencilReach.wide).toBeGreaterThanOrEqual(44);
+      expect(pencilReach.tall).toBeGreaterThanOrEqual(44);
+
+      const pill = (await name.locator('xpath=..').boundingBox())!;
+      const field = (await name.boundingBox())!;
+      const icon = (await pencil.boundingBox())!;
+      expect(pill.height).toBeCloseTo(44, 1);
+      // Room to type, and every other button of the bar keeps its own edges.
+      expect((await reach(name)).wide).toBeGreaterThanOrEqual(44);
+      const robbed = await name.evaluate((input) => {
+        const bar = input.closest('[data-testid="lobby-header"], [data-testid="lobby-app-bar"]')!;
+        return Array.from(bar.querySelectorAll('button, [role="button"]'))
+          .filter((el) => !input.parentElement!.contains(el))
+          .filter((el) => {
+            const r = el.getBoundingClientRect();
+            const y = r.top + r.height / 2;
+            return [r.left + 1, r.right - 1].some(
+              (x) => !el.contains(document.elementFromPoint(x, y)),
+            );
+          })
+          .map((el) => el.getAttribute('aria-label'));
+      });
+      expect(robbed).toEqual([]);
+
+      const blur = () => name.evaluate((el) => (el as HTMLElement).blur());
+      // Just inside the edges of the areas, well off the text and the icon.
+      for (const [x, y] of [
+        [field.x + field.width / 2, pill.y + 2],
+        [field.x + field.width / 2, pill.y + pill.height - 2],
+        [icon.x - 3, icon.y + icon.height / 2],
+        [icon.x + icon.width + 5, icon.y + icon.height / 2],
+        [icon.x + icon.width / 2, pill.y + 2],
+      ] as const) {
+        await page.mouse.click(x, y);
+        await expect(name, `tap at ${x}, ${y}`).toBeFocused();
+        await blur();
+        await expect(name).not.toBeFocused();
+      }
+      await page.mouse.click(field.x + field.width / 2, pill.y + 2);
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type('Wren');
+      await expect(name).toHaveValue('Wren');
+    });
+  }
+
   test('sideways, the fullscreen offer covers no lobby button', async ({ page }) => {
     await page.setViewportSize({ width: 667, height: 375 });
     await page.goto('/');

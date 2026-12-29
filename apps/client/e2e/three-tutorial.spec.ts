@@ -915,33 +915,36 @@ for (const [label, use] of [
       expect(first).not.toBeNull();
       expect(first!.haloCy).toBeGreaterThan(first!.stripTop - 12);
       expect(first!.haloCy).toBeLessThan(first!.stripBottom + 12);
+      // The strip's own entrance (an 8 px slide) is the only motion left to settle.
       await expect
-        .poll(
-          async () => {
-            const raw = await halo.boundingBox();
-            const s = await strip.boundingBox();
-            const c = await chi.boundingBox();
-            if (!raw || !s || !c) return 'missing';
-            // A strip flush with the bottom safe line opens the ring on
-            // that side (the halo overhangs the viewport); the visible
-            // ring is the viewport-clamped box.
-            const h = clampToViewport(raw, page.viewportSize()!);
-            if (!contains(h, s) || !contains(h, c))
-              return `not enclosed ${JSON.stringify({ h, s })}`;
-            const slack = [
-              s.x - h.x,
-              s.y - h.y,
-              h.x + h.width - (s.x + s.width),
-              h.y + h.height - (s.y + s.height),
-            ];
-            return slack.every((v) => v <= RING_SLACK)
-              ? 'hugging'
-              : `loose ${slack.map(Math.round)}`;
-          },
-          // The strip's own entrance (an 8 px slide) is the only motion
-          // left to settle; SwiftShader paints it within a couple of frames.
-          { timeout: 2_500 },
-        )
+        .poll(async () => {
+          // One read: on a software rasteriser each round trip can wait
+          // seconds for a frame, and the boxes would come from different ones.
+          const { raw, s, c } = await chi.evaluate((el) => {
+            const box = (e: Element | null) => {
+              const b = e?.getBoundingClientRect();
+              return b ? { x: b.x, y: b.y, width: b.width, height: b.height } : null;
+            };
+            return {
+              raw: box(document.querySelector('[data-testid="tutorial-halo"]')),
+              s: box(document.querySelector('[data-testid="claim-bar"]')),
+              c: box(el),
+            };
+          });
+          if (!raw || !s || !c) return 'missing';
+          // A strip flush with the bottom safe line opens the ring on
+          // that side (the halo overhangs the viewport); the visible
+          // ring is the viewport-clamped box.
+          const h = clampToViewport(raw, page.viewportSize()!);
+          if (!contains(h, s) || !contains(h, c)) return `not enclosed ${JSON.stringify({ h, s })}`;
+          const slack = [
+            s.x - h.x,
+            s.y - h.y,
+            h.x + h.width - (s.x + s.width),
+            h.y + h.height - (s.y + s.height),
+          ];
+          return slack.every((v) => v <= RING_SLACK) ? 'hugging' : `loose ${slack.map(Math.round)}`;
+        })
         .toBe('hugging');
       // Exactly one live registration feeds the ring: one strip in the DOM.
       await expect(strip).toHaveCount(1);
@@ -967,6 +970,218 @@ for (const [label, use] of [
     });
   });
 }
+
+/** The claimed tile's box and the lesson card, once nothing on the table moves. */
+const claimedTileAndCard = (page: import('@playwright/test').Page, firstId: number) =>
+  page.evaluate((id) => {
+    const g = globalThis as {
+      __MAHJONG_TABLE_3D_DEBUG__?: () => {
+        flights: number;
+        tiles: {
+          id: number;
+          zone: string | null;
+          rect: { left: number; top: number; width: number; height: number } | null;
+        }[];
+      } | null;
+    };
+    const table = g.__MAHJONG_TABLE_3D_DEBUG__?.();
+    const canvas = document
+      .querySelector('[data-testid="table-3d"] canvas')
+      ?.getBoundingClientRect();
+    const card = document.querySelector('[data-testid="tutorial-card"]')?.getBoundingClientRect();
+    // The scripted discard: its four copies have neighbouring ids.
+    const tile = table?.tiles.find((t) => t.zone === 'discard' && t.id >= id && t.id < id + 4);
+    if (!table || table.flights > 0 || !canvas || !card || !tile?.rect) return null;
+    return {
+      // Projected into the canvas, in CSS px.
+      tile: {
+        x: canvas.x + tile.rect.left,
+        y: canvas.y + tile.rect.top,
+        width: tile.rect.width,
+        height: tile.rect.height,
+      },
+      card: { x: card.x, y: card.y, width: card.width, height: card.height },
+    };
+  }, firstId);
+
+/** Px between two boxes along the axis that parts them (negative: they overlap). */
+const boxGap = (a: Box, b: Box): number =>
+  Math.max(a.x - b.x - b.width, b.x - a.x - a.width, a.y - b.y - b.height, b.y - a.y - a.height);
+
+test.describe('3D coach-marks: phones keep the claimed tile and the controls in view', () => {
+  test.use({ viewport: { width: 915, height: 412 }, isMobile: true, hasTouch: true });
+
+  const start = async (page: import('@playwright/test').Page, lesson: string) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
+    await page.evaluate((id) => {
+      (
+        globalThis as { __MAHJONG_TEST_START_TUTORIAL__?: (id: string) => void }
+      ).__MAHJONG_TEST_START_TUTORIAL__?.(id);
+    }, lesson);
+    await waitForTutorialRevealed(page);
+  };
+
+  // Tiles are numbered man, sou, pin, then honours, four of each rank.
+  const NINE_MAN = 32;
+  const SIX_SOU = 92;
+  const ONE_MAN = 0;
+
+  const expectClaimedTileInView = async (
+    page: import('@playwright/test').Page,
+    firstId = NINE_MAN,
+    copy = /That discard completes your run/,
+  ) => {
+    await waitForTutorialRevealed(page);
+    // Two equal readings: after a rotation the camera and the card both move.
+    let last = '';
+    let tile: Box | null = null;
+    await expect
+      .poll(
+        async () => {
+          const at = await claimedTileAndCard(page, firstId);
+          tile = at?.tile ?? null;
+          const now = JSON.stringify(at);
+          const still = now === last;
+          last = now;
+          return at && still ? boxGap(at.card, at.tile) : -1;
+        },
+        { timeout: 15_000 },
+      )
+      .toBeGreaterThanOrEqual(2);
+    const card = (await page.getByTestId('tutorial-card').boundingBox()) as Box;
+    const vp = page.viewportSize()!;
+    expect(contains({ x: 0, y: 0, ...vp }, card)).toBe(true);
+    // A tile-sized box on the screen: the gap above was measured in CSS px.
+    const offered = tile as unknown as Box;
+    expect(contains({ x: 0, y: 0, ...vp }, offered)).toBe(true);
+    for (const side of [offered.width, offered.height]) {
+      expect(side).toBeGreaterThan(8);
+      expect(side).toBeLessThan(80);
+    }
+    const strip = (await page.getByTestId('claim-bar').boundingBox()) as Box;
+    expect(intersects(offered, strip)).toBe(false);
+    expect(intersects(card, strip)).toBe(false);
+    for (const b of await ownHandTileBoxes(page)) expect(intersects(card, b)).toBe(false);
+    const badges = page.locator('[data-seat-badge]');
+    for (const badge of await badges.all()) {
+      const b = await badge.boundingBox();
+      if (!b) continue;
+      // The smallest phone has no other room: there the card may cover a
+      // badge, but only whole.
+      if (vp.width === 320 && contains(card, b)) continue;
+      expect(intersects(card, b)).toBe(false);
+    }
+    for (const control of [page.getByTestId('open-settings'), page.getByLabel('Open menu')])
+      expect(intersects(card, (await control.boundingBox()) as Box)).toBe(false);
+    // The whole text shows, and both ways out stay on the card.
+    const body = page.getByText(copy);
+    const text = (await body.boundingBox()) as Box;
+    expect(contains(card, text)).toBe(true);
+    await expect(page.getByTestId('tutorial-body-more')).toHaveCount(0);
+    for (const name of ['Skip lesson', 'Restart']) {
+      const b = (await page.getByRole('button', { name }).boundingBox()) as Box;
+      expect(contains(card, b), name).toBe(true);
+    }
+  };
+
+  test('the claim card stays off the tile on offer, also after a rotation', async ({ page }) => {
+    await page.addInitScript(() => {
+      (
+        globalThis as { __MAHJONG_TUTORIAL_FORCE_PASS__?: boolean }
+      ).__MAHJONG_TUTORIAL_FORCE_PASS__ = true;
+    });
+    await start(page, 'claims');
+    await page.getByTestId('tutorial-next').click();
+    await expect(page.getByText('Take your first turn')).toBeVisible();
+    await page.getByTestId('own-hand-tile').first().click();
+    await expect(page.getByText('Claim the chi!')).toBeVisible({ timeout: 20_000 });
+    await expectClaimedTileInView(page);
+    for (const [width, height] of [
+      [700, 412],
+      [412, 700],
+      [412, 915],
+      [915, 412],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expectClaimedTileInView(page);
+    }
+  });
+
+  for (const { lesson, title, copy, firstId } of [
+    {
+      lesson: 'claims',
+      title: 'Claim the chi!',
+      copy: /That discard completes your run/,
+      firstId: NINE_MAN,
+    },
+    {
+      lesson: 'peng',
+      title: 'Claim the peng!',
+      copy: /That tile matches a pair/,
+      firstId: SIX_SOU,
+    },
+    {
+      lesson: 'open-gang-claim',
+      title: 'Claim the gang!',
+      copy: /to show all four tiles/,
+      firstId: ONE_MAN,
+    },
+  ])
+    test(`the smallest phones keep the claimed tile in view (${lesson})`, async ({ page }) => {
+      await page.setViewportSize({ width: 640, height: 360 });
+      await start(page, lesson);
+      await page.getByTestId('tutorial-next').click();
+      await expect(page.getByText('Take your first turn')).toBeVisible();
+      const hand = page.getByTestId('own-hand-tile');
+      await (lesson === 'claims' ? hand.first() : hand.last()).click();
+      await expect(page.getByText(title)).toBeVisible({ timeout: 20_000 });
+      await expectClaimedTileInView(page, firstId, copy);
+      for (const [width, height] of [
+        [568, 320],
+        [320, 568],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        await expectClaimedTileInView(page, firstId, copy);
+      }
+    });
+
+  for (const width of [915, 700])
+    test(`the hand ring clears the footer controls (${width}×412)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 412 });
+      await start(page, 'basics');
+      for (const step of ['Opening dice', 'Welcome to mahjong']) {
+        await expect(page.getByTestId('tutorial-card')).toContainText(step);
+        await page.getByTestId('tutorial-next').click();
+      }
+      await expect(page.getByText('These are your 14 tiles')).toBeVisible();
+      await waitForTutorialRevealed(page);
+      await expect
+        .poll(
+          async () => {
+            // One read: on a software rasteriser each round trip can wait
+            // seconds for a frame, and the boxes would come from different ones.
+            const [ring, sort, badge] = await page.evaluate(() =>
+              [
+                '[data-testid="tutorial-halo"]',
+                'fieldset[aria-label="Hand sort mode"]',
+                '[data-seat-badge="you"]',
+              ].map((selector) => {
+                const found = document.querySelectorAll(selector);
+                const b = found.length === 1 ? found[0]!.getBoundingClientRect() : null;
+                return b && b.width > 0 && b.height > 0
+                  ? { x: b.x, y: b.y, width: b.width, height: b.height }
+                  : null;
+              }),
+            );
+            if (!ring || !sort || !badge) return -1;
+            return Math.min(boxGap(ring, sort), boxGap(ring, badge));
+          },
+          { timeout: 20_000 },
+        )
+        .toBeGreaterThanOrEqual(2);
+    });
+});
 
 /**
  * A lesson's first card waits for the camera: the desktop table eases in

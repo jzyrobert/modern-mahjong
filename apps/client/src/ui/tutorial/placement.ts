@@ -113,6 +113,9 @@ export interface PlacementInput {
    *  last back until one is found, and the hard-only placement stands
    *  as the last resort. */
   keepOutSoft?: readonly (readonly HaloRect[])[];
+  /** The tile a claim lesson asks the player to take. The card keeps off it,
+   *  as the slim strip if need be, unless that would cover a region above. */
+  claimTile?: HaloRect | null;
 }
 
 export const HALO_PAD = 8;
@@ -147,6 +150,15 @@ export const NARROW_STRIP_HEIGHT_ESTIMATE = 128;
  *  the next pass. Without this a strip a few px over the band fell
  *  through to a card over the hand. */
 export const STRIP_MIN_BAND = 100;
+/** The least height of a landscape strip: its title row over the 44 px
+ *  buttons, with two lines of text beside them. */
+export const STRIP_HEIGHT_MIN = 77;
+/** The same for a portrait strip: its 44 px title row over two lines. */
+export const NARROW_STRIP_HEIGHT_MIN = 94;
+/** The 3D hand's region reaches this far past its tiles. */
+export const HAND_REGION_PAD = 6;
+/** The least air a squeezed claim strip keeps on each side (`claimStrip`). */
+export const CLAIM_GAP_MIN = 3;
 /** How far past its natural height a strip may stretch to swallow the
  *  chrome under it whole (see `CaptionPlacement.height`). */
 export const STRIP_STRETCH_MAX = 56;
@@ -286,6 +298,100 @@ export function placementRect(p: CaptionPlacement, input: PlacementInput): HaloR
  * every group first, then all but the last, …, then none.
  */
 export function placeCaption(input: PlacementInput): CaptionPlacement {
+  const placement = placeAroundRegions(input);
+  if (!input.claimTile) return placement;
+  // The tile joins every region the card keeps off, badges included. The card
+  // moves over or under it, or becomes the slim strip in the band that is left.
+  const keepOut = [...(input.keepOut ?? []), ...(input.keepOutSoft ?? []).flat(), input.claimTile];
+  const regions = input.halo ? outsideHalo(keepOut, input.halo) : keepOut;
+  const clearAt = (stripHeight: number | null): CaptionPlacement | null => {
+    const attempt = { ...input, keepOut, stripHeight };
+    const clear = placeCaptionStrict(attempt);
+    const card = placementRect(clear, attempt);
+    return regions.every((r) => intersectionArea(card, r) <= 0) ? clear : null;
+  };
+  // A strip is only measured once it is placed, and the band under a tile in
+  // the middle of the table can be shorter than the estimate but hold the real
+  // strip. Such a band gets the strip to measure; if that turns out too tall,
+  // the next pass has its height and goes back to the card.
+  const stripHeight = input.stripHeight ?? null;
+  return (
+    clearAt(stripHeight) ??
+    (stripHeight === null ? clearAt(STRIP_HEIGHT_MIN) : null) ??
+    claimStrip(input, input.claimTile) ??
+    placement
+  );
+}
+
+/**
+ * On the smallest phones no band holds the strip with `CHROME_GAP` around it.
+ * It then goes between the claimed tile and the hand with less air, or, where
+ * that is too short as well, between the header and the tile, over the whole
+ * row of seat badges. Only the strip's own height decides, never the last
+ * placement, so measuring it cannot move it back and forth.
+ */
+function claimStrip(input: PlacementInput, tile: HaloRect): CaptionPlacement | null {
+  const { viewport, halo } = input;
+  if (!halo) return null;
+  const safe = safeInset(viewport.width);
+  const width = Math.max(120, viewport.width - safe * 2);
+  const narrow = width < NARROW_STRIP_MAX_WIDTH;
+  const least = narrow ? NARROW_STRIP_HEIGHT_MIN : STRIP_HEIGHT_MIN;
+  const height = input.stripHeight ?? least;
+  // A landscape text of three lines or more reads better on the card.
+  if (!narrow && height > least + 1) return null;
+
+  const hard = outsideHalo(input.keepOut ?? [], halo);
+  // The chrome scan also reports the hand's own box and tiles on a landscape
+  // phone. Counted as controls they would take `HAND_REGION_PAD` away again.
+  const avoid = (input.avoid ?? []).filter((r) => !hard.some((region) => containedIn(r, region)));
+  const badges = outsideHalo((input.keepOutSoft ?? []).flat(), halo);
+  // Not the river's own zoom button, which the tile lies in.
+  const controls = outsideHalo(avoid, halo).filter((r) =>
+    [tile, ...badges].every((b) => intersectionArea(r, b) <= 0),
+  );
+  const at = (top: number, band: number, coverBadges: boolean): CaptionPlacement | null => {
+    const card = { left: safe, top, width, height };
+    const clearOf = (r: HaloRect) => intersectionArea(card, r) <= 0;
+    if (!controls.every(clearOf)) return null;
+    if (!badges.every((r) => clearOf(r) || (coverBadges && containedIn(r, card)))) return null;
+    return {
+      kind: 'strip',
+      left: safe,
+      top,
+      width,
+      notch: null,
+      gap: Math.max(0, halo.top - (top + height)),
+      overlapsChrome: [...badges, ...avoid].some((r) => !clearOf(r)),
+      // The air on both sides is already taken off.
+      room: band - 2 * CLAIM_GAP_MIN,
+      bandEndsAtRegion: false,
+    };
+  };
+  const gapIn = (band: number): number => Math.min(CHROME_GAP, (band - height) / 2);
+
+  const tileBottom = tile.top + tile.height;
+  const floor = Math.min(
+    halo.top,
+    ...hard.filter((r) => r.top >= tileBottom).map((r) => r.top + HAND_REGION_PAD),
+    ...controls.filter((r) => r.top >= tileBottom).map((r) => r.top),
+  );
+  const under = floor - tileBottom;
+  const below = gapIn(under) >= CLAIM_GAP_MIN ? at(tileBottom + gapIn(under), under, false) : null;
+  if (below) return below;
+
+  const ceiling = Math.max(
+    0,
+    ...[...hard, ...controls].map((r) => r.top + r.height).filter((bottom) => bottom <= tile.top),
+  );
+  const over = tile.top - ceiling;
+  const gap = gapIn(over);
+  if (gap < CLAIM_GAP_MIN) return null;
+  const top = Math.min(tile.top - gap - height, ...badges.map((r) => r.top));
+  return at(Math.max(ceiling + gap, top), over, true);
+}
+
+function placeAroundRegions(input: PlacementInput): CaptionPlacement {
   const groups = (input.keepOutSoft ?? []).filter((g) => g.length > 0);
   const hard = input.keepOut ?? [];
   const { halo } = input;

@@ -203,8 +203,8 @@ before touching anything under `apps/client/src/three/`.
   keep `ROW_OVERHANG_GAP` = 1.0 via `rowLeftLimit`, the user's row 0.6)
   and the 0.88 between the left wall's tip and a 14-tile hand. The yaw
   costs the rows around the wall their slack, so the portrait side rows
-  (`SIDE_SEAT_OUT_PORTRAIT`), every preset's far row (`FAR_SEAT_OUT`)
-  and the held hand's melds (`OWN_MELD_Z_HELD`) step out by 0.25–0.35;
+  (`SIDE_SEAT_OUT_PORTRAIT`) and every preset's far row (`FAR_SEAT_OUT`)
+  step out by 0.25–0.35;
   the in-swinging half clears the 1.36× river's third row by 0.03
   (`WALL_YAW_LIFT`). `wallSlotRefs` (break / dead / live bookkeeping) is
   untouched; only `wallSlotPosition` → `wallRunPoint` carries the
@@ -249,9 +249,12 @@ before touching anything under `apps/client/src/three/`.
   empty at its left — nearer the camera than every stack, so no top
   face can project onto it; 0.62 to the left wall's tip, 1.0 to the
   rail. The pinwheel pocket between the left wall and the heel is 1.72
-  wide for a 1.12 chip (round-6 "wedged"). Four *claimed* held melds
-  (18.9 wide, right-aligned at 10.7) reach −8.25 and lie over it — the
-  accepted edge case; three groups or four concealed gangs clear it.
+  wide for a 1.12 chip (round-6 "wedged"). The held hand's
+  melds lie on that rail, and a fourth one covers part of the chip from
+  the 50–55° cameras of short phones. With four own melds the user's
+  chip therefore rests on the rail left of them (`ownChipOnRail`,
+  `CHIP_RAIL_SPOT`). It moves once a hand at most, on the claim that
+  needs it; every other view, seat and count keeps the felt.
 - **The wide cameras are fitted to the user's row** (`cameraFor`'s
   `row`, from `matchRowFor` / `ownRowSpan`). A preset fixes the
   vertical field of view, so a narrower window sees less to each side:
@@ -497,8 +500,9 @@ before touching anything under `apps/client/src/three/`.
   is `classifyViewport(width, height)` — a rotated phone (700×412,
   aspect 1.7) is a landscape phone, not `wide`, so it keeps the two-row
   rack; the landscape lobby's secondary rows wrap below
-  `LANDSCAPE_ROW_MIN_W` (`phone-landscape-short` is the 700×412 shot
-  viewport).
+  `LANDSCAPE_TIGHT_ROW_MIN_W` (`phone-landscape-short` is the 700×412
+  shot viewport). Below 640 px wide (`landscapeStacks`) that lobby has
+  no hero band: it mounts neither the canvas nor the classic fan.
 - **Sheet fold cue ends in a flat strip; portrait sheets stop at 78 %**
   (round-6 settings). `SheetBody`'s chevron sits in the fade's bottom
   `SHEET_CUE_STRIP_PX` (16) at `SHEET_CUE_STRIP_ALPHA` (0.96) of the
@@ -539,21 +543,22 @@ before touching anything under `apps/client/src/three/`.
     `ROW_OVERHANG_FELT_PX` 5 → `rowTuningFor(cam, felt)`): 0.4 world
     units of felt is 4.8 px of depth at 412×700 but ~4 at 360×640;
     the 360×640 phone now takes ≈ 0.52.
-  - *The held 1.3× melds against the near wall's overhang half* stay a
-    residual at 412×700 / 360×640 (0 px of felt, the meld's top face
-    overlapping the wall's foot by ~5 px): the strip between the yawed
+  - *The held 1.3× melds lie on the near rail* (`OWN_MELD_Z_HELD`,
+    `OWN_MELD_RIGHT`), not on the felt: the strip between the yawed
     wall's outer face (9.88) and the rail (11.9) is 2.02 units, a 1.3×
     flat tile takes 1.77 of it and its 0.8-high top face casts another
-    0.57 toward the wall from the 55° camera — no step, alignment or
-    scale ≥ 1× fits with felt showing on both sides (a 1× tile at the
-    rail still overlaps by 0.1). Closing it needs the wall lower or the
-    melds elsewhere while the hand is held, not a constant.
+    0.57 toward the wall from the 55° camera, so it covered the wall's
+    foot by ~4 px. On the rail 3–25 px of felt show. A kong's
+    fourth tile lies across the row there and steps toward the player
+    (`KONG_TOP_STEP_HELD`), or its top would cover the wall's foot on
+    the shortest phones; 2.7 px show at 320×568. The zoom shelf and the
+    other seats keep it square on the tile below.
 - **The zoom hides the dealer chip and seats the shelf in the reserved
   row** (round-6 portrait follow-up). The chip's portrait spot (in front
   of the near wall's heel) is in the held hand's band under the plan
-  view, so `TableScene.applyZoomBlend` sinks it `CHIP_SINK` with the rail
-  on the walls' beat (hidden once under, `castShadow` off within
-  `SHADOW_CAST_FLOOR`) — `TableDebugSnapshot.chip` exposes it. The meld
+  view, so `TableScene.applyZoomBlend` sinks it `CHIP_SINK` (plus the
+  rail's height when it rests there) with the rail on the walls' beat
+  (hidden once under, `castShadow` off within `SHADOW_CAST_FLOOR`) — `TableDebugSnapshot.chip` exposes it. The meld
   shelf lies `SHELF_GAP` past the user's *own* river's last row present
   (`ZoomShelfBlock.ownNear`, filled by `riverZoomBlock` / grown by
   `growZoomBlock`) — i.e. in the row the block reserves for the next

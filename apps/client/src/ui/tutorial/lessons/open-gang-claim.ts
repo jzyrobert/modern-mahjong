@@ -151,7 +151,7 @@ export const openGangClaimLesson: Lesson = {
         },
         body: {
           en: ({ gang }) =>
-            `There’s the fourth copy. Select “${gang.label}” to show the set and draw a replacement tile from the back of the wall.`,
+            `Select “${gang.label}” to show all four tiles and draw from the back of the wall.`,
           'zh-HK': ({ gang }) =>
             `第四隻打出來了。按「${gang.label}」翻開這一組，並從牌牆尾補一隻牌。`,
           'zh-Hans': ({ gang }) =>

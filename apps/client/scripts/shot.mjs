@@ -379,6 +379,8 @@ async function runStep(page, step, ctx) {
       if (await want.isVisible().catch(() => false)) return;
       const pass = page.getByRole('button', { name: 'Pass' }).first();
       if (await pass.isVisible().catch(() => false)) {
+        // The window may have opened since the first look: check it again before passing.
+        if (await want.isVisible().catch(() => false)) return;
         await pass.click({ timeout: scaled(2000) }).catch(() => {});
       }
       await page.waitForTimeout(250);

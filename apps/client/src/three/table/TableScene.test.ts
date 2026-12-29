@@ -1,4 +1,4 @@
-import { emptyState, startHand, tileId } from '@mahjong/game-logic';
+import { emptyState, type GameState, startHand, tileId } from '@mahjong/game-logic';
 import { Scene, Texture, type WebGLRenderer } from 'three';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { CameraRig } from '../core/camera';
@@ -12,8 +12,16 @@ import {
   publishSoftKeepOuts,
 } from '../core/sceneRects';
 import { setSpotlightTiles } from '../core/spotlight';
-import { cameraFor } from './cameraPresets';
-import { acquireTableScene, releaseTableScene, type SyncInput, TableScene } from './TableScene';
+import { cameraFor, heldHandFrameFor } from './cameraPresets';
+import { CHIP_RAIL_SPOT, dealerChipLocal, RAIL_TOP } from './layout';
+import {
+  acquireTableScene,
+  CHIP_H,
+  CHIP_RADIUS,
+  releaseTableScene,
+  type SyncInput,
+  TableScene,
+} from './TableScene';
 
 vi.mock('../tiles/faceAtlas', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../tiles/faceAtlas')>();
@@ -275,5 +283,80 @@ describe('TableScene pooled hygiene, transformsDirty split, and soft keep-outs',
     expect(nearWallRect.right - nearWallRect.left).toBeGreaterThan(100);
 
     scene.dispose();
+  });
+
+  test("the user's fourth meld lifts the dealer chip onto the rail, and the zoom sinks and returns it", () => {
+    const ctx = makeContext({ pooled: true });
+    const options = { felt: 'sage', tileBack: 'cream', reducedMotion: false } as const;
+    const scene = acquireTableScene(ctx, options);
+    const { state } = startHand(emptyState(), 42, 0);
+    const pool = [...state.hands[0], ...state.hands[1]];
+    const withMelds = (count: number): GameState => ({
+      ...state,
+      hands: { ...state.hands, 0: pool.slice(-2), 1: [] },
+      melds: {
+        ...state.melds,
+        0: Array.from({ length: count }, (_, i) => ({
+          kind: 'peng' as const,
+          tiles: pool.slice(i * 3, i * 3 + 3),
+          from: 3 as const,
+        })),
+      },
+    });
+    const held = {
+      heldHand: heldHandFrameFor(cameraFor(412, 700), 412, 700),
+      riverScale: 1.36,
+    };
+    const chip = ctx.scene.getObjectByName('dealer-marker')!;
+    const [feltX, feltZ] = dealerChipLocal(1.36, CHIP_RADIUS);
+    const expectAt = (x: number, base: number, z: number) => {
+      expect(chip.visible).toBe(true);
+      expect(chip.castShadow).toBe(true);
+      expect(chip.position.x).toBeCloseTo(x, 6);
+      expect(chip.position.y).toBeCloseTo(base + CHIP_H / 2, 6);
+      expect(chip.position.z).toBeCloseTo(z, 6);
+    };
+    const onRail = [CHIP_RAIL_SPOT[0], RAIL_TOP, CHIP_RAIL_SPOT[1]] as const;
+
+    scene.sync(baseSync({ ...held, state: withMelds(3) }), 100);
+    expectAt(feltX, 0, feltZ);
+    scene.sync(baseSync({ ...held, state: withMelds(4) }), 200);
+    expectAt(...onRail);
+
+    // Into the zoom frame by frame: only ever down, and never above the
+    // wood by more than its own height; then under the felt and gone.
+    const rail = ctx.scene.getObjectByName('rail')!;
+    let now = 300;
+    const settle = (direction: 1 | -1) => {
+      for (let i = 0; i < 120; i++) {
+        const before = chip.position.y;
+        now += 16;
+        scene.update(0.016, now);
+        expect((chip.position.y - before) * direction).toBeGreaterThanOrEqual(0);
+        const overWood = chip.position.y + CHIP_H / 2 - (RAIL_TOP + rail.position.y);
+        expect(overWood).toBeLessThanOrEqual(CHIP_H + 1e-9);
+      }
+    };
+    const zoomed = { ...held, state: withMelds(4), snap: false, heldMeldsShelf: true };
+    scene.sync(baseSync({ ...zoomed, hideWalls: true }), now);
+    settle(-1);
+    expect(chip.visible).toBe(false);
+    expect(chip.castShadow).toBe(false);
+    expect(chip.position.y + CHIP_H / 2).toBeLessThan(0);
+
+    // And back to the rail, not to the felt.
+    scene.sync(baseSync({ ...held, state: withMelds(4), snap: false }), now);
+    settle(1);
+    expectAt(...onRail);
+
+    // Other views keep the felt, and so does the next hand on a pooled scene.
+    scene.sync(baseSync({ riverScale: 1.36, state: withMelds(4) }), now);
+    expectAt(feltX, 0, feltZ);
+    scene.sync(baseSync({ ...held, state: withMelds(4) }), now);
+    releaseTableScene(ctx, scene);
+    const again = acquireTableScene(ctx, options);
+    again.sync(baseSync({ ...held, state: withMelds(0) }), 100);
+    expectAt(feltX, 0, feltZ);
+    again.dispose();
   });
 });

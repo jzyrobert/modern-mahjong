@@ -26,7 +26,7 @@ vi.mock('../../ui/menu/icons', () => ({ MenuIcon: () => null, SettingsIcon: () =
 vi.mock('../../ui/TileGlyph', () => ({ TileGlyph: () => null }));
 vi.mock('../../ui/match/ReadyHandBadge', () => ({ ReadyHandBadge: () => null }));
 vi.mock('../../ui/match/GameStatusBar', () => ({ WALL_LOW_THRESHOLD: 20 }));
-vi.mock('../../ui/ClaimBar', () => ({ ClaimBar: () => null }));
+vi.mock('../../ui/ClaimBar', () => ({ ClaimBar: () => null, claimFooterPad: () => 5 }));
 vi.mock('../../ui/match/ChatBubbles', () => ({ ChatBubbles: () => null }));
 vi.mock('../../ui/match/ClaimAnnouncementToast', () => ({ ClaimAnnouncementToast: () => null }));
 vi.mock('../../ui/match/ClaimMissedToast', () => ({ ClaimMissedToast: () => null }));

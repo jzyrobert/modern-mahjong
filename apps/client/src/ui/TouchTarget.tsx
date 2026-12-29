@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import {
   Platform,
   Pressable,
@@ -26,7 +26,11 @@ export function TouchTarget({
   slop,
   children,
   ...props
-}: Omit<PressableProps, 'children' | 'hitSlop'> & { slop: TouchSlop; children: ReactNode }) {
+}: Omit<PressableProps, 'children' | 'hitSlop'> & {
+  slop: TouchSlop;
+  children: ReactNode;
+  ref?: Ref<View>;
+}) {
   const { top = 0, bottom = 0, left = 0, right = 0 } = slop;
   return (
     <Pressable {...props} hitSlop={slop}>

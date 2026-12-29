@@ -903,6 +903,362 @@ test('landscape claim window moves the strip into the footer, off the near wall'
   expect(errors, 'console / page errors').toEqual([]);
 });
 
+/**
+ * Seat 3 throws the last 5 man at a hand with three more and these ranks
+ * beside them. A ready hand could win with it, but for less than 3 faan.
+ */
+const offerClaim = (
+  page: Page,
+  hand: { ranks: number[]; ready: boolean; faanMin?: GameState['rules']['faanMin'] },
+) =>
+  page.evaluate(({ ranks, ready, faanMin = 3 }) => {
+    const { state, setState } = (
+      globalThis as unknown as {
+        __MAHJONG_TEST_GET_STATE__: () => { state: GameState; setState: (s: GameState) => void };
+      }
+    ).__MAHJONG_TEST_GET_STATE__();
+    type Tile = GameState['wall'][number];
+    const suited = (suit: string, rank: number, copy = 0) =>
+      ({ kind: 'suit', suit, rank, copy }) as Tile;
+    const man = (rank: number, copy = 0) => suited('man', rank, copy);
+    const honor = (h: string, copy = 0) => ({ kind: 'honor', honor: h, copy }) as Tile;
+    const same = (a: Tile, b: Tile) => JSON.stringify(key(a)) === JSON.stringify(key(b));
+    const key = (t: Tile) =>
+      t.kind === 'suit' ? [t.suit, t.rank, t.copy] : [t.honor, null, t.copy];
+    const claimed = man(5, 3);
+    const mine = [
+      ...[0, 1, 2].map((copy) => man(5, copy)),
+      ...ranks.map((rank) => man(rank)),
+      ...(ready ? [1, 2, 3].map((rank) => suited('pin', rank)) : []),
+      ...(ready ? [7, 8, 9].map((rank) => suited('sou', rank)) : []),
+      ...['E', 'S', 'W', 'N', 'Z', 'F', 'B'].map((h) => honor(h)),
+      ...['E', 'S', 'W'].map((h) => honor(h, 1)),
+    ].slice(0, 13);
+    // Every tile exists once: deal the others out again behind these.
+    const rest = [
+      ...Object.values(state.hands).flat(),
+      ...Object.values(state.discards).flat(),
+      ...state.wall,
+    ].filter((t) => ![claimed, ...mine].some((m) => same(m, t)));
+    setState({
+      ...state,
+      rules: { ...state.rules, faanMin },
+      phase: 'awaitingClaims',
+      turn: 3,
+      hasDrawn: false,
+      drewThisTurn: false,
+      pendingClaims: undefined,
+      hands: { 0: mine, 1: rest.slice(0, 13), 2: rest.slice(13, 26), 3: rest.slice(26, 39) },
+      discards: { 0: [], 1: [], 2: [], 3: [claimed] },
+      discardOrder: [{ tile: claimed, from: 3 }],
+      lastDiscard: { tile: claimed, from: 3 },
+      wall: rest.slice(39),
+    });
+  }, hand);
+
+test('a landscape claim with every option stays in one row under the hand', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 700, height: 412 });
+  const errors: string[] = [];
+  await startSolo(page, errors);
+  await waitForDealSettled(page);
+  const check = async (
+    at: string,
+    names: string[],
+    { ready, countdown = false }: { ready: boolean; countdown?: boolean },
+  ) => {
+    const { width, height } = page.viewportSize()!;
+    const look = () =>
+      page.evaluate(() => {
+        const box = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.left, y: r.top, width: r.width, height: r.height };
+        };
+        const all = (sel: string) => Array.from(document.querySelectorAll(sel));
+        const strip = document.querySelector('[data-testid="claim-bar"]');
+        if (!strip) return null;
+        /** Rows of px down an element's middle where a tap reaches it. */
+        const tapHeight = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          let tall = 0;
+          for (let y = 0.5; y < innerHeight; y++)
+            if (el.contains(document.elementFromPoint(r.left + r.width / 2, y))) tall++;
+          return tall;
+        };
+        const found = Array.from(strip.querySelectorAll('[role="button"], button'));
+        return {
+          strip: box(strip),
+          badges: all('[data-seat-badge="you"], [data-testid="ready-hand-badge"]').map(box),
+          ready: all('[data-testid="ready-hand-badge"]').length,
+          hand: all('[data-testid="own-hand-tile"]').map(box),
+          handTaps: all('[data-testid="own-hand-tile"]').map(tapHeight),
+          // The foot of every tile belongs to the tile.
+          handFeet: all('[data-testid="own-hand-tile"]').map((el) => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 1));
+          }),
+          countdown: all('[data-testid="claim-countdown"]').map(box),
+          // `TouchTarget` spreads an empty first child over its tap area.
+          tapAreas: found.map((el) => box(el.firstElementChild!)),
+          names: found.map((el) => el.getAttribute('aria-label')),
+          buttons: found.map(box),
+          taps: found.map((el) => {
+            const r = el.getBoundingClientRect();
+            const corners = [r.left + 6, r.right - 6].flatMap((cx) =>
+              [r.top + 6, r.bottom - 6].map((cy) => document.elementFromPoint(cx, cy)),
+            );
+            return { tall: tapHeight(el), free: corners.every((hit) => el.contains(hit)) };
+          }),
+        };
+      });
+    // The camera and the strip both follow a turned screen.
+    let last = '';
+    await expect
+      .poll(
+        async () => {
+          const now = JSON.stringify(await look());
+          const still = now !== 'null' && now === last;
+          last = now;
+          return still;
+        },
+        { message: at, timeout: 20_000, intervals: [300] },
+      )
+      .toBe(true);
+    const seen = (await look())!;
+    expect([...seen.names].sort(), at).toEqual([...names].sort());
+    expect(seen.strip.x, at).toBeGreaterThanOrEqual(0);
+    expect(seen.strip.x + seen.strip.width, at).toBeLessThanOrEqual(width);
+    expect(seen.strip.y + seen.strip.height, at).toBeLessThanOrEqual(height);
+    expect(seen.strip.height, `${at}: one row`).toBeLessThanOrEqual(44);
+    expect(seen.ready, at).toBe(ready ? 1 : 0);
+    expect(seen.badges.length, at).toBeGreaterThan(0);
+    for (const badge of seen.badges) {
+      expect(overlaps(seen.strip, badge), `${at}: strip over a badge`).toBe(false);
+      for (const tile of seen.hand)
+        expect(overlaps(badge, tile), `${at}: badge over the hand`).toBe(false);
+    }
+    expect(seen.handFeet, `${at}: feet of the hand`).toEqual(seen.hand.map(() => true));
+    // The smallest windows draw tiles under 44 px; those are free from top to bottom.
+    for (const [i, tall] of seen.handTaps.entries())
+      expect(tall, `${at}: hand tile`).toBeGreaterThanOrEqual(
+        height > 320 ? 43 : Math.min(43, Math.floor(seen.hand[i]!.height) - 1),
+      );
+    expect(seen.hand.length, at).toBe(13);
+    for (const tile of seen.hand)
+      expect(overlaps(seen.strip, tile), `${at}: strip over the hand`).toBe(false);
+    for (const [i, b] of seen.buttons.entries()) {
+      const what = `${at}: ${seen.names[i]}`;
+      expect(b.x, what).toBeGreaterThanOrEqual(seen.strip.x);
+      expect(b.x + b.width, what).toBeLessThanOrEqual(seen.strip.x + seen.strip.width);
+      expect(b.height, what).toBeGreaterThanOrEqual(28);
+      expect(seen.taps[i]!.free, what).toBe(true);
+      // The shortest phones have less than 44 px under the hand: 40 of 320, 36 of 290.
+      const room = Math.floor(height * 0.127) - 1;
+      expect(seen.taps[i]!.tall, what).toBeGreaterThanOrEqual(Math.min(43, room));
+      expect(b.width, what).toBeGreaterThanOrEqual(43.9);
+      expect(seen.tapAreas[i]!.height, what).toBeGreaterThan(b.height);
+      for (const tile of seen.hand)
+        expect(overlaps(seen.tapAreas[i]!, tile), `${what} takes taps on the hand`).toBe(false);
+      for (const other of seen.buttons.slice(i + 1)) expect(overlaps(b, other), what).toBe(false);
+    }
+    expect(seen.countdown.length, at).toBe(countdown ? 1 : 0);
+    for (const bar of seen.countdown) {
+      // On the strip's edge: over neither the hand nor the tile and buttons.
+      expect(bar.y + bar.height, `${at}: countdown`).toBeLessThanOrEqual(seen.strip.y + 2.5);
+      for (const tile of seen.hand)
+        expect(overlaps(bar, tile), `${at}: countdown over the hand`).toBe(false);
+    }
+  };
+
+  const six = ['Peng', 'Chi 3·4·5', 'Chi 4·5·6', 'Chi 5·6·7', 'Gang', 'Pass'];
+  for (const { names, ...hand } of [
+    { ranks: [4, 6], ready: false, names: ['Peng', 'Chi', 'Gang', 'Pass'] },
+    { ranks: [3, 4, 6, 7], ready: false, names: six },
+    { ranks: [3, 4, 6, 7], ready: true, names: six },
+  ]) {
+    await offerClaim(page, hand);
+    for (const [width, height] of [
+      [915, 412],
+      [700, 412],
+      [667, 375],
+      [568, 320],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const what = `${names.length} options${hand.ready ? ', ready,' : ''}`;
+      await check(`${what} at ${width}x${height}`, names, hand);
+    }
+  }
+
+  // The fullest strip on the smallest screen, in the other words for the calls.
+  for (const { locale, terminology, words } of [
+    { locale: 'zh-HK', terminology: 'cantonese', words: ['碰', '上', '槓', '過'] },
+    { locale: 'zh-Hans', terminology: 'mandarin', words: ['碰', '吃', '杠', '过'] },
+    { locale: 'en', terminology: 'cantonese', words: ['Pung', 'Sheung', 'Kong', 'Pass'] },
+  ]) {
+    await page.evaluate(
+      (patch) =>
+        (
+          globalThis as unknown as {
+            __MAHJONG_TEST_GET_STATE__: () => { setSettings: (s: object) => void };
+          }
+        )
+          .__MAHJONG_TEST_GET_STATE__()
+          .setSettings(patch),
+      { locale, terminology, terminologyOverridden: true },
+    );
+    const [peng, chi, gang, pass] = words as [string, string, string, string];
+    const runs = ['3·4·5', '4·5·6', '5·6·7'].map((run) => `${chi} ${run}`);
+    await check(`${locale}, ${terminology}`, [peng, ...runs, gang, pass], { ready: true });
+  }
+
+  // Online the offer runs out, and a bar shows how soon.
+  await page.evaluate(() => {
+    const { state, setState } = (
+      globalThis as unknown as {
+        __MAHJONG_TEST_GET_STATE__: () => { state: GameState; setState: (s: GameState) => void };
+      }
+    ).__MAHJONG_TEST_GET_STATE__();
+    const now = Date.now();
+    setState({
+      ...state,
+      rules: { ...state.rules, claimHardWindowMs: 600_000 },
+      pendingClaims: {
+        discard: state.lastDiscard!,
+        deadlineMs: now,
+        hardDeadlineMs: now + 600_000,
+        submitted: {},
+      },
+    });
+  });
+  const calls = ['Pung', 'Sheung 3·4·5', 'Sheung 4·5·6', 'Sheung 5·6·7', 'Kong', 'Pass'];
+  const button = (name: string) =>
+    page.getByTestId('claim-bar').getByRole('button', { name, exact: true });
+  for (const [width, height] of [
+    [568, 320],
+    [540, 320],
+    [516, 290],
+    [480, 320],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const at = `countdown at ${width}x${height}`;
+    await check(at, calls, { ready: true, countdown: true });
+    // The words stay beside the characters.
+    for (const call of ['Pung', 'Kong', 'Pass']) await expect(button(call), at).toContainText(call);
+  }
+  // Every option still answers to its key: here the first run takes focus.
+  await page.keyboard.press('c');
+  await expect(button('Sheung 3·4·5')).toBeFocused();
+  expect(errors, 'console / page errors').toEqual([]);
+});
+
+test('a portrait claim keeps every option in the slot under the hand', async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 412, height: 700 });
+  const errors: string[] = [];
+  await startSolo(page, errors);
+  await waitForDealSettled(page);
+  /** What is wrong with the strip. `null` while there is none. */
+  const problems = (names: string[]) =>
+    page.evaluate((names) => {
+      const strip = document.querySelector('[data-testid="claim-bar"]');
+      if (!strip) return null;
+      const found: string[] = [];
+      const over = (a: DOMRect, b: DOMRect) =>
+        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      const hits = (el: Element, x: number, y: number) =>
+        el.contains(document.elementFromPoint(x, y));
+      const s = strip.getBoundingClientRect();
+      const hand = Array.from(document.querySelectorAll('[data-testid="own-hand-tile"]'));
+      const badges = Array.from(
+        document.querySelectorAll('[data-seat-badge="you"], [data-testid="ready-hand-badge"]'),
+      );
+      if (hand.length !== 13) found.push(`${hand.length} hand tiles`);
+      if (badges.length === 0) found.push('no badge');
+      if (s.left < 0 || s.right > innerWidth) found.push('strip off the screen');
+      for (const el of badges)
+        if (over(s, el.getBoundingClientRect())) found.push('strip over a badge');
+      const buttons = Array.from(strip.querySelectorAll('[role="button"], button'));
+      const labels = buttons.map((el) => el.getAttribute('aria-label')!);
+      if ([...labels].sort().join() !== [...names].sort().join()) found.push(labels.join());
+      for (const [i, tile] of hand.entries()) {
+        const r = tile.getBoundingClientRect();
+        if (over(s, r)) found.push(`strip over hand tile ${i}`);
+        if (!hits(tile, r.left + r.width / 2, r.bottom - 1)) found.push(`foot of hand tile ${i}`);
+      }
+      const rows = new Set(buttons.map((el) => Math.round(el.getBoundingClientRect().top / 20)));
+      for (const [i, el] of buttons.entries()) {
+        const r = el.getBoundingClientRect();
+        const inside =
+          r.left >= s.left && r.right <= s.right && r.top >= s.top && r.bottom <= s.bottom;
+        if (!inside || r.width < 43.9) found.push(`${labels[i]} does not fit`);
+        for (const x of [r.left + 6, r.right - 6])
+          for (const y of [r.top + 6, r.bottom - 6])
+            if (!hits(el, x, y)) found.push(`${labels[i]} is covered`);
+        let tall = 0;
+        for (let y = 0.5; y < innerHeight; y++) if (hits(el, r.left + r.width / 2, y)) tall++;
+        // Two rows are low, and take taps past their edges.
+        if (tall < (rows.size > 1 ? 42 : 34)) found.push(`${labels[i]} takes ${tall} px`);
+      }
+      return found;
+    }, names);
+
+  const six = ['Peng', 'Chi 3·4·5', 'Chi 4·5·6', 'Chi 5·6·7', 'Gang', 'Pass'];
+  for (const { names, ...hand } of [
+    { ranks: [1], ready: false, names: ['Peng', 'Gang', 'Pass'] },
+    { ranks: [4, 6], ready: false, names: ['Peng', 'Chi', 'Gang', 'Pass'] },
+    { ranks: [3, 4, 6, 7], ready: true, faanMin: 0 as const, names: ['Win', 'Pass'] },
+    { ranks: [3, 4, 6, 7], ready: true, names: six },
+  ]) {
+    await offerClaim(page, hand);
+    for (const [width, height] of [
+      [320, 568],
+      [360, 640],
+      [390, 844],
+      [412, 700],
+      [412, 915],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect
+        .poll(() => problems(names), {
+          message: `${names.join()} at ${width}x${height}`,
+          timeout: 20_000,
+        })
+        .toEqual([]);
+    }
+  }
+
+  // The longest words on the smallest phone, against the clock.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.evaluate(() => {
+    const { state, setState, setSettings } = (
+      globalThis as unknown as {
+        __MAHJONG_TEST_GET_STATE__: () => {
+          state: GameState;
+          setState: (s: GameState) => void;
+          setSettings: (s: object) => void;
+        };
+      }
+    ).__MAHJONG_TEST_GET_STATE__();
+    setSettings({ terminology: 'cantonese', terminologyOverridden: true });
+    const now = Date.now();
+    setState({
+      ...state,
+      rules: { ...state.rules, claimHardWindowMs: 600_000 },
+      pendingClaims: {
+        discard: state.lastDiscard!,
+        deadlineMs: now,
+        hardDeadlineMs: now + 600_000,
+        submitted: {},
+      },
+    });
+  });
+  const calls = ['Pung', 'Sheung 3·4·5', 'Sheung 4·5·6', 'Sheung 5·6·7', 'Kong', 'Pass'];
+  await expect.poll(() => problems(calls), { timeout: 20_000 }).toEqual([]);
+  const bar = (await page.getByTestId('claim-countdown').boundingBox())!;
+  for (const tile of await handTileBoxes(page)) expect(overlaps(bar, tile)).toBe(false);
+  expect(errors, 'console / page errors').toEqual([]);
+});
+
 test('the glass result card keeps the save-replay chip in the action row, not the seal corner', async ({
   page,
 }) => {

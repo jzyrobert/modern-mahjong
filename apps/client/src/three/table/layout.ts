@@ -118,8 +118,8 @@ export const WALL_STAGGER = 2.0;
  * around the wall can give: the in-swinging half stays 0.03 off the
  * portrait river's third row (7.92, `riverMetrics(1.36)`) thanks to
  * `WALL_YAW_LIFT`, and the out-swinging half is what the portrait side
- * rows (`SIDE_SEAT_OUT_PORTRAIT`), the far row (`FAR_SEAT_OUT`) and the
- * held hand's melds (`OWN_MELD_Z_HELD`) step out for.
+ * rows (`SIDE_SEAT_OUT_PORTRAIT`) and the far row (`FAR_SEAT_OUT`) step
+ * out for; the held hand's melds lie on the rail (`OWN_MELD_Z_HELD`).
  */
 export const WALL_YAW = (2.5 * Math.PI) / 180;
 /**
@@ -410,31 +410,18 @@ export const HELD_ROW_UNITS = (HELD_ROW_MAX - 1) * HAND_PITCH + TILE_W + DRAWN_G
 export const HELD_ROW_GAP = 0.55;
 /** Depth step between the held rows (the back row sits a little further). */
 export const HELD_ROW_DEPTH = 0.3;
-/** Right edge of the user's flat melds when the hand is held off-table. */
-export const OWN_MELD_RIGHT = 10.7;
+/**
+ * Right edge of the user's flat melds when the hand is held off-table: the
+ * least that keeps ≈ 9 px to the screen's edge on the 70° tall phones, whose
+ * frame crops the rail's corners.
+ */
+export const OWN_MELD_RIGHT = 10.4;
 /**
  * Scale of the user's flat melds while the hand is held off the table
  * (phone portrait). At 1× a meld tile projects to ~30 px there — barely
- * legible under the near rail's shadow; 1.3× brings it to ~39 px while
- * the group (z 9.97–11.73 on `OWN_MELD_Z_HELD`) still clears the near
- * wall's yawed end (9.88) and the rail (11.9).
+ * legible; 1.3× brings it to ~39 px.
  */
 export const OWN_MELD_SCALE_HELD = 1.3;
-/**
- * Rack line of the user's flat melds while the hand is held. `MELD_Z`
- * put the 1.3× group's inner edge at 9.62, 0.14 off a straight near
- * wall; the yawed wall's overhanging end swings out to 9.88
- * (`WALL_OVERHANG_OUTER`) exactly where the right-aligned group lies,
- * so the group steps 0.45 toward the camera: inner edge 10.07 (0.19 of
- * felt to the stack — 0.35 left 0.09, round-4 residual), outer edge
- * 11.83, 0.07 inside the felt edge. The near side of the group is
- * behind the near rail's silhouette from every portrait camera anyway
- * (the rail's top edge hides the felt from ≈ 11.54 on a 412×700 phone,
- * 11.74 on the tall one), so the trade is 3 px of felt at the wall's
- * foot for 2 px between the group's top face and the rail on the tall
- * phone. `match-own-meld-near-wall` shoots it.
- */
-export const OWN_MELD_Z_HELD = MELD_Z + 0.45;
 /**
  * Felt the portrait river zoom's frame keeps beyond the rivers' far
  * edges on each side (`cameraPresets.ZOOM_X_HALF_MIN` = the portrait
@@ -778,7 +765,7 @@ export interface LayoutOptions extends HandOrderOptions {
   /**
    * Phone portrait: lay the user's hand out in this near-camera frame
    * (two standing rows) instead of on the table edge, and put their
-   * exposed melds flat on the felt in front of them.
+   * exposed melds flat on the near rail (`OWN_MELD_Z_HELD`).
    */
   heldHand?: HeldHandFrame | null | undefined;
   /**
@@ -786,7 +773,7 @@ export interface LayoutOptions extends HandOrderOptions {
    * a shelf row just past their river (`zoomMeldShelf`) instead of at
    * `OWN_MELD_Z_HELD`. The plan-view zoom pins the near river's last
    * row above the held hand, so anything nearer the camera than that
-   * row (the rack line, 9.97–11.73) lies under the hand on screen —
+   * row (the near rail) lies under the hand on screen —
    * round-FB5 ("when zooming in, the hand tiles hide the peng / chi
    * tiles"). The camera frames the shelf (`riverZoomFrameFor`'s
    * `shelfDepth`), so the group sits between the river block and the
@@ -1216,8 +1203,7 @@ export function computeLayout(state: GameState, me: Seat, opts: LayoutOptions): 
         : -1;
     if (isMe && opts.heldHand) {
       // Phone portrait: the concealed hand is held near the camera and
-      // the exposed melds lie flat on the felt, right-aligned in the
-      // row the hand would otherwise occupy.
+      // the exposed melds lie flat on the near rail, right-aligned.
       for (const slot of heldHandSlots(hand, drawnIdx, opts.heldHand, seat))
         put(layout, { ...slot, back: opts.concealOwn === true });
       const widthAt1 = meldGroupsWidth(melds);
@@ -1246,6 +1232,8 @@ export function computeLayout(state: GameState, me: Seat, opts: LayoutOptions): 
           OWN_MELD_Z_HELD,
           OWN_MELD_RIGHT - meldsWidth,
           OWN_MELD_SCALE_HELD,
+          RAIL_TOP,
+          KONG_TOP_STEP_HELD,
         );
       }
       // River below still applies.
@@ -1400,7 +1388,7 @@ export interface ZoomMeldShelf {
  * right-aligned `SHELF_MARGIN` inside the block's right edge (its
  * half-width — the river's far edge + `ZOOM_BLOCK_PAD` for the
  * reserved three-row block, the frame's half-width at the tight scale),
- * at `OWN_MELD_SCALE_HELD` (1.3×, the held hand's felt melds) unless
+ * at `OWN_MELD_SCALE_HELD` (1.3×, the held hand's melds) unless
  * the row at that scale is wider than the block minus its margins, in
  * which case the scale shrinks to fit (four turned-tile melds land at
  * ~1.1× in the reserved block). `depth` is the felt the shelf takes
@@ -1445,8 +1433,10 @@ export function zoomMeldShelf(
 
 /**
  * Lays a seat's meld groups left→right from `left` (owner's frame) on the
- * rack line `meldZ`; returns the cursor after the last group (the trailing
- * group gap excluded).
+ * rack line `meldZ`, on a surface `baseY` above the felt; returns the cursor
+ * after the last group (the trailing group gap excluded). `kongTopStep` turns
+ * every kong's fourth tile across the row and steps it that far toward the
+ * owner (tile widths); without it the tile lies square on the one below.
  */
 function placeMelds(
   layout: Layout,
@@ -1457,6 +1447,8 @@ function placeMelds(
   meldZ: number,
   left: number,
   scale = 1,
+  baseY = 0,
+  kongTopStep = 0,
 ): number {
   let cursor = left;
   melds.forEach((m, mi) => {
@@ -1464,17 +1456,18 @@ function placeMelds(
     let idx = 0;
     for (const ms of m.tiles) {
       const lx = groupLeft + ms.dx * scale;
-      const [x, z] = toWorld(rel, lx, meldZ);
+      const stepped = ms.stacked && kongTopStep > 0;
+      const [x, z] = toWorld(rel, lx, meldZ + (stepped ? kongTopStep * scale : 0));
       put(layout, {
         id: tileId(ms.tile),
         zone: 'meld',
         seat,
         rel,
         x,
-        y: (FLAT_Y + (ms.stacked ? TILE_D : 0)) * scale,
+        y: baseY + (FLAT_Y + (ms.stacked ? TILE_D : 0)) * scale,
         z,
         base: ms.faceDown ? 'flatDown' : 'flatUp',
-        yaw: yaw + (ms.rotated ? Math.PI / 2 : 0),
+        yaw: yaw + (ms.rotated || stepped ? Math.PI / 2 : 0),
         tilt: 0,
         back: ms.faceDown,
         index: mi * 4 + idx++,
@@ -1526,6 +1519,28 @@ function placeStandingMelds(
 
 /** Top of the wood rail (its box is centred `RAIL_H / 2 − 0.02` up). */
 export const RAIL_TOP = RAIL_H - 0.02;
+/**
+ * Centre line of the user's flat melds while the hand is held (phone
+ * portrait): on the near rail, 0.1 past its centre line. They don't fit on
+ * the felt. The strip between the near wall's yawed tip
+ * (`WALL_OVERHANG_OUTER` 9.88) and the rail (11.9) is 2.02 deep, a 1.3×
+ * tile takes 1.77 of it, and its top face casts ≈ 0.6 more toward the wall
+ * from the 50–55° cameras of short phones, over the wall's foot. Up here
+ * (z 11.67–13.43) a tile's middle rests on the wood and its ends overhang by
+ * 0.23 and 0.43. The near edge projects 1–5 px below the rail's own, so the
+ * apron still parts it from the held hand.
+ * `match-own-meld-near-wall` shoots it.
+ */
+export const OWN_MELD_Z_HELD = FELT_HALF + RAIL_WIDTH / 2 + 0.1;
+/**
+ * Step toward the player of a kong's fourth tile on the near rail, tile
+ * widths at scale 1. Square on the tile below, its top face reached over the
+ * wall's foot on the shortest phones. It lies across the row there, also on
+ * a concealed kong: left lengthways that one would need half as much again
+ * and then come too near the held hand on tall phones. Two thirds of it still rest on the tile
+ * below, and the two together balance over the rail's flat top.
+ */
+export const KONG_TOP_STEP_HELD = 0.32;
 /**
  * Centre line (owner's frame) of melds stood on the far rail — see
  * `LayoutOptions.farMeldsOnRail`. On the rail's inner half (0.35 past
@@ -1767,10 +1782,8 @@ export const CHIP_HEEL_OVERLAP = 0.55;
  *   heel's left edge (`CHIP_HEEL_OVERLAP` = the chip's radius − 0.01):
  *   0.62 of felt to the left wall's tip (inner face −8.48, standing to
  *   `WALL_END` 10.76 — its top face projects *outward*, away from the
- *   chip), 1.0 to the near rail (11.9), and clear of the held hand's
- *   right-aligned melds up to three groups (left edge −3.4) or four
- *   concealed gangs (−6.4); four claimed melds (a fully open hand
- *   waiting on its pair, 18.9 wide) reach −8.25 and lie over it.
+ *   chip), 1.0 to the near rail (11.9), where the held hand's melds lie
+ *   (`OWN_MELD_Z_HELD`).
  */
 export function dealerChipLocal(riverScale: number, chipRadius: number): [number, number] {
   const m = riverMetrics(riverScale);
@@ -1781,6 +1794,22 @@ export function dealerChipLocal(riverScale: number, chipRadius: number): [number
   const heelEdge = heelX - WALL_ALONG_HALF;
   const heelOuter = heelZ + WALL_ACROSS_HALF;
   return [heelEdge - CHIP_HEEL_OVERLAP, heelOuter + CHIP_FRONT_GAP + chipRadius];
+}
+
+/**
+ * The user's dealer chip once a fourth meld covers its corner spot from the
+ * phone cameras (`ownChipOnRail`): centred across the near rail, resting on
+ * `RAIL_TOP`, left of the widest row there is (four claimed sets end at
+ * x −8.55).
+ */
+export const CHIP_RAIL_SPOT: readonly [number, number] = [-9.6, FELT_HALF + RAIL_WIDTH / 2];
+/** Three melds end 3 units right of the corner spot; a fourth runs past it. */
+const CHIP_RAIL_MELDS = 4;
+
+/** Whether the user's own dealer chip leaves the felt for `CHIP_RAIL_SPOT`:
+ *  only with the hand held, whose melds share that rail. */
+export function ownChipOnRail(state: GameState, me: Seat, handHeld: boolean): boolean {
+  return handHeld && state.dealer === me && state.melds[me].length >= CHIP_RAIL_MELDS;
 }
 
 /**

@@ -42,7 +42,9 @@ import { useMenuOccluder } from './useMenuOccluder';
  * Landscape: an identity row, then a title column on the left (the
  * 3D rack + dice render under it) with the cards + rows in a denser
  * grid on the right; Tutorial / LAN open glass sheets because the
- * inline expansion is taller than a 412 px viewport.
+ * inline expansion is taller than a 412 px viewport. The narrowest
+ * landscape phones put the title above the cards and leave out the rack
+ * (`landscapeStacks`).
  *
  * Phone cards use `borderRadius: 12` as an inline style — the
  * lobby-layout spec walks up from each row title to its 12 px-radius
@@ -56,10 +58,58 @@ const LANDSCAPE_LABELS_MIN_W = 820;
  * only while each gets at least this: icon swatch + gaps + chevron take
  * ~90 px, and "LAN / offline" needs ~90 more. A 700 px-wide phone's
  * ~440 px card column split three ways gave each 141 px and broke
- * "Replays" mid-word (round-6 menu critic); there the third row wraps
- * to a full-width second line.
+ * "Replays" mid-word (round-6 menu critic). Where the rows get less
+ * they drop the swatch and the chevron (`SecondaryRow`'s `tight`), and
+ * below `LANDSCAPE_TIGHT_ROW_MIN_W` the third row wraps to a
+ * full-width second line.
  */
 const LANDSCAPE_ROW_MIN_W = 184;
+/** What a 640 px phone leaves each of its three rows. */
+const LANDSCAPE_TIGHT_ROW_MIN_W = 124;
+/** Under these a tight row also trims its icon and padding (`trim`), then
+ *  drops the icon (`narrow`). "LAN / offline" stays on one line that way: it
+ *  is 98 px wide in DejaVu Sans, which many Linux browsers fall back to. */
+const LANDSCAPE_TRIM_ROW_MAX_W = 144;
+const LANDSCAPE_NARROW_ROW_MAX_W = 132;
+/** Landscape page padding, title column and the gaps beside it. */
+const LANDSCAPE_PAD = 12;
+const LANDSCAPE_ROW_GAP = 10;
+
+/** The title column's least width. The narrower one just holds the title and
+ *  its seal, and gives a 667 px phone's three rows one line. */
+function landscapeTitleMinWidth(viewportWidth: number): number {
+  return viewportWidth < 700 ? 212 : 220;
+}
+
+/** Whether a sideways phone is too narrow for two cards beside the title. The
+ *  title and course link then share a line above them, without the rack, so
+ *  Play vs bots and Quick Match both show on a 320 px tall screen. */
+export function landscapeStacks(viewportWidth: number): boolean {
+  return viewportWidth < 640;
+}
+
+/** How the landscape secondary rows share one line. `tight` rows drop their
+ *  swatches and chevrons, as a second line pushes the footer off a 412 px tall
+ *  screen. `trim` ones (up to about 700 px) have a smaller icon and less
+ *  padding. `narrow` ones (640 to 663 px) have no icon, and the gaps above
+ *  them close up to keep them on a 360 px tall screen. */
+function landscapeRowFit(viewportWidth: number): {
+  tight: boolean;
+  trim: boolean;
+  narrow: boolean;
+} {
+  const page = viewportWidth - 2 * LANDSCAPE_PAD;
+  const cards = landscapeStacks(viewportWidth)
+    ? page
+    : page - Math.max(landscapeTitleMinWidth(viewportWidth), page * 0.3) - 12;
+  const row = (cards - 2 * LANDSCAPE_ROW_GAP) / 3;
+  const tight = row >= LANDSCAPE_TIGHT_ROW_MIN_W && row < LANDSCAPE_ROW_MIN_W;
+  return {
+    tight,
+    trim: tight && row < LANDSCAPE_TRIM_ROW_MAX_W,
+    narrow: tight && row < LANDSCAPE_NARROW_ROW_MAX_W,
+  };
+}
 
 /**
  * Portrait hero band height: the slot under the title block that the
@@ -128,6 +178,13 @@ export function MobileLobby({
     isLandscape,
     r,
   );
+  const stacked = isLandscape && landscapeStacks(width);
+  const rowFit = landscapeRowFit(width);
+  const tightRows = isLandscape && rowFit.tight;
+  const trimRows = isLandscape && rowFit.trim;
+  const narrowRows = isLandscape && rowFit.narrow;
+  const rowIconSize = trimRows ? 14 : 18;
+  const rowCell = tightRows ? LANDSCAPE_TIGHT_ROW_CELL : LANDSCAPE_ROW_CELL;
   const tutorialExpanded = !isLandscape && expandedRow === 'tutorial';
   const lanExpanded = !isLandscape && expandedRow === 'lan';
   const tutorialSubtitle = isLandscape
@@ -153,11 +210,14 @@ export function MobileLobby({
 
   const tutorialRow = (
     <SecondaryRow
-      icon={<TutorialIcon color={MENU.text} size={18} />}
+      icon={<TutorialIcon color={MENU.text} size={rowIconSize} />}
       title={t.tutorial}
       subtitle={tutorialSubtitle}
       onPress={() => toggle('tutorial')}
       expanded={isLandscape ? undefined : tutorialExpanded}
+      tight={tightRows}
+      trim={trimRows}
+      narrow={narrowRows}
       testID="mode-tutorial"
     >
       {tutorialBody}
@@ -165,11 +225,14 @@ export function MobileLobby({
   );
   const lanRow = (
     <SecondaryRow
-      icon={<WifiIcon color={MENU.text} size={18} />}
+      icon={<WifiIcon color={MENU.text} size={rowIconSize} />}
       title={t.lanOffline}
       subtitle={lanSubtitle}
       onPress={() => toggle('lan')}
       expanded={isLandscape ? undefined : lanExpanded}
+      tight={tightRows}
+      trim={trimRows}
+      narrow={narrowRows}
       testID="mode-lan"
     >
       {lanBody}
@@ -177,10 +240,13 @@ export function MobileLobby({
   );
   const replaysRow = (
     <SecondaryRow
-      icon={<PlayIcon color={MENU.text} size={18} />}
+      icon={<PlayIcon color={MENU.text} size={rowIconSize} />}
       title={t.replays}
       subtitle={replaySubtitle}
       onPress={() => router.push('/replays')}
+      tight={tightRows}
+      trim={trimRows}
+      narrow={narrowRows}
       testID="mode-replays"
     />
   );
@@ -222,7 +288,7 @@ export function MobileLobby({
           // `flexGrow: 1` + the spacer below pin the credit line to the
           // bottom-right corner, clear of the hero fan + dice that sit
           // under the title column (`heroAnchor` → x ≈ 0.16, y ≈ 0.58).
-          contentContainerStyle={{ padding: 12, paddingBottom: 12, flexGrow: 1 }}
+          contentContainerStyle={{ padding: LANDSCAPE_PAD, paddingBottom: 8, flexGrow: 1 }}
         >
           <View
             role="banner"
@@ -267,42 +333,61 @@ export function MobileLobby({
             )}
             <FullscreenPrompt inline />
           </View>
-          <Main style={{ flexDirection: 'row', gap: 12, alignItems: 'stretch', marginTop: 10 }}>
+          <Main
+            style={{
+              flexDirection: stacked ? 'column' : 'row',
+              gap: stacked ? 10 : 12,
+              alignItems: 'stretch',
+              marginTop: narrowRows ? 6 : 10,
+            }}
+          >
             {/* Title column stretches to the card stack's height; the
                   slot under the title is the hero band the 3D rack +
                   dice (or the classic fan) are fitted into. */}
-            <View style={{ width: '30%', minWidth: 220, paddingLeft: 4, paddingTop: 6, gap: 8 }}>
+            <View
+              style={
+                stacked
+                  ? { flexDirection: 'row', alignItems: 'center', paddingLeft: 4, gap: 12 }
+                  : {
+                      width: '30%',
+                      minWidth: landscapeTitleMinWidth(width),
+                      paddingLeft: 4,
+                      paddingTop: 6,
+                      gap: 8,
+                    }
+              }
+            >
               <TitleBlock size="sm" align="left" tagline={false} />
-              <LearnMahjongCta compact />
+              <View style={stacked ? { flex: 1, minWidth: 0 } : undefined}>
+                <LearnMahjongCta compact />
+              </View>
               {/* Bounds unused vertical space when the rack is width-limited on landscape phones. */}
-              <HeroBandSlot style={{ flex: 1, minHeight: 120, maxHeight: 236 }} />
+              {stacked ? null : (
+                <HeroBandSlot style={{ flex: 1, minHeight: 120, maxHeight: 236 }} />
+              )}
             </View>
-            <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
+            <View
+              style={stacked ? { gap: 10 } : { flex: 1, minWidth: 0, gap: narrowRows ? 6 : 10 }}
+            >
               {noticeBanner}
               <Reveal index={0}>
-                <View
-                  style={{
-                    flexDirection: width < 640 ? 'column' : 'row',
-                    gap: 10,
-                    alignItems: 'stretch',
-                  }}
-                >
+                <View style={{ flexDirection: 'row', gap: 10, alignItems: 'stretch' }}>
                   {practiceCard}
                   {onlineCard}
                 </View>
               </Reveal>
               <Reveal index={1}>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                  <View style={LANDSCAPE_ROW_CELL}>{tutorialRow}</View>
-                  <View style={LANDSCAPE_ROW_CELL}>{lanRow}</View>
-                  <View style={LANDSCAPE_ROW_CELL}>{replaysRow}</View>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: LANDSCAPE_ROW_GAP }}>
+                  <View style={rowCell}>{tutorialRow}</View>
+                  <View style={rowCell}>{lanRow}</View>
+                  <View style={rowCell}>{replaysRow}</View>
                 </View>
               </Reveal>
               {lobby ? <LobbyPreview lobby={lobby} matchCode={null} /> : null}
             </View>
           </Main>
           <View style={{ flex: 1 }} />
-          <Footer compact align="right" />
+          <Footer compact inline align="right" />
         </ScrollView>
         {modals}
       </>
@@ -351,6 +436,8 @@ export function MobileLobby({
 /** A landscape secondary row's cell: grows to share the line, wraps
  *  below `LANDSCAPE_ROW_MIN_W`. */
 const LANDSCAPE_ROW_CELL = { flexGrow: 1, flexBasis: LANDSCAPE_ROW_MIN_W, minWidth: 0 } as const;
+/** Three equal cells on one line (`landscapeRowFit`). */
+const LANDSCAPE_TIGHT_ROW_CELL = { flex: 1, minWidth: 0 } as const;
 
 // ─── App bar (portrait) ─────────────────────────────────────────────
 
@@ -474,6 +561,13 @@ interface SecondaryRowProps {
   onPress: () => void;
   testID: string;
   expanded?: boolean | undefined;
+  /** A third of a narrow line: a bare icon, no chevron, and a subtitle that
+   *  may take a second line. */
+  tight?: boolean;
+  /** With `tight`: less padding at the sides. */
+  trim?: boolean;
+  /** With `trim`: no icon, and down to a 44 px target. */
+  narrow?: boolean;
   children?: ReactNode;
 }
 
@@ -487,6 +581,9 @@ function SecondaryRow({
   onPress,
   testID,
   expanded,
+  tight = false,
+  trim = false,
+  narrow = false,
   children,
 }: SecondaryRowProps) {
   const { m } = useI18n();
@@ -501,17 +598,17 @@ function SecondaryRow({
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 10,
-          paddingHorizontal: 10,
-          paddingVertical: 6,
-          minHeight: 48,
+          gap: trim ? 4 : tight ? 6 : 10,
+          paddingHorizontal: narrow ? 6 : trim ? 4 : tight ? 8 : 10,
+          paddingVertical: narrow ? 3 : 6,
+          minHeight: narrow ? 44 : 48,
           borderRadius: PHONE_RADIUS,
           backgroundColor: pressed ? MENU.fillHi : 'transparent',
           ...HOVER_TRANSITION,
           transform: [{ scale: pressed ? 0.98 : 1 }],
         })}
       >
-        <IconSwatch icon={icon} size={30} />
+        {narrow ? null : tight ? icon : <IconSwatch icon={icon} size={30} />}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text
             style={[
@@ -523,14 +620,16 @@ function SecondaryRow({
           </Text>
           <Text
             style={[TYPE.cardSubtitle, { fontSize: 12, lineHeight: 16, marginTop: 1 }]}
-            numberOfLines={expanded ? 2 : 1}
+            numberOfLines={expanded || tight ? 2 : 1}
           >
             {subtitle}
           </Text>
         </View>
-        <View style={{ transform: [{ rotate: expanded ? '90deg' : '0deg' }] }}>
-          <ChevronRightIcon size={11} color={MENU.text4} />
-        </View>
+        {tight ? null : (
+          <View style={{ transform: [{ rotate: expanded ? '90deg' : '0deg' }] }}>
+            <ChevronRightIcon size={11} color={MENU.text4} />
+          </View>
+        )}
       </Pressable>
       {expanded ? (
         <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12, gap: 12 }}>

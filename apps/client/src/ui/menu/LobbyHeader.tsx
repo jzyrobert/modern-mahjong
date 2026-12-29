@@ -25,6 +25,16 @@ interface TitleBlockProps {
 const HEADING_SIZE = { lg: 52, md: 32, sm: 21 } as const;
 
 /**
+ * Beside the cards on a sideways phone, the title column is 30% of the page
+ * and holds the title and its seal at full size only from 798 px. Below 640 px
+ * the title has a line to itself. The wider serif that stands in for Georgia
+ * (DejaVu Serif) sets the width.
+ */
+function isTightColumn(size: 'lg' | 'md' | 'sm', viewportWidth: number): boolean {
+  return size === 'sm' && viewportWidth >= 640 && viewportWidth < 798;
+}
+
+/**
  * Legibility for the title copy: the hero is laid out *below* the
  * measured title block (`HeroBandSlot`) and the drift field keeps out
  * from under it, so the ground behind the copy is the void; a shadow
@@ -43,6 +53,7 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
   const { width } = useWindowDimensions();
   // Leave space for the seal even on a 320 px handset.
   const h = Math.min(HEADING_SIZE[size], Math.floor((width - 72) / 8.8));
+  const tight = isTightColumn(size, width);
   const mark = size === 'lg' ? 16 : size === 'md' ? 13 : 10;
   const center = align === 'center';
   // Solid occluder: the 3D drift field fades out under the heading.
@@ -79,6 +90,8 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
             heading(h),
             TITLE_SHADOW,
             { flexShrink: 1, lineHeight: Math.round(h * 1.15) },
+            // The line keeps its height, so nothing below it moves.
+            tight ? { fontSize: 19, letterSpacing: -0.3 } : null,
             center ? { textAlign: 'center' } : null,
           ]}
         >
@@ -216,13 +229,29 @@ export function IdentityPill({
             color: MENU.text,
             flex: 1,
             minWidth: 0,
-            padding: 0,
-            ...(Platform.OS === 'web' && !focused ? { textOverflow: 'ellipsis' } : {}),
+            // Takes taps over the pill's full height. The margins give back
+            // what that and the room for the focus ring add to the layout.
+            height: 44,
+            marginVertical: -5,
+            paddingVertical: 0,
+            paddingHorizontal: 4,
+            marginHorizontal: -4,
+            ...(Platform.OS === 'web'
+              ? {
+                  // The page's focus ring, inside the box and without its dark
+                  // surround, which would lie over the pill's edge and the avatar.
+                  outlineOffset: -4,
+                  clipPath: 'inset(0)',
+                  ...(!focused ? { textOverflow: 'ellipsis' } : {}),
+                }
+              : {}),
           },
         ]}
       />
       <TouchTarget
-        slop={{ top: 8, bottom: 8, right: 6 }}
+        // 32 px and drawn after the name: fills the gap beside it and the
+        // pill's edge, which makes 44 px each way.
+        slop={{ top: 6, bottom: 6, left: 5, right: 7 }}
         {...webBlurGuard}
         onPress={onToggle}
         accessibilityRole="button"
