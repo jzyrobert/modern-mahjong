@@ -153,7 +153,8 @@ describe('sound SFX layer', () => {
         .mockResolvedValueOnce(undefined);
       const { sound } = await loadSound(true);
 
-      sound.playTileClick();
+      // Dice: with `Math.random` pinned they repeat one source, which a tile never does.
+      sound.playDiceRoll();
       await Promise.resolve();
       await Promise.resolve();
       expect(setAudioModeMock).toHaveBeenCalledTimes(1);
@@ -161,13 +162,13 @@ describe('sound SFX layer', () => {
       expect(warnSpy).toHaveBeenCalledTimes(1);
 
       // Reusing the pooled player retries setAudioModeAsync because the failure reset the latch.
-      sound.playTileClick();
+      sound.playDiceRoll();
       await Promise.resolve();
       expect(setAudioModeMock).toHaveBeenCalledTimes(2);
       expect(createAudioPlayerMock).toHaveBeenCalledTimes(1);
 
       // Once it succeeds, subsequent cues do not re-call setAudioModeAsync.
-      sound.playTileClick();
+      sound.playDiceRoll();
       await Promise.resolve();
       expect(setAudioModeMock).toHaveBeenCalledTimes(2);
     } finally {
@@ -187,19 +188,103 @@ describe('sound SFX layer', () => {
     expect(first.play).toHaveBeenCalledTimes(1);
     expect(first.volume).toBe(1);
 
-    // Second call with same source reuses the pooled player instead of re-creating.
-    sound.playTileClick();
-    expect(createAudioPlayerMock).toHaveBeenCalledTimes(1);
+    // The other three clacks get a player each. The next round reuses all four.
+    for (let i = 0; i < 3; i++) sound.playTileClick();
+    expect(createAudioPlayerMock).toHaveBeenCalledTimes(4);
+    for (let i = 0; i < 4; i++) sound.playTileClick();
+    expect(createAudioPlayerMock).toHaveBeenCalledTimes(4);
     await Promise.resolve();
-    expect(first.play).toHaveBeenCalledTimes(2);
+    for (const tile of createdPlayers) {
+      expect(tile.play).toHaveBeenCalledTimes(2);
+      expect(tile.seekTo.mock.calls).toEqual([[0], [0]]);
+      expect(tile.volume).toBe(1);
+    }
 
     // Dice roll scales volume to 0.7 and uses a separate source entry.
     sound.playDiceRoll();
-    expect(createAudioPlayerMock).toHaveBeenCalledTimes(2);
-    const dice = createdPlayers[1]!;
+    expect(createAudioPlayerMock).toHaveBeenCalledTimes(5);
+    const dice = createdPlayers[4]!;
     await Promise.resolve();
     expect(dice.volume).toBe(0.7);
     expect(dice.play).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the order of the tile clacks', () => {
+    /** The source that `play` sounds. Every cue rewinds its player once. */
+    function heard(play: () => void): unknown {
+      const rewinds = () => createdPlayers.map((player) => player.seekTo.mock.calls.length);
+      const before = rewinds();
+      play();
+      const played = createdPlayers.filter(
+        (player, i) => player.seekTo.mock.calls.length > (before[i] ?? 0),
+      );
+      expect(played).toHaveLength(1);
+      return played[0]!.source;
+    }
+
+    it.each([
+      ['always the first', () => 0],
+      ['always the middle', () => 0.5],
+      ['always the last', () => 0.999999],
+      ['varied', (i: number) => (i * 0.618034) % 1],
+    ])('plays all four in each round and none twice running: %s', async (_name, random) => {
+      const { sound } = await loadSound(true);
+      let draws = 0;
+      vi.mocked(Math.random).mockImplementation(() => random(draws++));
+      const order = Array.from({ length: 40 }, () => heard(sound.playTileClick));
+
+      expect(draws).toBe(40);
+      expect(new Set(order).size).toBe(4);
+      for (let i = 0; i < order.length; i += 4) {
+        expect(new Set(order.slice(i, i + 4)).size, `round ${i / 4}`).toBe(4);
+      }
+      for (let i = 1; i < order.length; i++) expect(order[i], `clack ${i}`).not.toBe(order[i - 1]);
+    });
+
+    it('can start a round with any clack but the last one heard', async () => {
+      const { sound } = await loadSound(true);
+      const round = Array.from({ length: 4 }, () => heard(sound.playTileClick));
+      const last = round[3];
+      const starts = new Set<unknown>();
+      // Three choices are open at the start of a round. Each next round ends on `last` again.
+      for (const choice of [0, 0.4, 0.8]) {
+        vi.mocked(Math.random).mockReturnValueOnce(choice);
+        const next = Array.from({ length: 4 }, () => heard(sound.playTileClick));
+        starts.add(next[0]);
+        expect(next[3]).toBe(last);
+      }
+      expect(starts).toEqual(new Set(round.slice(0, 3)));
+    });
+
+    it('is not moved on by muted clacks or by other cues', async () => {
+      const clacks = async (between: (loaded: Awaited<ReturnType<typeof loadSound>>) => void) => {
+        vi.resetModules();
+        createdPlayers.length = 0;
+        const loaded = await loadSound(true);
+        return Array.from({ length: 9 }, () => {
+          const source = heard(loaded.sound.playTileClick);
+          between(loaded);
+          return source;
+        });
+      };
+      const plain = await clacks(() => {});
+      const muted = await clacks(({ useGame, sound }) => {
+        useGame.getState().setSettings({ sound: false });
+        const players = createdPlayers.length;
+        vi.mocked(Math.random).mockClear();
+        for (let i = 0; i < 3; i++) sound.playTileClick();
+        expect(Math.random).not.toHaveBeenCalled();
+        expect(createdPlayers).toHaveLength(players);
+        useGame.getState().setSettings({ sound: true });
+      });
+      const mixed = await clacks(({ sound }) => {
+        sound.playDiceRoll();
+        sound.playClaimChime();
+        sound.playTimerTick();
+      });
+      expect(muted).toEqual(plain);
+      expect(mixed).toEqual(plain);
+    });
   });
 
   it('swallows expo-audio creation and playback errors without throwing', async () => {

@@ -7,9 +7,9 @@ import { useGame } from './state/game';
  * lighter UI cues when an `AudioContext` is available). We expose six
  * cues:
  *
- *   - `playTileClick()`   — random `mahjong_tile_*.mp3`. Fired on every
- *     discard and on a successful chi/peng/gang claim (the wooden
- *     "clack" of a tile landing).
+ *   - `playTileClick()`   — `mahjong_tile_*.mp3`, all four in a random
+ *     order before any comes again. Fired on every discard and on a
+ *     successful chi/peng/gang claim (the wooden "clack" of a tile landing).
  *   - `playDiceRoll()`    — random `roll_two_dice_*.mp3`. Fired when the
  *     opening-rolls dice ceremony surfaces at the start of a hand.
  *   - `startShuffle()`    — random 2 s slice of
@@ -122,9 +122,12 @@ const oneShotPool = new Map<number, AudioPlayer>();
 // audio players eagerly.
 function playOneShot(sources: number[], volume = 1): void {
   if (!soundEnabled()) return;
-  const pick = sources[Math.floor(Math.random() * sources.length)];
-  if (pick === undefined) return;
-  const player = getOrCreatePlayer(oneShotPool, pick);
+  playSource(sources[Math.floor(Math.random() * sources.length)], volume);
+}
+
+function playSource(source: number | undefined, volume = 1): void {
+  if (source === undefined) return;
+  const player = getOrCreatePlayer(oneShotPool, source);
   if (!player) return;
   const startPlayback = () => {
     try {
@@ -144,8 +147,25 @@ function playOneShot(sources: number[], volume = 1): void {
   }
 }
 
+/** Which of `TILE_SOURCES` are still to come in this round, and which came last. */
+let tilesLeft: number[] = [];
+let lastTile = -1;
+
+/** Deals the clacks in shuffled rounds of all four, never the same one twice running. */
+function nextTileSource(): number | undefined {
+  if (tilesLeft.length === 0) tilesLeft = TILE_SOURCES.map((_, i) => i);
+  // Only a new round still holds the last one. It stays in for later.
+  const options = tilesLeft.filter((i) => i !== lastTile);
+  const pick = options[Math.floor(Math.random() * options.length)];
+  if (pick === undefined) return undefined;
+  tilesLeft = tilesLeft.filter((i) => i !== pick);
+  lastTile = pick;
+  return TILE_SOURCES[pick];
+}
+
 export function playTileClick(): void {
-  playOneShot(TILE_SOURCES);
+  if (!soundEnabled()) return;
+  playSource(nextTileSource());
 }
 
 export function playDiceRoll(): void {

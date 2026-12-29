@@ -12,7 +12,7 @@ projection of store state, never a second copy of it.**
 | --- | --- |
 | A significantly more modern, 3D, animated look for menu, match, tutorial and settings | Critic gauntlet (`docs/STATUS.json`): every subsystem scores ≥ 8.5 / 10 with zero console errors before it counts as done. |
 | ≥ 60 fps on an average modern phone (2023-class mid-range Android, e.g. Snapdragon 7-series / Dimensity 8000, 1080×2400 at DPR ≤ 2) | Draw-call, triangle, texture and JS-frame-time budgets below, enforced by the screenshot verifier's JSON log. |
-| CC0 assets only | Asset policy (§5). No downloads at build time; everything is procedural or vendored CC0. |
+| CC0 assets only for the 3D renderer | All 3D art is procedural or vendored CC0 (§5). Builds use local files. |
 | Nothing regresses for the engine, server, protocol, or the existing Playwright suite | Renderer is a runtime switch (§3). Legacy shells stay in the tree and stay tested. |
 
 Non-goals for this pass include native WebGL via `expo-gl` (Android distribution is retired, with desktop and mobile browsers on the web/PWA client and historical sizing in `docs/NATIVE-3D.md`), WebGPU (three r185's WebGPURenderer is not yet a safe default on mid-range Android browsers), and replacing the replay library or lobby-browser CRUD screens (they get the new theme, not a 3D scene).
@@ -276,6 +276,8 @@ runs the same software GL without pinning `'3d'`, so it exercises the
 `auto` → `low` → DOM-only menu path (§3) and never pays for the backdrop.
 
 ## 5. Asset policy — CC0 only
+
+This policy covers the 3D renderer. The [sound credits](README.md#sound-credits) cover the shared tile, dice and shuffle recordings.
 
 - **Allowed sources**: Poly Haven (CC0), ambientCG (CC0), and procedural
   generation in code. Nothing else. No Sketchfab, no Google Fonts font
