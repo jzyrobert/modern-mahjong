@@ -1,4 +1,14 @@
-import { DEFAULT_RULES, emptyState, type GameState, type Tile } from '@mahjong/game-logic';
+import {
+  type Action,
+  buildWall,
+  type Claim,
+  DEFAULT_RULES,
+  type Event,
+  emptyState,
+  type GameState,
+  reduce,
+  type Tile,
+} from '@mahjong/game-logic';
 import { emptyMatchStats } from '@mahjong/match-session';
 import type { PublicPlayer, ServerMessage } from '@mahjong/protocol';
 import { act, createElement, type ReactElement } from 'react';
@@ -397,6 +407,77 @@ describe('useWireRouter', () => {
       });
     });
     expect(useGame.getState().drawAnimation).toBeNull();
+  });
+
+  it('clacks once for each gang, whichever way it is made', async () => {
+    const { transport, emit } = createMockTransport();
+    await mount({
+      transport,
+      reconnectInfoRef: { current: { kind: 'online', host: 'https://server.test', code: 'ROOM1' } },
+      lastMeaningfulClaimRef: { current: 0 },
+      claimRaceWindowMs: 4_000,
+      teardown: vi.fn(),
+    });
+    const wall = buildWall();
+    const ones = wall.filter((t) => t.kind === 'suit' && t.suit === 'man' && t.rank === 1);
+    const rest = wall.filter((t) => !ones.includes(t));
+    let state: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'turn',
+      hasDrawn: true,
+      hands: {
+        0: [ones[3]!, ...rest.splice(0, 13)],
+        1: [...ones.slice(0, 3), ...rest.splice(0, 10)],
+        2: rest.splice(0, 13),
+        3: rest.splice(0, 13),
+      },
+      deadWall: rest.splice(0, 14),
+      wall: rest,
+    };
+    const now = 1_000;
+    const play = (action: Action): Event[] => {
+      const result = reduce(state, action, now);
+      state = result.state;
+      return result.events;
+    };
+    play({ t: 'discard', seat: 0, tile: ones[3]! });
+    // The engine reports a claimed gang as two events, in one delta.
+    const exposed = [
+      ...play({ t: 'declareClaim', seat: 1, claim: { kind: 'gang' } }),
+      ...play({ t: 'resolveClaims', nowMs: now }),
+    ];
+    expect(exposed).toEqual([
+      { t: 'claimsResolved', result: { kind: 'win', seat: 1, claim: { kind: 'gang' } } },
+      { t: 'gangDeclared', seat: 1, kind: 'exposed' },
+    ]);
+    await act(async () => emit({ t: 'state', state, you: 0 }));
+    const expectOneClack = async (...events: Event[]) => {
+      playTileClickMock.mockClear();
+      await act(async () => emit({ t: 'delta', state, events }));
+      expect(playTileClickMock, JSON.stringify(events)).toHaveBeenCalledTimes(1);
+    };
+
+    await expectOneClack(...exposed);
+    const announcement = useGame.getState().claimAnnouncement;
+    expect(announcement).toMatchObject({ seat: 1, kind: 'gang', seq: 1 });
+
+    await expectOneClack({ t: 'gangDeclared', seat: 1, kind: 'concealed' });
+    await expectOneClack({ t: 'gangDeclared', seat: 1, kind: 'promoted' });
+    // One that could have been robbed, but wasn't.
+    await expectOneClack(
+      { t: 'claimsResolved', result: { kind: 'pass' } },
+      { t: 'gangDeclared', seat: 1, kind: 'promoted' },
+    );
+    expect(useGame.getState().claimAnnouncement).toBe(announcement);
+
+    const melds: Exclude<Claim, { kind: 'pass' }>[] = [
+      { kind: 'chi', with: [TILE_1M, TILE_2M] },
+      { kind: 'peng' },
+    ];
+    for (const claim of melds) {
+      await expectOneClack({ t: 'claimsResolved', result: { kind: 'win', seat: 2, claim } });
+      expect(useGame.getState().claimAnnouncement).toMatchObject({ seat: 2, kind: claim.kind });
+    }
   });
 
   it('handles pong no-op, chat routing, PHASE claim-missed race, and HOST_LEFT teardown', async () => {

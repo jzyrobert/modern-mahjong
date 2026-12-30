@@ -244,9 +244,10 @@ export function useWireRouter({
                 playTileClick();
                 flashClaimAnnouncement({ seat: event.result.seat, kind });
               }
-            } else if (event.t === 'gangDeclared') {
-              // Concealed / promoted gangs don't flow through
-              // `claimsResolved` but still flip tiles into a meld.
+            } else if (event.t === 'gangDeclared' && event.kind !== 'exposed') {
+              // Concealed / promoted gangs aren't won in `claimsResolved`
+              // but still flip tiles into a meld. An exposed one always
+              // follows its winning claim, which has made the clack.
               playTileClick();
             } else if (event.t === 'won') {
               playWinFanfare();
