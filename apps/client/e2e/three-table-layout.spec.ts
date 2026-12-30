@@ -16,6 +16,14 @@ import {
 
 setupThreeTableHooks();
 
+/** Every tile of the player's hand, which an empty or hidden row can't pass for. */
+async function wholeHand(page: Page): Promise<Box[]> {
+  const hand = await handTileBoxes(page);
+  expect(hand.length).toBeGreaterThanOrEqual(13);
+  expect(hand.every((tile) => tile.height > 0)).toBe(true);
+  return hand;
+}
+
 test('phone portrait holds the hand near the camera at ≥ 44 px per tile', async ({ page }) => {
   await page.setViewportSize({ width: 412, height: 915 });
   const errors: string[] = [];
@@ -429,7 +437,13 @@ test('phone in a browser: the dice lesson step parks the hand under the lesson c
   await expect(page.getByRole('button', { name: 'Sort by Suit' })).toBeHidden();
   const cta = page.getByTestId('tutorial-next');
   await expect(cta).toBeVisible({ timeout: 15_000 });
-  await page.waitForTimeout(600);
+  // The tiles are dealt across the screen, and the lesson card is transparent meanwhile.
+  await waitForDealSettled(page);
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__MAHJONG_TEST_TUTORIAL_LAYOUT__?.revealed), {
+      timeout: 15_000,
+    })
+    .toBe(true);
   const diceBox = (await dice.boundingBox())!;
   const ctaBox = (await cta.boundingBox())!;
   const strip = (await page.getByTestId('seat-strip').boundingBox())!;
@@ -446,30 +460,15 @@ test('phone in a browser: the dice lesson step parks the hand under the lesson c
   const above = diceBox.y - stripBottom;
   const below = 700 - (ctaBox.y + ctaBox.height + 18);
   expect(Math.abs(above - below)).toBeLessThanOrEqual(30);
-  const tileTops = await page.getByTestId('own-hand-tile').evaluateAll((els) =>
-    els
-      .map((el) => el.getBoundingClientRect())
-      .filter((r) => r.height > 0)
-      .map((r) => r.top),
-  );
-  for (const t of tileTops) expect(t).toBeGreaterThanOrEqual(700);
+  for (const tile of await wholeHand(page)) expect(tile.y).toBeGreaterThanOrEqual(700);
   // Advancing the step brings the hand (and its footer) back.
   await cta.click();
   await expect(table).toHaveAttribute('data-hand-parked', 'false');
   await expect(page.getByRole('button', { name: 'Sort by Suit' })).toBeVisible();
-  await expect
-    .poll(
-      () =>
-        page
-          .getByTestId('own-hand-tile')
-          .evaluateAll((els) =>
-            Math.min(
-              ...els.map((el) => el.getBoundingClientRect().top).filter((t) => Number.isFinite(t)),
-            ),
-          ),
-      { timeout: 10_000 },
-    )
-    .toBeLessThan(600);
+  await expect(async () => {
+    const hand = await wholeHand(page);
+    expect(Math.min(...hand.map((tile) => tile.y))).toBeLessThan(600);
+  }).toPass({ timeout: 10_000 });
   expect(errors, 'console / page errors').toEqual([]);
 });
 
@@ -550,16 +549,10 @@ test('phone in a browser: the opening rolls card sits in the band above the hand
   await expect(glass).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId('table-3d')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId('own-hand-tile').first()).toBeAttached();
-  await page.waitForTimeout(600);
+  await waitForDealSettled(page);
   const box = (await glass.boundingBox())!;
   const strip = (await page.getByTestId('seat-strip').boundingBox())!;
-  const handTop = await page.getByTestId('own-hand-tile').evaluateAll((els) => {
-    const tops = els
-      .map((el) => el.getBoundingClientRect())
-      .filter((r) => r.height > 0)
-      .map((r) => r.top);
-    return tops.length ? Math.min(...tops) : Number.POSITIVE_INFINITY;
-  });
+  const handTop = Math.min(...(await wholeHand(page)).map((tile) => tile.y));
   // Dense card (2×2, 40 px dice, inline totals): under the seat strip
   // and above the hand's first row — round-5: the 434 px regular card
   // ran from the chrome to over the hand.
@@ -892,10 +885,17 @@ test('landscape claim window moves the strip into the footer, off the near wall'
   });
   const bar = page.getByTestId('claim-bar');
   await expect(bar).toBeVisible({ timeout: 20_000 });
+  // It slides up 8 px as it appears.
+  await bar.evaluate((el) =>
+    Promise.all(
+      el
+        .closest('.mj-hud-fade')!
+        .getAnimations()
+        .map((a) => a.finished),
+    ).then(() => {}),
+  );
   const barBox = (await bar.boundingBox())!;
-  const handBottom = await page
-    .getByTestId('own-hand-tile')
-    .evaluateAll((els) => Math.max(...els.map((el) => el.getBoundingClientRect().bottom)));
+  const handBottom = Math.max(...(await wholeHand(page)).map((tile) => tile.y + tile.height));
   // The strip sits in the 37 px footer row under the hand — never on the
   // near wall's backs above it, and ≥ 6 px below the tiles' bottom edge
   // so they do not read as standing on the panel — and replaces the sort
@@ -963,6 +963,8 @@ const offerClaim = (
 
 test('a landscape claim with every option stays in one row under the hand', async ({ page }) => {
   test.setTimeout(180_000);
+  // Only settled layouts are measured.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 700, height: 412 });
   const errors: string[] = [];
   await startSolo(page, errors);
@@ -1158,6 +1160,8 @@ test('a landscape claim with every option stays in one row under the hand', asyn
 
 test('a portrait claim keeps every option in the slot under the hand', async ({ page }) => {
   test.setTimeout(150_000);
+  // Only settled layouts are measured.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 412, height: 700 });
   const errors: string[] = [];
   await startSolo(page, errors);

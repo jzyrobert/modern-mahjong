@@ -1,5 +1,5 @@
 import { botDisplayName } from '@mahjong/protocol';
-import { expect, test } from './_helpers';
+import { expect, startHandPastDice, test } from './_helpers';
 
 // The players bottom-sheet is reachable via tapping the
 // `GameStatusBar` pill (the "{wind} ROUND · {dealer} dealing · N
@@ -14,10 +14,7 @@ test.describe('Players sheet', () => {
     await page.setViewportSize({ width: 412, height: 906 });
     await page.goto('/');
     await page.getByRole('button', { name: 'Play vs bots' }).click();
-    await page.getByRole('button', { name: 'Start match' }).click();
-    // Sleep through the dice ceremony auto-dismiss so the steady-state
-    // pill is the active one.
-    await page.waitForTimeout(4500);
+    await startHandPastDice(page);
 
     const open = page.getByLabel('Open players panel');
     await expect(open).toBeVisible();

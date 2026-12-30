@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './_helpers';
+import { expect, startHandPastDice, test } from './_helpers';
 
 /** Each Escape press closes one dialog, the one in front, wherever the focus is. */
 
@@ -26,7 +26,7 @@ test('in a match, Escape closes the dialog in front, even from its search field'
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Play vs bots' }).click();
-  await page.getByRole('button', { name: 'Start match' }).click();
+  await startHandPastDice(page);
 
   const menu = page.getByRole('dialog', { name: 'Menu' });
   const shortcuts = page.getByRole('dialog', { name: 'Keyboard shortcuts' });

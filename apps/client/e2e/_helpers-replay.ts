@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { clearReplayStorage, expect, waitForUserDrawCue } from './_helpers';
+import { clearReplayStorage, expect, startHandPastDice, waitForUserDrawCue } from './_helpers';
 
 /** Deterministic seed shared between every replay-* screenshot spec
  *  so the frames they capture are byte-stable across reruns. */
@@ -29,7 +29,13 @@ export async function setupReplayPage(page: Page): Promise<void> {
 export async function buildOneReplay(page: Page, turns = 1): Promise<void> {
   await page.goto('/');
   await page.getByRole('button', { name: 'Play vs bots' }).click();
-  await page.getByRole('button', { name: 'Start match' }).click();
+  // A second replay from the same seed deals without showing the rolls again.
+  const rollsSeen = await page.evaluate(
+    (seed) => localStorage.getItem('mj.dismissedDiceSeed.v1') === String(seed),
+    REPLAY_SEED,
+  );
+  if (rollsSeen) await page.getByRole('button', { name: 'Start match' }).click();
+  else await startHandPastDice(page);
 
   // Seed 5 deals to the player. Wait for real moves, including the
   // bots' turns, so the saved replay has enough frames to step through.

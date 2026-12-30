@@ -85,7 +85,14 @@ const touch = (
   cdp: CDPSession,
   type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel',
   at?: { x: number; y: number },
-) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
+  /** When it happened, in seconds since 1970. Without it, when it arrives. */
+  timestamp?: number,
+) =>
+  cdp.send('Input.dispatchTouchEvent', {
+    type,
+    touchPoints: at ? [at] : [],
+    ...(timestamp === undefined ? {} : { timestamp }),
+  });
 
 const frame = (page: Page) => page.getByTestId('browse-frame');
 const chip = (page: Page) => page.getByTestId('table-chip');
@@ -135,6 +142,11 @@ for (const [size, thumbSide] of [
         expect(await page.getByTestId('action-tray').boundingBox()).toEqual(tray);
       }
       expect(seen.size).toBe(4);
+      // Rest on the last discard, as a reader would. When the finger lifted straight
+      // after that long, fast slide, Chromium lost the next tap in 2 of 11 runs,
+      // and in none of 11 after this pause.
+      await page.waitForTimeout(150);
+      await expectFramed(page, rest.at(-1)!);
       await touch(cdp, 'touchEnd');
       await expect(frame(page)).toHaveCount(0);
       await expect(chip(page)).toHaveAttribute('aria-label', newest);
@@ -146,11 +158,13 @@ for (const [size, thumbSide] of [
       const point = { x: at.x + at.width / 2, y: at.y + at.height / 2 };
       if (zoom === 'false') await page.touchscreen.tap(point.x, point.y);
       else {
-        // A slow tap that drifts.
-        await touch(cdp, 'touchStart', point);
+        // A slow tap that drifts. It is stamped as 200 ms long, because on a busy
+        // machine the events can arrive far enough apart to count as a hold.
+        const down = Date.now() / 1000;
+        await touch(cdp, 'touchStart', point, down);
         await page.waitForTimeout(200);
-        await touch(cdp, 'touchMove', { x: point.x + 6, y: point.y });
-        await touch(cdp, 'touchEnd');
+        await touch(cdp, 'touchMove', { x: point.x + 6, y: point.y }, down + 0.2);
+        await touch(cdp, 'touchEnd', undefined, down + 0.2);
       }
       await expect
         .poll(() => zoomed(page), { message: 'a tap zooms', ...POLL })

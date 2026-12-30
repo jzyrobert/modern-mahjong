@@ -61,6 +61,7 @@ describe('useResumeMatch', () => {
   }
 
   beforeEach(async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const { createRoot } = (await import('react-dom/client' as string)) as {
       createRoot: (container: Element) => DomRoot;
     };
@@ -80,6 +81,7 @@ describe('useResumeMatch', () => {
     host.remove();
     clearSoloSnapshot();
     localStorage.clear();
+    vi.unstubAllGlobals();
   });
 
   it('returns null when no unfinished solo snapshot exists', async () => {

@@ -52,6 +52,44 @@ describe.skipIf(windows)('ci-ok gate', () => {
     expect(runBlock(job, 'Require the test job')).toMatch(/^exit 1$/m);
   });
 
+  test('the e2e shards start alongside the unit tests, when the path filter wants them', () => {
+    const job = ci['e2e-shard']!;
+    expect(needs(job)).toEqual(['changes']);
+    expect(job).toMatch(/^ {4}if: needs\.changes\.outputs\.client == 'true'$/m);
+  });
+
+  test('only the e2e exports reuse Metro transforms, and only main saves them', () => {
+    const steps = ci['e2e-shard']!.split(/^ {6}- /m);
+    const at = (text: string) => steps.findIndex((step) => step.includes(text));
+    const [restore, exported, save] = [
+      at('uses: actions/cache/restore@'),
+      at('run: pnpm --filter @mahjong/client export-web'),
+      at('uses: actions/cache/save@'),
+    ];
+    expect(restore).toBeGreaterThan(0);
+    expect([exported, save]).toEqual([restore + 1, restore + 2]);
+
+    const path = /^ {10}path: .*runner\.temp \}\}\/metro-cache$/m;
+    for (const step of [steps[restore]!, steps[save]!]) {
+      expect(step).toMatch(path);
+      expect(step).toMatch(/^ {8}continue-on-error: true$/m);
+      expect(step).toMatch(/^ {8}timeout-minutes: \d+$/m);
+    }
+    expect(steps[restore]).not.toContain('restore-keys');
+    expect(steps[exported]).toMatch(/^ {10}TMPDIR: .*runner\.temp \}\}$/m);
+    for (const condition of [
+      "github.event_name == 'push' && github.ref == 'refs/heads/main' &&",
+      "matrix.shard == 1 && steps.metro-cache.outputs.cache-hit != 'true'",
+    ])
+      expect(steps[save]).toContain(condition);
+
+    const others = [
+      ...Object.entries(ci).filter(([id]) => id !== 'e2e-shard'),
+      ...Object.entries(jobs('deploy.yml')),
+    ];
+    expect(others.filter(([, job]) => /metro-|TMPDIR/.test(job)).map(([id]) => id)).toEqual([]);
+  });
+
   const client = { code: 'true', client: 'true', docs: 'false' };
   const server = { code: 'true', client: 'false', docs: 'false' };
   const docsOnly = { code: 'false', client: 'false', docs: 'true' };
@@ -81,6 +119,12 @@ describe.skipIf(windows)('ci-ok gate', () => {
       'failed unit test',
       client,
       { test: 'failure', 'build-server': 'failure', ...noBrowser },
+      'red',
+    ],
+    [
+      'failed unit test beside green e2e shards',
+      client,
+      { test: 'failure', 'build-server': 'failure', lighthouse: 'skipped' },
       'red',
     ],
     ['failed e2e shard', client, { 'e2e-shard': 'failure' }, 'red'],

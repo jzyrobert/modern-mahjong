@@ -6,7 +6,7 @@ import {
   type Tile,
 } from '@mahjong/game-logic';
 import type { Page } from '@playwright/test';
-import { expect, test, waitForUserDrawCue } from './_helpers';
+import { expect, startHandPastDice, test, waitForUserDrawCue } from './_helpers';
 
 // Pin the lobby's `randomSeed()` to a value where the engine's opening
 // dice roll lands seat 0 (the user) as dealer outright (sums: 10/5/6/8).
@@ -55,7 +55,7 @@ test('solo match: lobby → match, user discards, bots take over', async ({ page
 test('a tap still discards when the page scrolls a little under it', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Play vs bots' }).click();
-  await page.getByRole('button', { name: 'Start match' }).click();
+  await startHandPastDice(page);
 
   const tile = page.getByTestId('own-hand-tile').first();
   await tile.hover();
@@ -78,7 +78,7 @@ test('a tap still discards when the page scrolls a little under it', async ({ pa
 test('after the first round-trip, the highlighted draw-tile pulls a new tile', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Play vs bots' }).click();
-  await page.getByRole('button', { name: 'Start match' }).click();
+  await startHandPastDice(page);
 
   // Hand turn off to bots.
   await page.getByTestId('own-hand-tile').first().click();

@@ -14,6 +14,8 @@ import {
  * between the hand and the footer, with one gold control at the thumb's side.
  */
 setupThreeTableHooks();
+// Only settled layouts are measured here, so tiles needn't take their full flights.
+test.use({ reducedMotion: 'reduce' });
 
 const GOLD = 'rgb(216, 168, 90)';
 const right = (b: Box) => b.x + b.width;

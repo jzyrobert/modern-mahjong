@@ -1,4 +1,4 @@
-import { clearReplayStorage, expect, test } from './_helpers';
+import { clearReplayStorage, expect, startHandPastDice, test } from './_helpers';
 import { openReplayLibrary } from './_helpers-replay';
 
 /**
@@ -28,7 +28,7 @@ test('replay: save from menu → library lists row → player opens with hands v
   await page.setViewportSize({ width: 412, height: 906 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Play vs bots' }).click();
-  await page.getByRole('button', { name: 'Start match' }).click();
+  await startHandPastDice(page);
 
   // Discard a tile so the draft contains > 1 frame; let bots take a
   // turn so the frame list grows.

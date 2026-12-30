@@ -19,13 +19,16 @@ const CHROMIUM_LAUNCH_ARGS = [
   '--disable-dev-shm-usage',
   '--disable-background-networking',
   '--no-first-run',
+  // `PW_GPU=vulkan` draws WebGL on the graphics card, which is much faster than
+  // the software renderer that CI and a plain run use.
+  ...(process.env.PW_GPU === 'vulkan' ? ['--enable-gpu', '--use-angle=vulkan'] : []),
 ];
 
 /**
  * Per-shard spec assignments. Playwright's default `--shard=N/M`
- * splits by file in alphabetical order — that put all 5 screenshot
- * specs into shard 3. The explicit projects below hand-balance the
- * spec load using measured durations.
+ * splits by file in alphabetical order, which put all 5 screenshot
+ * specs into shard 3. The explicit projects below are balanced by hand
+ * from CI timings.
  *
  * Shard membership is by spec filename (relative to `testDir`).
  * Shards 1–3 use `testMatch`; shard 4 uses `testIgnore` covering
@@ -34,11 +37,11 @@ const CHROMIUM_LAUNCH_ARGS = [
  *
  * The 3D table suite is split into three files
  * (`three-table-{gameplay,layout,zoom}.spec.ts`) in shards 2, 4 and 3.
- * Shard 1 has the 3D tutorial and settings instead.
+ * Shard 1 has the 3D tutorial and settings instead. Shard 4 also takes
+ * `three-browse-discards.spec.ts`, which made shard 2 the slowest.
  *
- * Re-balance when new heavy specs land. Measure locally with
- *   `pnpm --filter @mahjong/client exec playwright test --project=shard-N`
- * and adjust the lists.
+ * Re-balance when new heavy specs land. Compare the shards over several
+ * CI runs, because one run or another machine can mislead.
  */
 const SHARD_1_SPECS = [
   'claim-bar-options.spec.ts',
@@ -69,9 +72,9 @@ const SHARD_1_SPECS = [
   'wave32-features.spec.ts',
   'wave45-46-features.spec.ts',
   'chinese-match.spec.ts',
-  // The upright 3D phone's tray (~52 s).
+  // The upright 3D phone's tray.
   'three-portrait-tray.spec.ts',
-  // 3D tutorial coach-marks (~271 s) + 3D settings preview (~133 s).
+  // 3D settings preview + tutorial coach-marks.
   'three-settings.spec.ts',
   'three-tutorial.spec.ts',
 ];
@@ -84,9 +87,9 @@ const SHARD_2_SPECS = [
   'mobile-reorg.spec.ts',
   'overlay-portrait.spec.ts',
   'page-title.spec.ts',
-  // A ready hand and Draw in both views, turned or not (~55 s).
+  // A ready hand and Draw in both views, turned or not.
   'ready-turn.spec.ts',
-  // A solo match resumed from the lobby (~40 s).
+  // A solo match resumed from the lobby.
   'resume-match.spec.ts',
   'replay-screenshot-landscape.spec.ts',
   'wave6-features.spec.ts',
@@ -104,14 +107,12 @@ const SHARD_2_SPECS = [
   'wave37-38-features.spec.ts',
   'wave39-42-features.spec.ts',
   'wave43-44-features.spec.ts',
-  // Stacked dialogs (~24 s) + concealed gangs in every classic shell (~20 s).
+  // Concealed gangs in every classic shell + stacked dialogs.
   'concealed-gang.spec.ts',
   'dialog-escape.spec.ts',
   // Installing the web app, redeploying it and opening it offline.
   'offline.spec.ts',
-  // Reading discards by touch and keyboard on the upright 3D phone (~79 s).
-  'three-browse-discards.spec.ts',
-  // 3D coaching bar (~80 s) + menu (~65 s) + replay (~70 s) + table gameplay/drag/hints (~243 s).
+  // 3D coaching bar + menu + replay + table gameplay/drag/hints.
   'three-coaching-bar.spec.ts',
   'three-menu.spec.ts',
   'three-replay.spec.ts',
@@ -119,7 +120,7 @@ const SHARD_2_SPECS = [
 ];
 
 const SHARD_3_SPECS = [
-  // axe-core over every page and the main dialogs (~47 s).
+  // axe-core over every page and the main dialogs.
   'accessibility.spec.ts',
   'keyboard-access.spec.ts',
   'manual-sort-drag.spec.ts',
@@ -148,11 +149,11 @@ const SHARD_3_SPECS = [
   'wave25-features.spec.ts',
   'wave28-features.spec.ts',
   'wave31-features.spec.ts',
-  // Back buttons and the match kept underneath (~55 s).
+  // Back buttons and the match kept underneath.
   'back-navigation.spec.ts',
-  // The upright 3D phone's header and buttons (~36 s).
+  // The upright 3D phone's header and buttons.
   'three-portrait-chrome.spec.ts',
-  // Lost / released WebGL contexts (~75 s) + 3D table river-zoom & wall/meld clearance (~332 s).
+  // Lost / released WebGL contexts + 3D table river-zoom & wall/meld clearance.
   'three-context.spec.ts',
   'three-table-zoom.spec.ts',
 ];
@@ -167,7 +168,10 @@ export default defineConfig({
   reporter: process.env.CI ? [['github'], ['list'], ['html']] : 'list',
   use: {
     baseURL: `http://127.0.0.1:${PW_PORT}`,
-    trace: 'retain-on-failure',
+    // Recording a trace slows every test, so only a retry gets one. The first
+    // failure still leaves a screenshot.
+    trace: 'on-first-retry',
+    screenshot: 'only-on-failure',
     // Sandboxed dev containers ship a pre-installed Chromium whose
     // build number may not match the one this @playwright/test
     // version wants (`playwright install` is blocked there). Point
@@ -188,7 +192,8 @@ export default defineConfig({
   webServer: {
     // The --single shortcut also rewrites the two standalone guides to the game.
     // Serve their directory indexes first, then fall back to the app for routes.
-    command: `npx serve dist -l ${PW_PORT} --config ../e2e/serve.json`,
+    // Compressing files for a browser on the same machine only costs CPU.
+    command: `npx serve dist -l ${PW_PORT} --no-compression --config ../e2e/serve.json`,
     url: `http://127.0.0.1:${PW_PORT}`,
     timeout: 60_000,
     reuseExistingServer: !process.env.CI,
@@ -213,9 +218,10 @@ export default defineConfig({
     },
     {
       // Catch-all: everything not explicitly assigned above. Includes
-      // solo-* (minus solo-match), tile-reference-sheet, and the
-      // tutorial-* family. Newly-added specs auto-land here so a
-      // missed assignment doesn't silently drop them from CI.
+      // solo-* (minus solo-match), tile-reference-sheet, the
+      // tutorial-* family and three-table-layout. Newly-added specs
+      // auto-land here so a missed assignment doesn't silently drop
+      // them from CI.
       name: 'shard-4',
       use: { ...devices['Desktop Chrome'] },
       testIgnore: ASSIGNED_SPECS,

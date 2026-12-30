@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, startHandPastDice, test } from './_helpers';
 
 // Pin the dice roll so seat 0 (the user) is dealer outright. Same
 // trick as `solo-match.spec.ts` — seed 5 produces sums 10/5/6/8.
@@ -24,11 +24,9 @@ test.describe('Discard hint', () => {
     await page.setViewportSize({ width: 412, height: 906 });
     await page.goto('/');
     await page.getByRole('button', { name: 'Play vs bots' }).click();
-    await page.getByRole('button', { name: 'Start match' }).click();
-    // Sleep through the dice ceremony auto-dismiss. The user is
-    // dealer (seed-pinned), so by the time the ceremony lifts the
-    // hand is dealt + hasDrawn=true — discard turn is live.
-    await page.waitForTimeout(4500);
+    // The user is dealer (seed-pinned), so by the time the ceremony
+    // lifts the hand is dealt + hasDrawn=true — discard turn is live.
+    await startHandPastDice(page);
 
     // Toggle off (default) → no halo even though the discard turn is
     // live and `state.hasDrawn` is true.

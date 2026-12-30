@@ -301,7 +301,7 @@ The tile, dice and shuffle recordings in `apps/client/assets/sounds` come from [
 
 On Linux with CPUs 0 and 1 available, you can monitor a check with `node scripts/run-bounded.mjs --cpus 0,1 --max-rss-mb 2200 --telemetry /tmp/mahjong-check.json -- pnpm -r typecheck`. The runner samples each thread’s CPU affinity and counts memory once per process. It stops the command if it observes a thread outside the selected CPUs or total RSS above the limit. The report records the peak thread count and any offending thread. The default sampling interval is 100 ms, so a short spike can fall between samples.
 
-The full pre-push check pipeline (the same one CI runs):
+Run the full checks before you push. CI runs them too, along with a server build and Lighthouse.
 
 ```sh
 pnpm -r typecheck                  # tsc --noEmit across all packages
@@ -313,11 +313,24 @@ pnpm --filter @mahjong/client e2e          # Playwright against the static bundl
 
 Notes for anyone running this for the first time:
 
-- **`pnpm test` runs in a few seconds** (~10s total; requires **Node 22.13+** for the server tests' built-in `node:sqlite`) — covers engine reducers, shanten, scoring, claim flows, the heuristic ranker, the bots, the protocol schemas, `MatchSession` snapshot/restore, server stats aggregation, Playwright shard validation, doc-link integrity (`apps/client/src/docs-links.test.ts`), and client unit tests. Run `pnpm -r --filter="./packages/*" test` as a faster inner loop while iterating on `packages/`.
-- **E2e serves `apps/client/dist/`, not the dev server.** Playwright's `webServer` runs `npx serve dist`. If you skip `export-web` (or forget to rebuild after a code change) you'll be testing a stale bundle and may see confusing failures. CI always runs `export-web` immediately before Playwright; do the same locally.
-- **First-run Playwright setup**: `pnpm --filter @mahjong/client exec playwright install chromium` if you don't have the browser cached. After that, `pnpm --filter @mahjong/client e2e` runs the whole suite (~50s on a laptop). To run a single spec, drop down to Playwright directly:
+- **`pnpm test`** requires **Node 22.13+** for the server tests' built-in `node:sqlite`. It covers engine reducers, shanten, scoring, claim flows, the heuristic ranker, the bots, the protocol schemas, `MatchSession` snapshot/restore, server stats aggregation, Playwright shard validation, doc-link integrity (`apps/client/src/docs-links.test.ts`), and client unit tests. Run `pnpm -r --filter="./packages/*" test` as a faster inner loop while iterating on `packages/`.
+- **E2e serves `apps/client/dist/`, not the dev server.** Playwright's `webServer` runs `npx serve dist`. If you skip `export-web` (or forget to rebuild after a code change) you'll be testing a stale bundle and may see confusing failures. Every CI browser shard exports its own bundle before Playwright. Do the same locally.
+- **First-run Playwright setup**: `pnpm --filter @mahjong/client exec playwright install chromium` if you don't have the browser cached. After that, `pnpm --filter @mahjong/client e2e` runs the whole suite. To run a single spec, drop down to Playwright directly:
   ```sh
   pnpm --filter @mahjong/client exec playwright test e2e/discard-hint.spec.ts
+  ```
+- **Quick smoke run**: after `export-web`, this checks the main flows while you work.
+  ```sh
+  pnpm --filter @mahjong/client e2e e2e/playtest-audit.spec.ts e2e/quick-matchmaking.spec.ts
+  ```
+  It opens the home screen, puzzles, calculator, course, tile guide and replays at desktop and phone sizes, with accessibility checks. It also starts a solo match in 2D and 3D, opens the Chinese pages, and plays Quick Match against a local test server. It misses most of the lessons, claims, 3D layout and motion, reconnecting, offline play and LAN. Run the full suite before you push.
+- **Graphics card on Linux**: set `PW_GPU=vulkan` to draw 3D on a GPU with working Vulkan drivers. WebGL2 must work in that browser. Unset it to return to the software drawing that CI uses.
+  ```sh
+  PW_GPU=vulkan pnpm --filter @mahjong/client e2e
+  ```
+- **Failure details**: a failed test leaves a screenshot. Playwright records a full trace only on the first retry, and local runs don't retry by default. Add `--trace retain-on-failure` to keep a trace of a local failure.
+  ```sh
+  pnpm --filter @mahjong/client e2e --trace retain-on-failure
   ```
 - **Deterministic seeds for e2e**: specs that need a specific dice outcome (e.g. forcing the user to be dealer) inject a seed via `globalThis.__MAHJONG_TEST_SEED__` in a `page.addInitScript`. See `e2e/solo-match.spec.ts` and `e2e/discard-hint.spec.ts` for the pattern.
 - **Engine state hatch**: `globalThis.__MAHJONG_TEST_GET_STATE__()` returns the live zustand store. Useful in specs when threading a `data-testid` through the component tree would be heavier than just reading the engine state.

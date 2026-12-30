@@ -287,7 +287,7 @@ test.each([
 ] as const)('%s is one dialog, named after its title', async (_, Dialog) => {
   await show(
     <Dialog open title="Settings" onClose={() => {}}>
-      text
+      <span>text</span>
     </Dialog>,
   );
   expect(labels('[aria-modal]')).toEqual(['Settings']);

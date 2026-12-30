@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, startHandPastDice, test } from './_helpers';
 
 test('2D desktop keeps lobby controls pinned and draws menu icons without emoji fonts', async ({
   page,
@@ -104,7 +104,7 @@ test('Tab keeps the entire focused menu row clear of the scroll cue', async ({ p
   await page.setViewportSize({ width: 740, height: 360 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Play vs bots' }).click();
-  await page.getByRole('button', { name: 'Start match' }).click();
+  await startHandPastDice(page);
   await page.getByRole('button', { name: 'Open menu' }).click();
   const dialog = page.getByRole('dialog', { name: 'Menu' });
   const cue = dialog.getByTestId('sheet-scroll-cue');

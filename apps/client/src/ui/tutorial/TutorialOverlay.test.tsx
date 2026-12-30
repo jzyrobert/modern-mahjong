@@ -193,7 +193,9 @@ describe('TutorialOverlay route guard, dismissal, and Tab containment', () => {
     // Android hardware Back invokes playOnAfterLesson and consumes the press.
     mocks.playOnAfterLesson.mockClear();
     mocks.os = 'android';
-    useTutorial.setState({ active: { lessonId: 'basics', stepIndex: 1 }, justCompleted: null });
+    await act(async () => {
+      useTutorial.setState({ active: { lessonId: 'basics', stepIndex: 1 }, justCompleted: null });
+    });
     await renderOverlay();
 
     expect(mocks.backListeners).toHaveLength(1);

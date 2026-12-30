@@ -21,10 +21,12 @@ for (const locale of ['en', 'zh-HK'] as const) {
       test(`desktop ${width}×${height}, ${locale}: nothing covers a ready player's ${moment}`, async ({
         page,
       }) => {
-        await page.addInitScript(
-          (settings) => localStorage.setItem('mj.settings.v1', settings),
-          JSON.stringify({ locale }),
-        );
+        await page.addInitScript((settings) => {
+          localStorage.setItem('mj.settings.v1', settings);
+          // The seat badge grows with the name, and a short random one leaves
+          // room for the sort buttons on the narrowest table.
+          localStorage.setItem('mahjong.displayName', 'Bright Sparrow');
+        }, JSON.stringify({ locale }));
         await saveSoloMatch(page, moment === 'draw' ? readyToDraw() : fullestOffer(true));
         await page.setViewportSize({ width, height });
         await page.goto('/match?solo=1');

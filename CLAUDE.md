@@ -231,12 +231,24 @@ Once the open PR squash-merges, the default ("one PR = one branch off
      && [ -n "$s" ]; do sleep 30; done; echo "ci-ok: $s"
    ```
 
-   Merge only on `SUCCESS`. `ci-ok` closes every `ci` run on a PR
-   (`changes` → `docs` or `test` → `build-server` / `e2e-shard (1..4)` /
-   `lighthouse` → `ci-ok`) and fails unless every other job passed or was
-   skipped by the path filter. "No unfinished checks" is not the same as
-   green: it is also true of a red PR, and of one whose jobs haven't
-   started. Don't suppress stderr on the poll — that's how
+   Merge only on `SUCCESS`. The jobs of a `ci` run depend on each other like
+   this.
+
+   ```
+   changes ─┬─ docs ────────────────────────────┬─ ci-ok
+            ├─ test ─┬─ build-server ───────────┤
+            │        └─ lighthouse ─────────────┤
+            └─ e2e-shard (1..4) ────────────────┘
+   ```
+
+   The four browser shards run when the client changes. They start alongside
+   `test`, so they still finish when a unit test or lint fails. Only their
+   exports reuse Metro transforms, which come from a cache saved on `main`.
+   Lighthouse and deployment always export from scratch. `ci-ok` fails unless
+   every other job passed or was skipped by the path filter.
+
+   "No unfinished checks" is not the same as green. It is also true of a red
+   PR, and of one whose jobs haven't started. Don't suppress stderr on the poll — that's how
    `gh pr checks --json` (an invalid flag) silently turned past loops into
    infinite no-ops.
 
@@ -268,14 +280,30 @@ flow must run the full Playwright suite locally before pushing:
 pnpm --filter @mahjong/client export-web && pnpm --filter @mahjong/client e2e
 ```
 
-CI is the final check, not the first signal. The suite runs in ~30s
-locally and ~2m on CI (sharded ×4 — initial sharding in #348, switched
-from `--shard=N/M` to named projects in #400). Don't burn a CI cycle
-on something a local run would have caught. To iterate on one spec:
+CI is the final check, not the first signal. Don't burn a CI cycle on
+something a local run would have caught. To iterate on one spec:
 
 ```sh
 pnpm --filter @mahjong/client exec playwright test e2e/solo-match.spec.ts
 ```
+
+For a quick smoke run between edits, export first and then run:
+
+```sh
+pnpm --filter @mahjong/client e2e e2e/playtest-audit.spec.ts e2e/quick-matchmaking.spec.ts
+```
+
+It covers the main pages at desktop and phone sizes, accessibility, the start
+of a solo match in 2D and 3D, the Chinese pages and Quick Match. It misses
+most lessons, claims, 3D layout and motion, reconnecting, offline play and
+LAN, so it never replaces the full suite before a push.
+
+On Linux, `PW_GPU=vulkan` draws WebGL on a GPU with working Vulkan drivers.
+WebGL2 must work there. Unset it to return to the software drawing CI uses.
+
+A failed test leaves a screenshot. A full trace is recorded only on the first
+retry, and local runs have no retries by default. Pass
+`--trace retain-on-failure` to trace local failures.
 
 To reproduce a single failing CI shard locally (matrix shard N maps to
 the `shard-N` Playwright project):
@@ -284,15 +312,16 @@ the `shard-N` Playwright project):
 pnpm --filter @mahjong/client e2e --project=shard-N
 ```
 
-Shard membership is hand-balanced in `apps/client/playwright.config.ts`
-via per-shard `testMatch` arrays. When adding a new spec that costs more
-than ~10 s of wall-clock, measure each shard with `--project=shard-N`
-and slot the new spec into the lightest one (edit the matching
-`SHARD_N_SPECS` array). New specs that aren't added to an explicit
-shard fall into shard 4 via its `testIgnore` catch-all — fine for
-small specs, drifty for heavy ones. A vitest case
-(`src/playwright-shards.test.ts`) catches duplicate or missing
-assignments before CI does.
+Shard membership is balanced by hand in `apps/client/playwright.config.ts`
+through a `testMatch` list per shard. A new spec that no list names runs in
+shard 4. Move a heavy one to the shard that has been quickest over several CI
+runs by adding it to that `SHARD_N_SPECS` list. A vitest case
+(`src/playwright-shards.test.ts`) catches duplicate or missing assignments.
+
+A Classic spec that isn't about the opening rolls starts its hand with
+`startHandPastDice(page)` from `./_helpers` instead of waiting for them to
+close. A 3D spec that only measures a settled layout can ask for reduced
+motion. Tests of movement keep full motion.
 
 A spec that reaches `/puzzle` calls `pinPuzzleDate(page)` from
 `./_helpers` before navigating (the same vitest file enforces it). Deals
@@ -582,6 +611,9 @@ short edge is near the breakpoint and the keyboard opens.
   `data-testid="wall-draw-next"` on the pulsing draw cue are exercised by
   `apps/client/e2e/solo-match.spec.ts`. Refactors that change Hand or Wall
   must keep these testIds on the live click-target.
+- Client unit tests use jsdom, except the folders of plain logic that
+  `apps/client/vitest.config.ts` runs in Node. A test there that needs the DOM
+  begins with `// @vitest-environment jsdom`.
 - `pnpm test` covers engine, protocol, bots, match-session, server, and
   client unit tests; `packages/match-session/test/MatchSession.test.ts`
   and `stress.test.ts` guard snapshot/restore round-trips, host gates,
@@ -701,9 +733,7 @@ short edge is near the breakpoint and the keyboard opens.
   `build-sw.mjs` precache `/manifest.webmanifest` and `/icons/` (`#696`);
   replays share `ReplayAnalysisContext`, localize `ClaimComparisonCard`
   reasons/Cantonese labels, fix multi-wind chapters, and rewind from the last
-  frame to frame 0 on Play/Space (`#697`). Playwright shards are balanced at
-  `28 / 30 / 30 / 30` across 118 specs (`wave910`/`wave18`/`wave23`/`wave36`/
-  `wave37-38`/`wave39-42`/`wave43-44` in `shard-2`).
+  frame to frame 0 on Play/Space (`#697`).
 
 - **Waves 45–46 operational notes** (`#699`–`#704`, `#706`–`#707`):
   `solo-persist.ts` hardens solo snapshot validation, quota rollback, and live
@@ -724,9 +754,7 @@ short edge is near the breakpoint and the keyboard opens.
   `stats-dashboard.ts` guard fetch races, and `RulePanel` rounds
   `turnTimeoutMs` to integer ms (`#706`); `SceneHost` guards pre-first-frame
   resize renders & cleans up `build()` throws while `ReplayTable3D`/
-  `replay/layout.ts` match phone replay seam tuning (`#707`). Playwright shards
-  are balanced at `29 / 30 / 30 / 30` across 119 specs (`wave45-46` in
-  `shard-1`).
+  `replay/layout.ts` match phone replay seam tuning (`#707`).
 
 ## Three.js render layer (`apps/client/src/three/`)
 

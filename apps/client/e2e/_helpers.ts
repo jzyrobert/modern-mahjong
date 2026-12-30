@@ -251,6 +251,27 @@ export async function setVisibility(page: Page, state: 'hidden' | 'visible'): Pr
 }
 
 /**
+ * Press Start in a solo waiting room and tap the opening rolls away, for tests
+ * about something else. The rolls stay up until the tap, so it can't race their
+ * own timer and land on a tile. A seed whose rolls this browser has already
+ * dismissed shows none, so start that hand without this.
+ */
+export async function startHandPastDice(page: Page): Promise<void> {
+  const holdDice = (hold: boolean | undefined) =>
+    page.evaluate((next) => {
+      const g = globalThis as { __MAHJONG_TEST_HOLD_DICE__?: boolean | undefined };
+      const before = g.__MAHJONG_TEST_HOLD_DICE__;
+      g.__MAHJONG_TEST_HOLD_DICE__ = next;
+      return before;
+    }, hold);
+  const before = await holdDice(true);
+  await page.getByRole('button', { name: 'Start match' }).click();
+  await page.getByTestId('dice-ceremony-glass').click();
+  await expect(page.getByTestId('dice-ceremony')).toHaveCount(0);
+  await holdDice(before);
+}
+
+/**
  * Wait for the user's draw-cue (`wall-draw-next`) to appear, dismissing
  * any incidental ClaimBar windows along the way by clicking `Pass`.
  *
