@@ -4,7 +4,7 @@ import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
 import { GLASS_SHEET } from './match/sheetTheme';
 import { glass, MENU } from './menu/theme';
-import { WIND_GLYPH } from './winds';
+import { WindMark } from './tableMarks';
 
 /**
  * Compact running-score chip strip — one entry per seat showing the
@@ -63,7 +63,7 @@ export function Scoreboard({ state: stateProp }: ScoreboardProps = {}) {
                 color: isDealer ? GLASS_SHEET.red : MENU.text,
               }}
             >
-              {WIND_GLYPH[seatWind]}
+              <WindMark wind={seatWind} />
             </Text>
             {isYou ? (
               <Text style={{ fontSize: 9, color: MENU.text3, fontWeight: '700' }}>{m.youTag}</Text>

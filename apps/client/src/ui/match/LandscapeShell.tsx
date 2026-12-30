@@ -21,8 +21,8 @@ import {
   landscapeHandRowMetrics,
 } from '../handFit';
 import { MENU } from '../menu/theme';
+import { tableMarks, useChineseFont } from '../tableMarks';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
-import { WIND_GLYPH } from '../winds';
 import { CoachingHintBar } from './CoachingHintBar';
 import { WALL_LOW_THRESHOLD } from './GameStatusBar';
 import { MeldStrip } from './MeldStrip';
@@ -433,7 +433,8 @@ function LandscapeInfoRail({
   // viewports (`height <= 420`) to reduce vertical scroll in the rail.
   const { height } = useWindowDimensions();
   const tight = height <= 420;
-  const prevailingGlyph = WIND_GLYPH[state.prevailingWind];
+  const chineseFont = useChineseFont();
+  const prevailingGlyph = tableMarks(chineseFont).wind[state.prevailingWind];
   const userSeatWind = seatWindFor(state.dealer, seat);
   const wallCount = (
     <Text
@@ -615,7 +616,7 @@ function LandscapeInfoRail({
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <Text style={{ fontSize: 10, fontWeight: '700', color: MENU.text3 }}>{m.yourSeat}</Text>
           <Text style={{ fontSize: 10, fontWeight: '800', color: MENU.text, letterSpacing: 0.4 }}>
-            {m.seatWind(userSeatWind)}
+            {chineseFont ? m.seatWind(userSeatWind) : m.wind[userSeatWind]}
           </Text>
         </View>
       </View>

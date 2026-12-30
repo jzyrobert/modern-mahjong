@@ -5,6 +5,7 @@ import { startShuffle } from '../sound';
 import { useGame } from '../state/game';
 import { useFadeInOut, usePulse } from './animations';
 import { MENU } from './menu/palette';
+import { useChineseFont } from './tableMarks';
 
 const SHUFFLE_MS = 1700;
 
@@ -128,6 +129,7 @@ export function useShuffle() {
 export function ShufflePill({ fade, inline = false }: { fade: Animated.Value; inline?: boolean }) {
   const { width, height } = useWindowDimensions();
   const { m, locale } = useI18n();
+  const chineseFont = useChineseFont();
   const narrow = inline || (width > height && height < 600) || height < 360;
   const pulse = usePulse({ durationMs: 520 });
   const dotOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] });
@@ -158,7 +160,7 @@ export function ShufflePill({ fade, inline = false }: { fade: Animated.Value; in
             : '0px 0px 0px 3px rgba(216,168,90,0.14), 0px 0px 28px rgba(216,168,90,0.25), 0px 12px 40px rgba(0,0,0,0.45)',
         }}
       >
-        {!narrow || locale !== 'en' ? (
+        {(chineseFont && !narrow) || locale !== 'en' ? (
           <Text
             numberOfLines={1}
             aria-hidden={locale === 'en' || undefined}

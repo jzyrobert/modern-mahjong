@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
 import { PULSE_TEMPO, usePulse } from '../animations';
 import { glass, MENU } from '../menu/theme';
-import { WIND_GLYPH } from '../winds';
+import { WindMark } from '../tableMarks';
 import { MeldStrip } from './MeldStrip';
 import { oppIdentity } from './oppIdentity';
 import { type Position, SEAT_COLOR } from './seatColor';
@@ -154,7 +154,7 @@ export function OppHandStrip({
               fontWeight: '700',
             }}
           >
-            {WIND_GLYPH[seatWind]}
+            <WindMark wind={seatWind} />
           </Text>
         </View>
         <Text

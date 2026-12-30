@@ -3,7 +3,7 @@ import type { BotKind } from '@mahjong/protocol';
 import { Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
-import { SEAT_WIND_GLYPH } from '../winds';
+import { SeatMark } from '../tableMarks';
 import { glass, MENU, TYPE } from './theme';
 
 interface LobbyPreviewProps {
@@ -112,7 +112,7 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
                     },
                   ]}
                 >
-                  {SEAT_WIND_GLYPH[seat]}
+                  <SeatMark seat={seat} />
                 </Text>
                 <Text
                   style={{

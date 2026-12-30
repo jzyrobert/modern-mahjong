@@ -3,7 +3,7 @@ import { useI18n } from '../../i18n';
 import type { ReplayMessages } from '../../i18n/replay';
 import { usePlayback } from '../../replay/playback';
 import type { ReplayBookmark } from '../../replay/types';
-import { WIND_GLYPH } from '../winds';
+import { useTableMarks } from '../tableMarks';
 
 // ─── Chapter strip ──────────────────────────────────────────────────
 
@@ -31,13 +31,14 @@ export interface ReplayChapter {
 export function useChapters(): readonly ReplayChapter[] {
   const playback = usePlayback();
   const { r } = useI18n();
+  const { wind: windMarks } = useTableMarks();
   return useMemo(() => {
-    const fallbackWind = WIND_GLYPH[playback.state.prevailingWind];
+    const fallbackWind = windMarks[playback.state.prevailingWind];
     const windForSeq = (visibleSeq: number): string => {
       const rawIdx = playback.visibleSeqs[visibleSeq];
       const wind =
         rawIdx !== undefined ? playback.rawFrames[rawIdx]?.state.prevailingWind : undefined;
-      return wind ? WIND_GLYPH[wind] : fallbackWind;
+      return wind ? windMarks[wind] : fallbackWind;
     };
     return deriveChapters(playback.bookmarks, playback.totalFrames, playback.cursor, {
       windGlyph: fallbackWind,
@@ -52,6 +53,7 @@ export function useChapters(): readonly ReplayChapter[] {
     playback.visibleSeqs,
     playback.rawFrames,
     r,
+    windMarks,
   ]);
 }
 

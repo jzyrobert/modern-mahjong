@@ -5,9 +5,9 @@ import { useI18n } from '../../i18n';
 import { type LobbyState, useGame } from '../../state/game';
 import { PULSE_TEMPO, usePulse } from '../animations';
 import { MENU } from '../menu/theme';
+import { WindMark } from '../tableMarks';
 import { DISMISS_MS } from '../timing';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
-import { WIND_GLYPH } from '../winds';
 import { MeldStrip } from './MeldStrip';
 import { oppIdentity } from './oppIdentity';
 import { type Position, SEAT_COLOR } from './seatColor';
@@ -323,7 +323,7 @@ export function DenseOppRow({
               color: isActive ? MENU.goldHi : MENU.text,
             }}
           >
-            {WIND_GLYPH[placement.seatWind]}
+            <WindMark wind={placement.seatWind} />
           </Text>
           <Text
             numberOfLines={1}

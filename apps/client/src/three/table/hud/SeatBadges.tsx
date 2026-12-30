@@ -5,7 +5,7 @@ import { type LobbyState, nameForSeat } from '../../../state/game';
 import { oppIdentity } from '../../../ui/match/oppIdentity';
 import { type Position, SEAT_COLOR } from '../../../ui/match/seatColor';
 import { GLASS, glassStyle } from '../../../ui/match/tableGlass';
-import { WIND_GLYPH } from '../../../ui/winds';
+import { DealerMark, WindMark } from '../../../ui/tableMarks';
 import { computeInitials } from '../../../util';
 
 export interface SeatBadgeModel {
@@ -142,7 +142,7 @@ export function SeatBadge({
           boxShadow: 'inset 0 -1px 0 rgba(0,0,0,0.2)',
         }}
       >
-        {glyphOnly ? WIND_GLYPH[model.seatWind] : initials}
+        {glyphOnly ? <WindMark wind={model.seatWind} /> : initials}
       </span>
       {glyphOnly ? null : (
         <span
@@ -181,7 +181,7 @@ export function SeatBadge({
                 flexShrink: 0,
               }}
             >
-              {WIND_GLYPH[model.seatWind]}
+              <WindMark wind={model.seatWind} />
             </span>
             {dense && model.isDealer ? (
               // Dense rows carry the same 莊 chip as the full badge, one
@@ -202,7 +202,7 @@ export function SeatBadge({
                   boxShadow: '0 1px 4px rgba(177,77,58,0.45)',
                 }}
               >
-                莊
+                <DealerMark />
               </span>
             ) : null}
             {botLabel && !compact ? (
@@ -252,7 +252,7 @@ export function SeatBadge({
             boxShadow: '0 2px 6px rgba(177,77,58,0.45)',
           }}
         >
-          莊
+          <DealerMark />
         </span>
       ) : null}
     </div>

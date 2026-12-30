@@ -6,7 +6,7 @@ import { useI18n } from '../../i18n';
 import { BackButton } from '../menu/BackButton';
 import { ChevronLeftIcon, TrophyIcon } from '../menu/icons';
 import { glass, HOVER_TRANSITION, MENU, TYPE } from '../menu/theme';
-import { WIND_GLYPH } from '../winds';
+import { DealerMark, useChineseFont, WindMark } from '../tableMarks';
 import { describeEvent, type EventKindBucket, eventKind } from './events';
 import { ShieldIcon } from './icons';
 
@@ -93,7 +93,7 @@ export function ReplayStatusPill({
         <Text
           style={[TYPE.serif, { fontSize: dense ? 13 : 15, color: MENU.goldHi, lineHeight: 18 }]}
         >
-          {WIND_GLYPH[prevailingWind]}
+          <WindMark wind={prevailingWind} />
         </Text>
       </View>
       {/* Leave space for two-digit hands in wider system fonts at 320 px. */}
@@ -139,8 +139,9 @@ function Divider() {
 
 /** The small opponent row combines East and the dealer seal so a long
  * name can ellipsize without hiding the current dealer or the score. */
-export function ReplayDealerChip({ wind, seatColor }: { wind?: string; seatColor?: string }) {
+export function ReplayDealerChip({ wind, seatColor }: { wind?: Wind; seatColor?: string }) {
   const { m, locale } = useI18n();
+  const chineseFont = useChineseFont();
   return (
     <View
       testID={wind ? 'replay-opponent-dealer' : undefined}
@@ -161,8 +162,8 @@ export function ReplayDealerChip({ wind, seatColor }: { wind?: string; seatColor
           { fontSize: wind ? 10 : 11, color: 'white', lineHeight: wind ? 12 : 13 },
         ]}
       >
-        {wind}
-        {locale === 'zh-Hans' ? '庄' : '莊'}
+        {wind ? <WindMark wind={wind} /> : null}
+        {!chineseFont ? <DealerMark /> : locale === 'zh-Hans' ? '庄' : '莊'}
       </Text>
     </View>
   );
@@ -286,7 +287,7 @@ export function ReplaySeatBadge({
               {name}
             </Text>
             <Text style={[TYPE.serif, { fontSize: 11, color: MENU.goldHi, lineHeight: 12 }]}>
-              {WIND_GLYPH[seatWind]}
+              <WindMark wind={seatWind} />
             </Text>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -313,7 +314,7 @@ export function ReplaySeatBadge({
         {name}
       </Text>
       <Text style={[TYPE.serif, { fontSize: dense ? 11 : 13, color: MENU.goldHi, lineHeight: 15 }]}>
-        {WIND_GLYPH[seatWind]}
+        <WindMark wind={seatWind} />
       </Text>
       {dealerChip}
       {isBot && !dense ? <Text style={[MICRO, { letterSpacing: 0.6 }]}>{m.bot}</Text> : null}

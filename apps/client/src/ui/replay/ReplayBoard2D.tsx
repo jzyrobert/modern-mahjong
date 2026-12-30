@@ -20,7 +20,7 @@ import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { FELT_SKINS } from '../match/skins';
 import { glass, MENU, TYPE } from '../menu/theme';
 import { Tile } from '../Tile';
-import { WIND_GLYPH } from '../winds';
+import { WindMark } from '../tableMarks';
 import { useChapters, useHandNumber } from './chapters';
 import { playerName } from './events';
 import { GlassScrubber } from './GlassScrubber';
@@ -457,7 +457,7 @@ function OppSeatCard({
           }}
         >
           <Text style={[TYPE.serif, { fontSize: 11, color: MENU.goldHi, lineHeight: 13 }]}>
-            {WIND_GLYPH[seatWind]}
+            <WindMark wind={seatWind} />
           </Text>
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -601,7 +601,7 @@ function MiniOppPill({
         style={{ flexDirection: 'row', alignItems: 'center', gap: stacked ? 3 : 4 }}
       >
         {isDealer ? (
-          <ReplayDealerChip wind={WIND_GLYPH[seatWind]} seatColor={seatColor} />
+          <ReplayDealerChip wind={seatWind} seatColor={seatColor} />
         ) : (
           <View
             style={{
@@ -616,7 +616,7 @@ function MiniOppPill({
             }}
           >
             <Text style={[TYPE.serif, { fontSize: 10, color: MENU.goldHi, lineHeight: 12 }]}>
-              {WIND_GLYPH[seatWind]}
+              <WindMark wind={seatWind} />
             </Text>
           </View>
         )}
@@ -861,7 +861,7 @@ function SelfCard({
               { fontSize: density === 'roomy' ? 13 : 11, color: MENU.goldHi, lineHeight: 14 },
             ]}
           >
-            {WIND_GLYPH[seatWind]}
+            <WindMark wind={seatWind} />
           </Text>
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -942,7 +942,7 @@ function SelfStrip({ seat, seatColor }: { seat: Seat; seatColor: Record<Seat, st
         }}
       >
         <Text style={[TYPE.serif, { fontSize: 11, color: MENU.goldHi, lineHeight: 13 }]}>
-          {WIND_GLYPH[seatWind]}
+          <WindMark wind={seatWind} />
         </Text>
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>

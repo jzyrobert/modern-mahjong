@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n';
 import { type LobbyState, nameForSeat, playerForSeat, useGame } from '../../state/game';
 import { computeInitials } from '../../util';
 import { Modal } from '../Modal';
-import { WIND_GLYPH } from '../winds';
+import { WindMark } from '../tableMarks';
 import { SheetBody } from './SheetBody';
 import { GLASS_SHEET, microLabel, seatColorFrom } from './sheetTheme';
 import { useSheetPlacement } from './useSheetPlacement';
@@ -202,7 +202,7 @@ function PlayerRow({
                 color: G.gold,
               }}
             >
-              {WIND_GLYPH[seatWind]}
+              <WindMark wind={seatWind} />
             </Text>
           </View>
           <Text style={{ ...microLabel(G.text2), letterSpacing: 1, flexShrink: 1 }}>

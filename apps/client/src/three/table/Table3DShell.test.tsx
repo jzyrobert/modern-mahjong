@@ -4,7 +4,7 @@ import { Matrix4 } from 'three';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useGame } from '../../state/game';
 import type { SceneContext, SceneHandle, SceneHostProps } from '../core/SceneHost';
-import type { Layout } from './layout';
+import { FELT_HALF, type Layout } from './layout';
 import type { ScreenRect } from './picking';
 import { Table3DShell, type Table3DShellProps } from './Table3DShell';
 import type { TableScene } from './TableScene';
@@ -24,7 +24,19 @@ vi.mock('react-native-safe-area-context', () => ({
 // The HUD buttons still mount. The glyphs themselves need the native SVG runtime.
 vi.mock('../../ui/menu/icons', () => ({ MenuIcon: () => null, SettingsIcon: () => null }));
 vi.mock('../../ui/TileGlyph', () => ({ TileGlyph: () => null }));
-vi.mock('../../ui/match/ReadyHandBadge', () => ({ ReadyHandBadge: () => null }));
+/** Whether the system has a Chinese font. */
+const font = vi.hoisted(() => ({ chinese: true }));
+vi.mock('../../ui/tileInkFont', async (importActual) => ({
+  ...(await importActual<object>()),
+  useFontDrawsTileInk: () => font.chinese,
+}));
+const readyBadge = vi.fn();
+vi.mock('../../ui/match/ReadyHandBadge', () => ({
+  ReadyHandBadge: (props: object) => {
+    readyBadge(props);
+    return null;
+  },
+}));
 vi.mock('../../ui/match/GameStatusBar', () => ({ WALL_LOW_THRESHOLD: 20 }));
 vi.mock('../../ui/ClaimBar', () => ({ ClaimBar: () => null, claimFooterPad: () => 5 }));
 vi.mock('../../ui/match/ChatBubbles', () => ({ ChatBubbles: () => null }));
@@ -187,6 +199,26 @@ vi.mock('./TableScene', () => ({
   releaseTableScene: vi.fn(),
 }));
 
+/**
+ * The table where Chromium puts it on a wide desktop: centred, its near corner
+ * 0.666 screen heights from the middle, and the player's badge 224 px wide.
+ * jsdom gives every element no size. `afterEach` restores the mocks.
+ */
+function measureLikeADesktop() {
+  const { width, height } = windowDims;
+  const scale = (0.666 * height) / FELT_HALF;
+  fakeScene.projectPoint.mockImplementation((x, _y, z) => ({
+    x: width / 2 + x * scale,
+    y: 360 + z * 20,
+  }));
+  const sizeBadges = (side: 'offsetWidth' | 'offsetHeight', px: number) =>
+    vi.spyOn(HTMLElement.prototype, side, 'get').mockImplementation(function (this: HTMLElement) {
+      return this.querySelector('[data-seat-badge]') ? px : 0;
+    });
+  sizeBadges('offsetWidth', 224);
+  sizeBadges('offsetHeight', 44);
+}
+
 interface DomRoot {
   render(children: ReactNode): void;
   unmount(): void;
@@ -258,6 +290,8 @@ beforeEach(async () => {
   camMatrix.identity();
   tileRectCalls.mockClear();
   thumbControls.mockClear();
+  readyBadge.mockClear();
+  font.chinese = true;
   fakeScene.sync.mockClear();
   fakeScene.update.mockClear();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -287,7 +321,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
-  useGame.getState().setSettings({ animations: true });
+  useGame.getState().setSettings({ animations: true, locale: 'en' });
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -615,6 +649,155 @@ describe('Table3DShell reproject throttle and post-kong ownHand ordering', () =>
       expect(has(menu)).toBe(true);
     }
   });
+
+  test.each([
+    // [screen, claim window, waits, only their number]
+    [[320, 568], true, 6, false],
+    [[320, 568], true, 7, true],
+    [[320, 568], false, 6, false],
+    [[320, 568], false, 7, true],
+    [[390, 844], true, 9, false],
+    [[390, 844], true, 13, true],
+    [[430, 932], true, 9, false],
+    [[430, 932], true, 10, true],
+    [[932, 430], true, 9, false],
+    [[932, 430], true, 13, true],
+    [[932, 430], false, 13, false],
+  ] as const)(
+    'the ready badge on a %j screen (claim window: %s) with %i waits is only a number: %s',
+    async ([width, height], hasClaimOption, count, countOnly) => {
+      windowDims.width = width;
+      windowDims.height = height;
+      const readyWaits = startHand(emptyState(), 1, 0).state.wall.slice(0, count);
+      const props = makeShellProps({ myTurn: false, hasClaimOption, readyWaits });
+      await act(async () => root.render(createElement(Table3DShell, props)));
+      expect(readyBadge.mock.lastCall![0]).toMatchObject({ waits: readyWaits, countOnly });
+    },
+  );
+
+  test.each([
+    // Thirteen tiles beside a claim ran into the player's badge at 1280 px.
+    [[1280, 720], true, 13, true],
+    [[1920, 1080], true, 13, false],
+    [[960, 600], true, 13, true],
+    [[960, 600], false, 13, true],
+    [[960, 600], false, 2, false],
+  ] as const)(
+    'the ready badge on a %j desktop (claim window: %s) with %i waits is only a number: %s',
+    async ([width, height], hasClaimOption, count, countOnly) => {
+      windowDims.width = width;
+      windowDims.height = height;
+      measureLikeADesktop();
+      const readyWaits = startHand(emptyState(), 1, 0).state.wall.slice(0, count);
+      const props = makeShellProps({ myTurn: false, hasClaimOption, readyWaits });
+      await act(async () => root.render(createElement(Table3DShell, props)));
+      expect(readyBadge.mock.lastCall![0]).toMatchObject({ waits: readyWaits, countOnly });
+    },
+  );
+
+  test.each([
+    [[820, 650], false],
+    [[960, 600], true],
+    [[1280, 720], true],
+  ] as const)(
+    'a ready hand on a %j desktop keeps Draw, and Sort where there is room: %s',
+    async ([width, height], sorts) => {
+      windowDims.width = width;
+      windowDims.height = height;
+      measureLikeADesktop();
+      const readyWaits = startHand(emptyState(), 1, 0).state.wall.slice(0, 13);
+      const props = makeShellProps({ needsDraw: true, readyWaits });
+      await act(async () => root.render(createElement(Table3DShell, props)));
+      expect(readyBadge.mock.lastCall![0]).toMatchObject({ countOnly: true, dense: true });
+      expect(container.querySelector('[data-testid="turn-chip"]')?.tagName).toBe('BUTTON');
+      expect(container.querySelector('fieldset') !== null).toBe(sorts);
+    },
+  );
+
+  test.each([
+    // [language, screen, claim window, most waits shown as tiles]
+    ['en', [320, 568], true, 4],
+    ['en', [390, 844], true, 7],
+    ['en', [932, 430], true, 7],
+    ['en', [320, 568], false, 4],
+    ['zh-HK', [320, 568], true, 6],
+  ] as const)(
+    'without a Chinese font the %s ready badge on a %j screen (claim window: %s) names up to %i waits',
+    async (locale, [width, height], hasClaimOption, most) => {
+      font.chinese = false;
+      windowDims.width = width;
+      windowDims.height = height;
+      useGame.getState().setSettings({ locale });
+      const { wall } = startHand(emptyState(), 1, 0).state;
+      for (const [count, countOnly] of [
+        [most, false],
+        [most + 1, true],
+      ] as const) {
+        const readyWaits = wall.slice(0, count);
+        const props = makeShellProps({ myTurn: false, hasClaimOption, readyWaits });
+        await act(async () => root.render(createElement(Table3DShell, props)));
+        expect(readyBadge.mock.lastCall![0]).toMatchObject({ waits: readyWaits, countOnly });
+      }
+    },
+  );
+
+  test.each([
+    // [screen, one-handed side, whether the turn is itself the Draw button]
+    [[320, 568], null, true],
+    [[320, 568], 'left', false],
+    [[320, 568], 'right', false],
+    [[568, 320], null, true],
+    [[1280, 720], null, true],
+  ] as const)(
+    'a ready hand leaves the turn, its timer and Draw in place (%j, thumb: %s)',
+    async ([width, height], thumbSide, draws) => {
+      windowDims.width = width;
+      windowDims.height = height;
+      const readyWaits = startHand(emptyState(), 1, 0).state.wall.slice(0, 13);
+      const props = makeShellProps({ needsDraw: true, turnCountdown: 12, thumbSide, readyWaits });
+      await act(async () => root.render(createElement(Table3DShell, props)));
+      expect(container.querySelectorAll('[data-tutorial-target="ready-hand-badge"]')).toHaveLength(
+        1,
+      );
+      const chips = container.querySelectorAll<HTMLElement>('[data-testid="turn-chip"]');
+      expect(chips).toHaveLength(1);
+      expect(chips[0]!.textContent).toMatch(/draw.*12/i);
+      expect(container.querySelectorAll('[data-tutorial-target="turn-countdown"]')).toHaveLength(1);
+      if (!draws) {
+        expect(chips[0]!.tagName).toBe('DIV');
+        // The dock has the Draw button, and nothing else in its place.
+        expect(thumbControls.mock.lastCall![0]).toMatchObject({ canDraw: true, idle: null });
+        return;
+      }
+      await act(async () => chips[0]!.click());
+      expect(vi.mocked(props.onAction).mock.calls).toEqual([[{ t: 'draw', seat: 0 }]]);
+    },
+  );
+
+  test.each([
+    [true, 3],
+    [false, 2],
+  ])(
+    'the ready badge beside the one-thumb menu (Chinese font: %s) names up to %i waits',
+    async (chinese, most) => {
+      font.chinese = chinese;
+      windowDims.width = 320;
+      windowDims.height = 568;
+      const { wall } = startHand(emptyState(), 1, 0).state;
+      for (const count of [most, most + 1]) {
+        const readyWaits = wall.slice(0, count);
+        const props = makeShellProps({
+          myTurn: false,
+          hasClaimOption: true,
+          thumbSide: 'right',
+          readyWaits,
+        });
+        await act(async () => root.render(createElement(Table3DShell, props)));
+        const { idle } = thumbControls.mock.lastCall![0];
+        expect(idle.props).toMatchObject({ waits: readyWaits, countOnly: count > most });
+      }
+    },
+  );
 
   test.each([null, 'left', 'right'] as const)(
     'portrait: a win and three gangs are low buttons that fit a small phone (%s)',

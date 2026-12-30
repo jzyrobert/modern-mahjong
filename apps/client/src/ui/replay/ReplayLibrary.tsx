@@ -63,8 +63,8 @@ import { Reveal } from '../menu/Reveal';
 import { glass, HOVER_TRANSITION, heading, MENU, TYPE } from '../menu/theme';
 import { WindEmblem } from '../menu/WindEmblem';
 import { Tile } from '../Tile';
+import { SeatMark, WindMark } from '../tableMarks';
 import { useGoBack } from '../useGoBack';
-import { SEAT_WIND_GLYPH } from '../winds';
 import { ConfirmDeleteSheet } from './ConfirmDeleteSheet';
 import { playerName } from './events';
 import { DownloadIcon, ShareLinkIcon } from './icons';
@@ -992,7 +992,7 @@ function EmptyState({ onImport }: { onImport: () => void }) {
 
 // Placeholder for face-down tiles — only the back skin paints.
 const SHELF_BACK: MTile = { kind: 'suit', suit: 'man', rank: 1, copy: 0 };
-const SHELF_WINDS = ['東', '南', '西'] as const;
+const SHELF_WINDS = ['E', 'S', 'W'] as const;
 
 class Shelf3DErrorBoundary extends Component<
   { fallback: ReactNode; children: ReactNode },
@@ -1050,7 +1050,7 @@ function ShelfIllustration({ tileWidth }: { tileWidth: number }) {
           if (wind) {
             return (
               <View key={u} style={{ marginBottom: lift, transform: [{ rotate: `${u * 5}deg` }] }}>
-                <WindEmblem wind={wind} size={tileWidth} />
+                <WindEmblem wind={<WindMark wind={wind} />} size={tileWidth} />
               </View>
             );
           }
@@ -1184,7 +1184,7 @@ function ReplayRow({
         >
           <View style={{ width: 60, flexShrink: 0, alignItems: 'center', gap: 6 }}>
             {winner ? (
-              <WindEmblem wind={SEAT_WIND_GLYPH[winner.seat]} size={38} />
+              <WindEmblem wind={<SeatMark seat={winner.seat} />} size={38} />
             ) : (
               <View
                 style={{
@@ -1359,7 +1359,7 @@ function ScoreChip({
           { fontSize: 13, lineHeight: 14, color: isWinner ? MENU.goldInk : MENU.goldHi },
         ]}
       >
-        {SEAT_WIND_GLYPH[seat]}
+        <SeatMark seat={seat} />
       </Text>
       <Text
         style={{

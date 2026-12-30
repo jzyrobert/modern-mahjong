@@ -4,7 +4,7 @@ import { useI18n } from '../../../i18n';
 import { tileName } from '../../../i18n/tiles';
 import { GLASS, glassStyle, labelStyle } from '../../../ui/match/tableGlass';
 import { TileGlyph } from '../../../ui/TileGlyph';
-import { WIND_GLYPH } from '../../../ui/winds';
+import { useTableMarks } from '../../../ui/tableMarks';
 
 export interface TableChipProps {
   /** Newest discard of the hand, or null before the first one. */
@@ -43,8 +43,9 @@ export function TableChip({
   style,
 }: TableChipProps) {
   const { m, locale } = useI18n();
+  const marks = useTableMarks();
   const english = locale === 'en';
-  const round = english ? `${WIND_GLYPH[prevailingWind]} ${m.round}` : m.windRound(prevailingWind);
+  const round = english ? `${marks.wind[prevailingWind]} ${m.round}` : m.windRound(prevailingWind);
   const discarder = lastDiscardIsYou ? null : (lastDiscardName ?? m.seat(lastDiscard?.from ?? 0));
   const label = lastDiscard
     ? `${m.discarded(discarder)} ${tileName(lastDiscard.tile, locale)}`
@@ -124,7 +125,7 @@ export function TableChip({
                 lineHeight: 1,
               }}
             >
-              莊
+              {marks.dealer}
             </span>
           ) : null}
           <span style={{ ...labelStyle, letterSpacing: 1.2, color: GLASS.text2 }}>
@@ -137,7 +138,7 @@ export function TableChip({
             {english ? (
               <>
                 <span style={{ fontFamily: GLASS.serif, color: GLASS.gold, fontSize: 13 }}>
-                  {WIND_GLYPH[prevailingWind]}
+                  {marks.wind[prevailingWind]}
                 </span>{' '}
                 {m.round}
               </>

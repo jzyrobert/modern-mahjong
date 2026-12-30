@@ -14,7 +14,9 @@ import { ClaimAnnouncementToast } from '../../ui/match/ClaimAnnouncementToast';
 import { ClaimMissedToast } from '../../ui/match/ClaimMissedToast';
 import { CoachingHintBar } from '../../ui/match/CoachingHintBar';
 import { ConnectionBanner } from '../../ui/match/ConnectionBanner';
+import { claimOffer } from '../../ui/match/claimOffer';
 import { MatchModals } from '../../ui/match/MatchModals';
+import { denseReadySize, readyTilesFit, THUMB_READY_MOST } from '../../ui/match/readyFit';
 import type { SortMode } from '../../ui/match/SortPicker';
 import { type Position, SEAT_COLOR } from '../../ui/match/seatColor';
 import { layoutFor } from '../../ui/match/seatPlacement';
@@ -22,6 +24,7 @@ import { computeStripToastLayout } from '../../ui/match/stripToastLayout';
 import { ThumbControls } from '../../ui/match/ThumbControls';
 import { GLASS, GlassButton, isLowQualityTier } from '../../ui/match/tableGlass';
 import type { ThumbSide } from '../../ui/match/thumbHelpers';
+import { useChineseFont } from '../../ui/tableMarks';
 import { TutorialTarget } from '../../ui/tutorial/TargetRegistry';
 import { useReducedMotion } from '../../ui/tutorial/useReducedMotion';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
@@ -59,6 +62,7 @@ import {
   ZOOM_BLOCK_RESERVED,
   zoomNearPoint,
 } from './cameraPresets';
+import { desktopFooterFit, FOOTER_GAP, OWN_BADGE_W } from './desktopFooter';
 import {
   ActionCtas,
   ActionRow,
@@ -307,6 +311,7 @@ const EMPTY_RECTS: HudRects = {
   nearRailBottom: null,
   riverBlockBottom: null,
   feltNearRight: null,
+  ownBadgeRight: null,
 };
 const POSITIONS: Position[] = ['bottom', 'right', 'top', 'left'];
 const REL_OF_POSITION: Record<Position, Rel> = { bottom: 0, right: 1, top: 2, left: 3 };
@@ -329,6 +334,10 @@ const LANDSCAPE_FOOTER_PAD = 5;
 const CLAIM_BADGE_MIN_W = 700;
 /** The same with a ready-hand badge, which then takes the user's badge's place. */
 const CLAIM_READY_MIN_W = 900;
+/** Room the player's own badge keeps beside a ready-hand badge in portrait's footer. */
+const FOOTER_BADGE_MIN_W = { narrow: 110, wide: 150 };
+/** Room for the turn chip beside a ready-hand badge in landscape's footer. */
+const LANDSCAPE_TURN_W = 210;
 /** Room for the claim strip at its fullest: peng, gang, pass and three runs. */
 const CLAIM_STRIP_FULL_W = 470;
 /**
@@ -439,7 +448,8 @@ const TOAST_H = 50;
 const FULLSCREEN_PROMPT_W = 124;
 
 export function Table3DShell(props: Table3DShellProps) {
-  const { m } = useI18n();
+  const { m, locale } = useI18n();
+  const denseReady = denseReadySize(locale, useChineseFont());
   const reducedMotion = useReducedMotion();
   const felt = useGame((s) => s.settings.felt);
   const tileBack = useGame((s) => s.settings.tileBack);
@@ -895,6 +905,7 @@ export function Table3DShell(props: Table3DShellProps) {
           ...zoomNearPoint(shelfDepthRef.current, zoomBlockRef.current.near),
         ).y,
         feltNearRight: scene.projectPoint(FELT_HALF, 0, FELT_HALF).x,
+        ownBadgeRight: null,
       };
 
       // Desktop: seat badges follow their seat's hand row. Phones pin
@@ -935,6 +946,10 @@ export function Table3DShell(props: Table3DShellProps) {
             top = Math.max(top, hand.top + hand.height);
           }
           top = Math.min(Math.max(pad + 52, top), h - bh - pad);
+          if (pos === 'bottom') {
+            const footerTop = h - DESKTOP_FOOTER_PAD - CLAIM_STRIP_LARGE_H;
+            next.ownBadgeRight = top + bh > footerTop ? left + bw : 0;
+          }
           const nextTransform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
           if (badgeTransformCache.current.get(el) !== nextTransform) {
             badgeTransformCache.current.set(el, nextTransform);
@@ -953,7 +968,9 @@ export function Table3DShell(props: Table3DShellProps) {
         Math.abs((next.farRowTop ?? 0) - (lastRects.current.farRowTop ?? 0)) > 0.75 ||
         Math.abs((next.nearRailBottom ?? 0) - (lastRects.current.nearRailBottom ?? 0)) > 0.75 ||
         Math.abs((next.riverBlockBottom ?? 0) - (lastRects.current.riverBlockBottom ?? 0)) > 0.75 ||
-        Math.abs((next.feltNearRight ?? 0) - (lastRects.current.feltNearRight ?? 0)) > 0.75;
+        Math.abs((next.feltNearRight ?? 0) - (lastRects.current.feltNearRight ?? 0)) > 0.75 ||
+        (next.ownBadgeRight === null) !== (lastRects.current.ownBadgeRight === null) ||
+        Math.abs((next.ownBadgeRight ?? 0) - (lastRects.current.ownBadgeRight ?? 0)) > 0.75;
       if (changed) {
         settleFrames.current = 0;
         const moving = transformsDirty || camMoved;
@@ -1172,6 +1189,8 @@ export function Table3DShell(props: Table3DShellProps) {
     compact,
   };
   const showCtas = hasActionCtas(ctaProps);
+  // A win or a kong to declare. A ready hand alone asks for nothing.
+  const canDeclare = hasActionCtas({ ...ctaProps, readyWaits: [] });
   // Landscape zoom frames the river block and leaves the hand below the
   // footer; the footer's hand rail keeps it legible through the player's
   // own turn (that is when the rivers matter most — round-4 #1), so the
@@ -1278,7 +1297,7 @@ export function Table3DShell(props: Table3DShellProps) {
   // landscape and desktop host them in the footer row (landscape
   // replaces the sort control for the claim window — see `ActionRow`
   // `sortAlign="replace"`).
-  const trayActions = portrait && (props.hasClaimOption || showCtas);
+  const trayActions = portrait && (props.hasClaimOption || canDeclare);
   const landscapeFooterClaim = landscape && (props.hasClaimOption || showCtas);
   // On a narrow phone the claim strip needs the badge's room too.
   const waits = props.readyWaits.length;
@@ -1288,8 +1307,12 @@ export function Table3DShell(props: Table3DShellProps) {
     props.hasClaimOption &&
     claimRowW < (waits > 0 ? CLAIM_READY_MIN_W : CLAIM_BADGE_MIN_W);
   const readyLeads = tightClaim && waits > 0;
-  // 22 px a wait beside the 聽 and the badge's padding.
-  const readyCountOnly = claimRowW - 8 - (44 + 22 * waits) < CLAIM_STRIP_FULL_W;
+  // Beside the claim strip and, unless it leads the row, the player's own badge.
+  const readyCountOnly = !readyTilesFit(
+    waits,
+    claimRowW - 8 - CLAIM_STRIP_FULL_W - (readyLeads ? 0 : FOOTER_LEADING_MAX + 8),
+    denseReady,
+  );
   // Landscape zoom: the hand rail takes the footer's centre slot (the
   // sort control is moot while the hand is out of frame).
   const landscapeRail = landscape && zoomed && !landscapeFooterClaim;
@@ -1321,8 +1344,6 @@ export function Table3DShell(props: Table3DShellProps) {
     !compact && handBottom !== null
       ? height - insets.bottom - footerPad - (handBottom + DESKTOP_HAND_CLEAR)
       : null;
-  const desktopStripSize: 'large' | 'footer' =
-    desktopBand === null || desktopBand >= CLAIM_STRIP_LARGE_H ? 'large' : 'footer';
   // Desktop: the sort control stops at the felt's near-right corner
   // (the rail's inner mitre) instead of running to the footer's edge,
   // where it sat over the rail's bottom-right mitre (round-5 critic).
@@ -1330,6 +1351,10 @@ export function Table3DShell(props: Table3DShellProps) {
     !compact && hudRects.feltNearRight !== null
       ? Math.max(0, Math.round(width - pad - insets.right - hudRects.feltNearRight))
       : 0;
+  // Px of the desktop footer that the user's own badge stands over.
+  const ownBadgeRoom = compact
+    ? 0
+    : Math.max(0, Math.ceil((hudRects.ownBadgeRight ?? pad + OWN_BADGE_W) - pad - insets.left));
   // The coach stands where the turn chip stands, and the chip steps aside. The
   // gold "Declare win" is advice enough by itself, and the bar stays away when
   // the other controls leave it no room.
@@ -1368,18 +1393,55 @@ export function Table3DShell(props: Table3DShellProps) {
         onDismiss={props.dismissCoach}
       />
     ) : null;
+  // Landscape: a ready hand takes the sort control's place, but the turn stays beside it.
+  const turnBesideReady =
+    landscapeFooterClaim && footerTurnChip && !coach && !props.hasClaimOption && !canDeclare;
   const footerTurnChipRendered =
-    footerTurnChip && !coach && !landscapeRail && !desktopStrip && !landscapeFooterClaim;
+    turnBesideReady ||
+    (footerTurnChip && !coach && !landscapeRail && !desktopStrip && !landscapeFooterClaim);
+  const landscapeCountOnly = props.hasClaimOption
+    ? readyCountOnly
+    : turnBesideReady &&
+      !readyTilesFit(
+        waits,
+        claimRowW - (FOOTER_LEADING_MAX + 8) - (LANDSCAPE_TURN_W + 8),
+        denseReady,
+      );
   // Desktop: the CTAs (declare win / gang, promote) ride in the centre
   // slot beside the turn chip, and the tenpai badge heads that same row
   // — under the hand, where the eye is — rather than the footer's far
   // left corner beside the seat badge (round-FB2 critic #9).
   const desktopCtas = !compact && showCtas && !resolved;
   const desktopReadyBadge = !compact && props.readyWaits.length > 0 && !resolved;
-  // Portrait: while the claim strip owns the tray, the compact tenpai
-  // badge stands in for the (moot) sort control in the footer row.
-  const portraitReadyBadge =
-    portrait && trayActions && props.hasClaimOption && props.readyWaits.length > 0 && !resolved;
+  const desktopFit =
+    desktopReadyBadge || desktopStrip
+      ? desktopFooterFit({
+          room: claimRowW - ownBadgeRoom - FOOTER_GAP,
+          sortInset: desktopSortInset,
+          waits: desktopReadyBadge ? waits : 0,
+          offer: desktopStrip ? claimOffer(state, seat) : null,
+          tall: desktopBand === null || desktopBand >= CLAIM_STRIP_LARGE_H,
+          turn: footerTurnChip ? (props.turnCountdown === null ? 'plain' : 'timed') : null,
+        })
+      : null;
+  const desktopReady =
+    desktopReadyBadge && desktopFit ? (
+      <div className="mj-hud-fade" style={{ display: 'flex', flex: 'none', alignItems: 'center' }}>
+        <ReadyBadgeCta
+          waits={props.readyWaits}
+          compact={false}
+          dense={desktopFit.countOnly}
+          countOnly={desktopFit.countOnly}
+        />
+      </div>
+    ) : null;
+  // Portrait: the compact tenpai badge stands in for the sort control in the
+  // footer row, so the tray keeps the turn and its Draw button. One-thumb
+  // controls have their own Draw there, just where a tap on the badge would
+  // land, so it waits in the tray and only makes way for a claim.
+  const portraitReady = portrait && waits > 0 && !resolved;
+  const footerReadyBadge = portraitReady && (props.hasClaimOption || !thumbSide);
+  const trayReadyBadge = portraitReady && !footerReadyBadge;
   // Landscape zoom header: a full-bleed glass band the far wall's row
   // (and the far seat's rack) park behind, so the chrome pills, the far
   // badge and the toast slot never sit on tile tops (round-4 #5).
@@ -1904,9 +1966,9 @@ export function Table3DShell(props: Table3DShellProps) {
               {trayActions ? (
                 <>
                   {/* The claim strip owns the slot during a call; the
-                      ready-hand badge / declare CTAs return with the turn. */}
-                  {showCtas && !props.hasClaimOption ? (
-                    <ActionCtas {...ctaProps} tray={thumbSide ?? 'center'} />
+                      declare CTAs return with the turn. */}
+                  {canDeclare && !props.hasClaimOption ? (
+                    <ActionCtas {...ctaProps} readyBadge={false} tray={thumbSide ?? 'center'} />
                   ) : null}
                   {coach}
                   {props.hasClaimOption ? (
@@ -1984,19 +2046,28 @@ export function Table3DShell(props: Table3DShellProps) {
                   {/* The tray's resting readout: who pitched the newest
                       discard and what it was, at a size the far river
                       cannot offer; before the first discard, who opens. */}
-                  <TableChip
-                    lastDiscard={lastDiscard}
-                    lastDiscardName={
-                      lastDiscard ? nameForSeat(lobby, lastDiscard.from, m.seat) : null
-                    }
-                    lastDiscardColour={
-                      lastDiscard ? SEAT_COLOR[seatToPosition[lastDiscard.from]] : null
-                    }
-                    lastDiscardIsYou={lastDiscard?.from === seat}
-                    dealerName={nameForSeat(lobby, state.dealer, m.seat)}
-                    dealerIsYou={state.dealer === seat}
-                    prevailingWind={state.prevailingWind}
-                  />
+                  {trayReadyBadge ? (
+                    <ReadyBadgeCta
+                      waits={props.readyWaits}
+                      compact
+                      dense
+                      countOnly={!readyTilesFit(waits, claimRowW, denseReady)}
+                    />
+                  ) : (
+                    <TableChip
+                      lastDiscard={lastDiscard}
+                      lastDiscardName={
+                        lastDiscard ? nameForSeat(lobby, lastDiscard.from, m.seat) : null
+                      }
+                      lastDiscardColour={
+                        lastDiscard ? SEAT_COLOR[seatToPosition[lastDiscard.from]] : null
+                      }
+                      lastDiscardIsYou={lastDiscard?.from === seat}
+                      dealerName={nameForSeat(lobby, state.dealer, m.seat)}
+                      dealerIsYou={state.dealer === seat}
+                      prevailingWind={state.prevailingWind}
+                    />
+                  )}
                 </div>
               )}
             </div>
@@ -2045,8 +2116,13 @@ export function Table3DShell(props: Table3DShellProps) {
                 menuOpen={props.menuOpen}
                 onOpenMenu={() => props.setMenuOpen(true)}
                 idle={
-                  portraitReadyBadge ? (
-                    <ReadyBadgeCta waits={props.readyWaits} compact dense countOnly={waits > 3} />
+                  footerReadyBadge ? (
+                    <ReadyBadgeCta
+                      waits={props.readyWaits}
+                      compact
+                      dense
+                      countOnly={waits > THUMB_READY_MOST[denseReady]}
+                    />
                   ) : null
                 }
               />
@@ -2058,9 +2134,22 @@ export function Table3DShell(props: Table3DShellProps) {
                 ctasExternal
                 dense={landscape}
                 sortInset={desktopSortInset}
+                leadingRoom={ownBadgeRoom}
+                showSort={desktopFit?.sort ?? true}
                 sortReplacement={
-                  portraitReadyBadge ? (
-                    <ReadyBadgeCta waits={props.readyWaits} compact dense />
+                  footerReadyBadge ? (
+                    <ReadyBadgeCta
+                      waits={props.readyWaits}
+                      compact
+                      dense
+                      countOnly={
+                        !readyTilesFit(
+                          waits,
+                          claimRowW - 8 - FOOTER_BADGE_MIN_W[narrowFooter ? 'narrow' : 'wide'],
+                          denseReady,
+                        )
+                      }
+                    />
                   ) : undefined
                 }
                 centreFills={landscapeFooterClaim}
@@ -2130,9 +2219,7 @@ export function Table3DShell(props: Table3DShellProps) {
                         flexWrap: 'nowrap',
                       }}
                     >
-                      {desktopReadyBadge ? (
-                        <ReadyBadgeCta waits={props.readyWaits} compact={false} />
-                      ) : null}
+                      {desktopReady}
                       {coach ? (
                         coach
                       ) : footerTurnChip ? (
@@ -2161,19 +2248,25 @@ export function Table3DShell(props: Table3DShellProps) {
                         minWidth: 0,
                       }}
                     >
-                      {desktopReadyBadge ? (
-                        <div
-                          className="mj-hud-fade"
-                          style={{ display: 'flex', alignItems: 'center' }}
-                        >
-                          <ReadyBadgeCta waits={props.readyWaits} compact={false} />
-                        </div>
-                      ) : null}
+                      {desktopReady}
                       {(landscapeFooterClaim || desktopCtas) && showCtas ? (
                         <ActionCtas
                           {...ctaProps}
                           readyBadge={!desktopCtas && !readyLeads}
+                          countOnly={landscapeCountOnly}
                           dense={landscape}
+                        />
+                      ) : null}
+                      {turnBesideReady ? (
+                        <TurnChip
+                          isMyTurn
+                          onDraw={nextDrawTile ? drawTile : undefined}
+                          needsDraw={props.needsDraw}
+                          turnCountdown={props.turnCountdown}
+                          activeName={null}
+                          activeColour={null}
+                          claimsOpen={false}
+                          size="dense"
                         />
                       ) : null}
                       {coach}
@@ -2191,7 +2284,7 @@ export function Table3DShell(props: Table3DShellProps) {
                               seat={seat}
                               orientation="portrait"
                               dense
-                              size={landscape ? 'footer' : desktopStripSize}
+                              size={desktopFit?.strip ?? 'footer'}
                             />
                           </div>
                         </TutorialTarget>

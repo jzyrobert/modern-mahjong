@@ -14,7 +14,9 @@ import { SettingsPreview3D } from '../../three/entry';
 import { hasWebGL2, rendererOverride, useRenderer } from '../../three/renderer';
 import { Modal } from '../Modal';
 import { HOVER_TRANSITION } from '../menu/theme';
+import { TileCharacter } from '../TileGlyph';
 import { TouchSwitch } from '../TouchTarget';
+import { useChineseFont } from '../tableMarks';
 import { SheetBody } from './SheetBody';
 import {
   CHIP_METRICS,
@@ -746,6 +748,7 @@ class Preview3DErrorBoundary extends Component<
 function StaticPreview({ felt, tileBack }: { felt: FeltSkin; tileBack: TileBackSkin }) {
   const f = FELT_SKINS[felt];
   const b = TILE_BACK_SKINS[tileBack];
+  const chineseFont = useChineseFont();
   const tile = (child: ReactNode, back = false) => (
     <View
       style={{
@@ -799,20 +802,33 @@ function StaticPreview({ felt, tileBack }: { felt: FeltSkin; tileBack: TileBackS
           }}
         >
           {tile(
-            <Text
-              style={{
-                fontFamily: 'Noto Serif TC',
-                fontSize: 15,
-                color: '#2a2418',
-                lineHeight: 17,
-              }}
-            >
-              五{'\n'}
-              <Text style={{ color: '#b03220' }}>萬</Text>
-            </Text>,
+            chineseFont ? (
+              <Text
+                style={{
+                  fontFamily: 'Noto Serif TC',
+                  fontSize: 15,
+                  color: '#2a2418',
+                  lineHeight: 17,
+                }}
+              >
+                五{'\n'}
+                <Text style={{ color: '#b03220' }}>萬</Text>
+              </Text>
+            ) : (
+              <>
+                <TileCharacter char="五" size={15} lineHeight={17} color="#2a2418" />
+                <TileCharacter char="萬" size={15} lineHeight={17} color="#b03220" />
+              </>
+            ),
           )}
           {tile(
-            <Text style={{ fontFamily: 'Noto Serif TC', fontSize: 22, color: '#266c40' }}>發</Text>,
+            chineseFont ? (
+              <Text style={{ fontFamily: 'Noto Serif TC', fontSize: 22, color: '#266c40' }}>
+                發
+              </Text>
+            ) : (
+              <TileCharacter char="發" size={22} lineHeight={22} color="#266c40" />
+            ),
           )}
           {tile(null, true)}
         </View>

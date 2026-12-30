@@ -15,11 +15,12 @@ import { type LobbyState, useGame } from '../../state/game';
 import { PortraitShell } from './PortraitShell';
 import { FELT_SKINS } from './skins';
 
+const screen = vi.hoisted(() => ({ width: 320, height: 568 }));
 vi.mock('react-native', async () => {
   const rnw = (await vi.importActual('react-native-web' as string)) as Record<string, unknown>;
   return {
     ...rnw,
-    useWindowDimensions: () => ({ width: 320, height: 568, scale: 2, fontScale: 1 }),
+    useWindowDimensions: () => ({ ...screen, scale: 2, fontScale: 1 }),
   };
 });
 vi.mock('react-native-safe-area-context', () => ({
@@ -42,6 +43,12 @@ vi.mock('react-native-svg', () => {
     ].map((name) => [name, nothing]),
   );
 });
+/** Whether the system has a Chinese font. */
+const font = vi.hoisted(() => ({ chinese: true }));
+vi.mock('../tileInkFont', async (importActual) => ({
+  ...(await importActual<object>()),
+  useFontDrawsTileInk: () => font.chinese,
+}));
 vi.mock('./TenpaiPreview', () => ({ TenpaiPreview: () => null }));
 
 interface DomRoot {
@@ -140,6 +147,8 @@ describe('PortraitShell 320x568 edge states (4 exposed melds, long names, locale
   let root: DomRoot;
 
   beforeEach(async () => {
+    font.chinese = true;
+    Object.assign(screen, { width: 320, height: 568 });
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     useGame.getState().reset();
     host = document.createElement('div');
@@ -333,6 +342,62 @@ describe('PortraitShell 320x568 edge states (4 exposed melds, long names, locale
       expect(buttons.map((el) => el.textContent)).toEqual(lines);
     }
   });
+
+  it.each([
+    [null, true],
+    [null, false],
+    ['right', false],
+  ] as const)(
+    'names the waits that fit the screen and counts more (thumb: %s, claim window: %s)',
+    async (thumbSide, hasClaimOption) => {
+      const { state, render } = openShell();
+      const badge = () => host.querySelector('[data-testid="ready-hand-badge"]')!;
+      const tiles = () => badge().querySelectorAll('[role="img"]').length;
+      await render({ thumbSide, hasClaimOption, readyWaits: state.wall.slice(0, 6) });
+      expect(tiles()).toBe(6);
+      await render({ thumbSide, hasClaimOption, readyWaits: state.wall.slice(0, 13) });
+      expect(tiles()).toBe(0);
+      expect(badge().textContent).toMatch(/13$/);
+      expect(badge().getAttribute('aria-label')).toContain('13 tiles');
+      expect(badge().getAttribute('aria-disabled')).not.toBe('true');
+    },
+  );
+
+  it('has the ready badge in place of the sort control on a short screen only', async () => {
+    const { state, render } = openShell();
+    const count = (selector: string) => host.querySelectorAll(selector).length;
+    const shown = () => [
+      count('[data-testid="ready-hand-badge"]'),
+      count('[aria-label="Sort by Suit"]'),
+    ];
+    const turn = { myTurn: true, needsDraw: true, hasClaimOption: false };
+    await render({ ...turn, readyWaits: state.wall.slice(0, 13) });
+    expect(shown()).toEqual([1, 0]);
+    expect(host.textContent).toMatch(/your turn\s*draw/i);
+    await render(turn);
+    expect(shown()).toEqual([0, 1]);
+    Object.assign(screen, { width: 412, height: 915 });
+    await render({ ...turn, readyWaits: state.wall.slice(0, 13) });
+    expect(shown()).toEqual([1, 1]);
+  });
+
+  it.each([
+    [true, 3],
+    [false, 2],
+  ])(
+    'names few waits beside the one-thumb menu (Chinese font: %s, up to %i)',
+    async (chinese, most) => {
+      font.chinese = chinese;
+      const { state, render } = openShell();
+      const tiles = () =>
+        host.querySelectorAll('[data-testid="ready-hand-badge"] [role="img"]').length;
+      const claim = { thumbSide: 'right', hasClaimOption: true } as const;
+      await render({ ...claim, readyWaits: state.wall.slice(0, most) });
+      expect(tiles()).toBe(most);
+      await render({ ...claim, readyWaits: state.wall.slice(0, most + 1) });
+      expect(tiles()).toBe(0);
+    },
+  );
 
   it('lets the arrows choose only once the drawn tile is in the hand', async () => {
     const { state, render } = openShell();

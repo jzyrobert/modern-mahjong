@@ -22,9 +22,9 @@ import { FullscreenPrompt } from '../FullscreenPrompt';
 import { isPortraitPhone } from '../menu/heroAnchor';
 import { MENU } from '../menu/palette';
 import { RulePanel } from '../RulePanel';
+import { SeatMark } from '../tableMarks';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { useStableViewportHeight } from '../useStableViewportHeight';
-import { SEAT_WIND_GLYPH } from '../winds';
 import { BOT_KINDS } from './botOptions';
 import { useLobbyCopy } from './LobbyCopy';
 import type { LobbyGlassViewProps } from './lobbyViewProps';
@@ -475,7 +475,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                     lineHeight: 1,
                   }}
                 >
-                  {SEAT_WIND_GLYPH[s]}
+                  <SeatMark seat={s} />
                 </span>
                 <span style={{ ...labelStyle, whiteSpace: 'nowrap' }}>{m.seat(s)}</span>
               </div>
@@ -597,7 +597,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                     lineHeight: 1.1,
                   }}
                 >
-                  {SEAT_WIND_GLYPH[s]}
+                  <SeatMark seat={s} />
                 </span>
                 <span style={{ ...labelStyle, lineHeight: 1.1 }}>{m.seat(s)}</span>
               </span>

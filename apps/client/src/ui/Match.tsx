@@ -41,8 +41,8 @@ import { useDeadlineCrossed, useSecondsUntil } from './match/useClaimCue';
 import { isPortraitPhone } from './menu/heroAnchor';
 import { GlassButton, GoldButton } from './menu/MenuButtons';
 import { MENU } from './menu/palette';
+import { useTableMarks } from './tableMarks';
 import { useRefusal } from './useRefusal';
-import { WIND_GLYPH } from './winds';
 
 /**
  * Viewport thresholds above which the Match screen renders the
@@ -121,6 +121,7 @@ export function Match() {
   const use3D = useRenderer() === '3d' && Table3DShell !== null;
   const seat = you !== null && you !== 'spectator' ? you : null;
   const isHost = isSeatHost(lobby, seat);
+  const marks = useTableMarks();
 
   // Seed `manualOrder` with the currently-displayed hand on the
   // suit/number → manual transition so the first render after the
@@ -541,7 +542,7 @@ export function Match() {
   // relative to whoever currently sits East). Dark ink keeps
   // the glyph legible on the seat colors.
   const userName = nameForSeat(lobby, seat, m.seat);
-  const userWindGlyph = WIND_GLYPH[seatWindFor(state.dealer, seat)];
+  const userWindGlyph = marks.wind[seatWindFor(state.dealer, seat)];
   const userWindBg = SEAT_COLOR.bottom;
   const userWindFg = MENU.goldInk;
 

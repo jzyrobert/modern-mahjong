@@ -77,6 +77,18 @@ async function dismissDiceIfVisible(page: Page): Promise<void> {
   }
 }
 
+/** The player's own tiles, each a string that no other tile shares. */
+function readOwnHand(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const { state, you } = (
+      globalThis as unknown as {
+        __MAHJONG_TEST_GET_STATE__(): { state: { hands: Record<number, object[]> }; you: number };
+      }
+    ).__MAHJONG_TEST_GET_STATE__();
+    return state.hands[you]!.map((tile) => JSON.stringify(tile));
+  });
+}
+
 test.describe('Playtest audit across all core flows', () => {
   for (const vp of [
     { name: 'desktop', width: 1280, height: 800, mobile: false },
@@ -257,28 +269,25 @@ test.describe('Playtest audit across all core flows', () => {
   });
 
   for (const renderer of ['classic', '3d'] as const) {
-    test(`waiting room and match table (${renderer}) play cleanly on desktop & mobile without errors`, async ({
-      page,
-    }) => {
-      test.setTimeout(90_000);
-      await page.addInitScript((r) => {
-        Object.assign(globalThis, {
-          __MAHJONG_TEST_RENDERER__: r,
-          __MAHJONG_TEST_SEED__: 5,
-          __MAHJONG_TEST_BOT_PACE_MS__: 0,
-          __MAHJONG_TEST_BOT_CLAIM_DELAY_MS__: 0,
-        });
-      }, renderer);
+    for (const vp of [
+      { name: 'desktop', width: 1280, height: 800 },
+      { name: 'mobile-412', width: 412, height: 700 },
+    ]) {
+      test(`waiting room and match table (${renderer}) play cleanly on ${vp.name} without errors`, async ({
+        page,
+      }) => {
+        test.setTimeout(90_000);
+        await page.addInitScript((r) => {
+          Object.assign(globalThis, {
+            __MAHJONG_TEST_RENDERER__: r,
+            __MAHJONG_TEST_SEED__: 5,
+            __MAHJONG_TEST_BOT_PACE_MS__: 0,
+            __MAHJONG_TEST_BOT_CLAIM_DELAY_MS__: 0,
+          });
+        }, renderer);
 
-      const errors = attachErrorCollector(page);
-      for (const vp of [
-        { name: 'desktop', width: 1280, height: 800 },
-        { name: 'mobile-412', width: 412, height: 700 },
-      ]) {
+        const errors = attachErrorCollector(page);
         await page.setViewportSize({ width: vp.width, height: vp.height });
-        // Not on the lobby: reloading it could cancel its 3D chunk, a failed request.
-        await page.goto('/robots.txt');
-        await page.evaluate(() => localStorage.clear());
         await page.goto(`/?renderer=${renderer}`);
         await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
 
@@ -299,10 +308,18 @@ test.describe('Playtest audit across all core flows', () => {
         expect(box).not.toBeNull();
         expect(box!.width).toBeGreaterThanOrEqual(24);
         expect(box!.height).toBeGreaterThanOrEqual(30);
+        const dealt = await readOwnHand(page);
         await tile.click();
-      }
-      expect(errors, `${renderer} match errors`).toEqual([]);
-    });
+        // The tile leaves the hand for good, even when a bot claims it at once.
+        await expect
+          .poll(async () => {
+            const held = await readOwnHand(page);
+            return dealt.filter((t) => !held.includes(t)).length;
+          }, 'tiles discarded')
+          .toBe(1);
+        expect(errors, `${renderer} ${vp.name} match errors`).toEqual([]);
+      });
+    }
   }
 
   for (const locale of ['zh-HK', 'zh-Hans'] as const) {

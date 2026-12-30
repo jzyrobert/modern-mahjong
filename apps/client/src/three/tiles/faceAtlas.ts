@@ -1,6 +1,8 @@
 import { HONORS, type Tile, tileId } from '@mahjong/game-logic';
 import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace, type Texture } from 'three';
 import { CORNER_TONE_HEX, tileCornerIndexForCell } from '../../ui/tileAssist';
+import { INK_BOX, TILE_INK } from '../../ui/tileInk';
+import { fontDrawsTileInk } from '../../ui/tileInkFont';
 
 /**
  * 136-tile face atlas drawn on a canvas at mount. 34 distinct faces +
@@ -227,6 +229,20 @@ function text(
   weight = 700,
   stroke = 0,
 ): void {
+  const ink = TILE_INK[s];
+  if (ink && !fontDrawsTileInk(SERIF)) {
+    // No Chinese font here: our own strokes, in the character's em box.
+    ctx.save();
+    ctx.translate(x - size / 2, y - size / 2);
+    ctx.scale(size / INK_BOX, size / INK_BOX);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = ink.width;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke(new Path2D(ink.d));
+    ctx.restore();
+    return;
+  }
   ctx.fillStyle = color;
   ctx.font = `${weight} ${size}px ${SERIF}`;
   ctx.textAlign = 'center';
