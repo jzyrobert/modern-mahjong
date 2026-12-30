@@ -1,8 +1,9 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
 import { nextDealer, sameTile, seatWindFor, tileId } from '@mahjong/game-logic';
 import { isMatchComplete } from '@mahjong/match-session';
-import { type Href, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import type { MatchSummary } from '@mahjong/protocol';
+import { type Href, useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { buildRematchAction } from '../net/rematch';
@@ -55,6 +56,9 @@ export const THUMB_ACTIONS_H = 140;
  *  has 13 outside its card's padding. */
 const THUMB_ACTIONS_BELOW = { card: 35, veil: 22 } as const;
 
+/** Standings the player has closed. Outlives the panel, which a rotation can rebuild. */
+const closedStandings = new WeakSet<MatchSummary>();
+
 /** The panel takes focus so that Tab goes on from it. It has nothing to press. */
 const NO_FOCUS_RING = webStyle({ outlineStyle: 'none' });
 
@@ -106,13 +110,28 @@ export function ResultPanel({
   const { t, m } = useI18n();
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [summary, setSummary] = useState<'waiting' | 'open' | 'closed'>('waiting');
-  // The standings open by themselves once the winning hand has had its moment.
+  // The match stays mounted under a screen opened from it, but a dialog is a portal
+  // on the page and would cover that screen too, so dialogs wait until it is gone.
+  const [onScreen, setOnScreen] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setOnScreen(true);
+      return () => setOnScreen(false);
+    }, []),
+  );
   useEffect(() => {
-    setSummary('waiting');
-    if (!matchSummary) return;
-    const timer = setTimeout(() => setSummary((s) => (s === 'waiting' ? 'open' : s)), DISMISS_MS);
-    return () => clearTimeout(timer);
+    setSummary(matchSummary && closedStandings.has(matchSummary) ? 'closed' : 'waiting');
   }, [matchSummary]);
+  // The standings open by themselves once the winning hand has had its moment on screen.
+  useEffect(() => {
+    if (!matchSummary || !onScreen || summary !== 'waiting') return;
+    const timer = setTimeout(() => setSummary('open'), DISMISS_MS);
+    return () => clearTimeout(timer);
+  }, [matchSummary, onScreen, summary]);
+  const closeStandings = () => {
+    if (matchSummary) closedStandings.add(matchSummary);
+    setSummary('closed');
+  };
   const panelRef = useRef<View>(null);
   useEffect(() => {
     if (Platform.OS === 'web' && panelRef.current) {
@@ -124,7 +143,7 @@ export function ResultPanel({
   const dealerForNext = nextDealer(state);
   const matchOver = isMatchComplete(state);
   const rematch = () => {
-    setSummary('closed');
+    closeStandings();
     transport.send(buildRematchAction(randomSeed()));
   };
   const primary = matchOver
@@ -366,7 +385,7 @@ export function ResultPanel({
 
       {r.kind === 'win' ? (
         <ScoringBreakdownModal
-          open={breakdownOpen}
+          open={breakdownOpen && onScreen}
           onClose={() => setBreakdownOpen(false)}
           result={r}
           faanMin={state.rules.faanMin}
@@ -374,10 +393,10 @@ export function ResultPanel({
         />
       ) : null}
       <MatchSummaryModal
-        open={summary === 'open'}
+        open={summary === 'open' && onScreen}
         summary={matchSummary}
         mySeat={mySeat}
-        onClose={() => setSummary('closed')}
+        onClose={closeStandings}
         onLeave={onLeave}
         onRematch={onRematch}
         thumbSide={thumbSide}

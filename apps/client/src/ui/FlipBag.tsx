@@ -123,6 +123,7 @@ export function FlipView({ flipId, children, duration = 280 }: FlipViewProps) {
   const ref = useRef<Measurable | null>(null);
   const animX = useRef(new Animated.Value(0)).current;
   const animY = useRef(new Animated.Value(0)).current;
+  const covered = useRef(false);
 
   const onLayout = useCallback(() => {
     if (!ref.current) return;
@@ -130,9 +131,18 @@ export function FlipView({ flipId, children, duration = 280 }: FlipViewProps) {
     // we want — the source and target are in the same coordinate space
     // so a (oldX − newX, oldY − newY) translate is the correct delta.
     ref.current.measureInWindow((x, y, w, h) => {
+      // Under another screen the tile has no box. It comes back in its place
+      // without a slide: the web reports a new size but not a new position, so
+      // the cached rect can be from before its neighbours last moved it.
+      if (w === 0 && h === 0) {
+        covered.current = true;
+        return;
+      }
       const cached = bag.read(flipId);
       bag.write(flipId, { x, y, w, h });
-      if (!cached || !bag.enabled) return;
+      const cameBack = covered.current;
+      covered.current = false;
+      if (cameBack || !cached || !bag.enabled) return;
       const dx = cached.x - x;
       const dy = cached.y - y;
       // Skip jitter under 1px — these are typically grid-snap rounding

@@ -258,6 +258,7 @@ function ActiveHalo() {
       pointerEvents="none"
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;
+        if (width === 0) return; // under another screen
         // Guard against the layout-firing-every-render loop — only
         // setState when the dimensions actually change. The strip's
         // outer box is static (see borderWidth comment above), so in

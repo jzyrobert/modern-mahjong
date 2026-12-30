@@ -421,6 +421,110 @@ test('portrait river zoom is a plan view with no wall; the tray carries the draw
   expect(errors, 'console / page errors').toEqual([]);
 });
 
+for (const { w, h, thumbSide } of [
+  { w: 320, h: 568, thumbSide: 'off' },
+  { w: 412, h: 915, thumbSide: 'right' },
+]) {
+  test(`the hand holds still through every frame of the river zoom (${w}×${h}, one-handed: ${thumbSide})`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.addInitScript(
+      (side) =>
+        localStorage.setItem('mj.settings.v1', JSON.stringify({ locale: 'en', thumbSide: side })),
+      thumbSide,
+    );
+    await page.setViewportSize({ width: w, height: h });
+    const errors: string[] = [];
+    await startSolo(page, errors);
+    // Off the hand, so that no tile is lifted by the pointer.
+    await page.mouse.move(2, 2);
+    await waitForDealSettled(page);
+    // Sampled in the page: a round trip per frame would miss most of the move.
+    const seen = await page.evaluate(async () => {
+      type Rect = { left: number; top: number; width: number; height: number };
+      const g = globalThis as unknown as {
+        __MAHJONG_TABLE_3D_DEBUG__: () => {
+          tiles: { id: number; zone: string | null; rect: Rect | null }[];
+        };
+        __MAHJONG_TEST_CAMERA_MOTION__: () => { live: boolean };
+      };
+      const frame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
+      const live = () => g.__MAHJONG_TEST_CAMERA_MOTION__().live;
+      const buttons = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-testid="own-hand-tile"]'),
+      );
+      const rack = document.querySelector<HTMLElement>('[data-testid="mobile-walnut-rack"]')!;
+      const edges = (r: Rect) => [r.left, r.top, r.left + r.width, r.top + r.height];
+      const boxes = () => [...buttons, rack].map((el) => edges(el.getBoundingClientRect()));
+      const drawn = () =>
+        g
+          .__MAHJONG_TABLE_3D_DEBUG__()
+          .tiles.filter((t) => t.zone === 'hand')
+          .map((t) => edges(t.rect!));
+      const apart = (a: number[][], b: number[][]) =>
+        a.length === b.length
+          ? Math.max(...a.flatMap((r, i) => r.map((v, j) => Math.abs(v - b[i]![j]!))))
+          : Number.POSITIVE_INFINITY;
+      // A tile the pointer has just left takes a moment to sink back.
+      let last = boxes();
+      const restBy = performance.now() + 10_000;
+      for (let still = 0; still < 10 && performance.now() < restBy; ) {
+        await frame();
+        const next = boxes();
+        still = apart(next, last) < 0.01 ? still + 1 : 0;
+        last = next;
+      }
+      const restBoxes = boxes();
+      const restDrawn = drawn();
+      const out = { tiles: restDrawn.length, boxes: 0, drawn: 0, missed: 0, moves: [] as number[] };
+      const look = () => {
+        out.boxes = Math.max(out.boxes, apart(boxes(), restBoxes));
+        out.drawn = Math.max(out.drawn, apart(drawn(), restDrawn));
+        for (const el of buttons) {
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          if (hit?.closest('[data-testid="own-hand-tile"]') !== el) out.missed++;
+        }
+      };
+      /** Tap the discards, then watch `most` frames of the move, or all of it. */
+      const toggle = async (most = Number.POSITIVE_INFINITY) => {
+        document.querySelector<HTMLElement>('[data-testid="shared-discards-region"]')!.click();
+        const until = performance.now() + 12_000;
+        let moving = 0;
+        while (performance.now() < until && moving < most) {
+          await frame();
+          look();
+          if (live()) moving++;
+          else if (moving > 0) break;
+        }
+        // The last of the easing, below the settle threshold.
+        if (most === Number.POSITIVE_INFINITY)
+          for (let i = 0; i < 5; i++) {
+            await frame();
+            look();
+          }
+        out.moves.push(moving);
+      };
+      await toggle(); // in
+      await toggle(); // out
+      await toggle(2); // in, turned back on the way
+      await toggle(2);
+      await toggle(); // in again
+      await toggle(); // and home
+      return out;
+    });
+    expect(seen.tiles).toBeGreaterThanOrEqual(13);
+    for (const frames of seen.moves)
+      expect(frames, 'frames with the camera moving').toBeGreaterThanOrEqual(2);
+    expect(seen.drawn, 'rendered tiles, CSS px').toBeLessThanOrEqual(1);
+    expect(seen.boxes, 'hit targets and rack, CSS px').toBeLessThanOrEqual(1);
+    expect(seen.missed, 'tiles that did not take a tap at their middle').toBe(0);
+    await expect(page.getByTestId('table-3d')).toHaveAttribute('data-river-zoom', 'false');
+    expect(errors, 'console / page errors').toEqual([]);
+  });
+}
+
 test('the river zoom sinks the walls through the felt and raises them back, never blinking', async ({
   page,
 }) => {

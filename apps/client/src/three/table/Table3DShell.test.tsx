@@ -120,6 +120,7 @@ const fakeScene = {
     mockSceneState.layout = layout;
   }),
   update: vi.fn(() => mockSceneState.live),
+  settle: vi.fn(),
   get transformsDirty() {
     return mockSceneState.transformsDirty;
   },
@@ -294,6 +295,7 @@ beforeEach(async () => {
   font.chinese = true;
   fakeScene.sync.mockClear();
   fakeScene.update.mockClear();
+  fakeScene.settle.mockClear();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal(
     'ResizeObserver',
@@ -343,6 +345,18 @@ describe('Table3DShell reproject throttle and post-kong ownHand ordering', () =>
     // The live slots have a 4px gap. Mixing in the destination would shift
     // the shared edges by 8px and incorrectly shrink each tile on one side.
     for (const tile of tiles) expect(tile.style.getPropertyValue('--mj-hit-inset')).toBe('');
+  });
+
+  test('covering the table finishes the motion of a finished hand only', async () => {
+    const props = makeShellProps();
+    await act(async () => root.render(createElement(Table3DShell, props)));
+    await act(async () => activeHandle!.covered!());
+    expect(fakeScene.settle).not.toHaveBeenCalled();
+
+    const state: GameState = { ...props.state, phase: 'resolved' };
+    await act(async () => root.render(createElement(Table3DShell, { ...props, state })));
+    await act(async () => activeHandle!.covered!());
+    expect(fakeScene.settle).toHaveBeenCalledTimes(1);
   });
 
   test('skips reprojection during non-geometric glow pulses and throttles React hudRects to >140 ms during motion', async () => {

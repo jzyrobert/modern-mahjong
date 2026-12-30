@@ -1,6 +1,6 @@
 import type { GameState, Seat } from '@mahjong/game-logic';
 import { TOTAL_TILES } from '@mahjong/game-logic';
-import { Quaternion, Vector3 } from 'three';
+import { type Matrix4, Quaternion, Vector3 } from 'three';
 import { clamp01, type Ease, easeInCubic, easeInOutCubic, easeOutCubic } from '../core/tween';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
 import type { SettledTiles } from './hiddenTiles';
@@ -98,6 +98,11 @@ export interface TileMotionState {
   flight: Flight | null;
   /** Slot this tile currently occupies (for hit-testing / hover). */
   slot: TileSlot | null;
+}
+
+/** The user's hand on an upright phone: laid out before the camera, not on the table. */
+export function isHeldSlot(slot: TileSlot | null): boolean {
+  return slot?.zone === 'hand' && slot.quat !== undefined;
 }
 
 export interface ChoreographyOptions {
@@ -445,6 +450,35 @@ export class Choreographer {
     }
   }
 
+  /**
+   * Carry the held hand along with the camera: `move` is the camera's
+   * rigid motion since the last call and `turn` its rotation. Springs
+   * between slots carry on inside the moved frame. A tile on its way into
+   * the hand keeps the point it left on the table and only its landing
+   * place moves; one rising into place moves whole.
+   */
+  moveHeld(move: Matrix4, turn: Quaternion): void {
+    const carry = (p: Pose | TileMotionState) => {
+      p.pos.applyMatrix4(move);
+      p.quat.premultiply(turn).normalize();
+    };
+    for (const t of this.tiles) {
+      if (!t.visible || !isHeldSlot(t.slot)) continue;
+      if (t.target) carry(t.target);
+      const fl = t.flight;
+      if (!fl) {
+        carry(t);
+        continue;
+      }
+      // A flight usually shares its landing pose with `target`.
+      if (fl.to !== t.target) carry(fl.to);
+      if (fl.kind === 'rise') {
+        carry(fl.from);
+        carry(t);
+      }
+    }
+  }
+
   /** Advance all motion. Returns true while anything is still moving. */
   update(dt: number, now: number): boolean {
     let live = false;
@@ -524,6 +558,22 @@ export class Choreographer {
       }
     }
     return live;
+  }
+
+  /** Put every tile where its motion ends, without a landing bounce. */
+  settle(): void {
+    for (const t of this.tiles) {
+      const end = t.target ?? t.flight?.to;
+      if (!t.visible || !end) continue;
+      const sunk = t.flight?.kind === 'vanish';
+      t.pos.copy(end.pos);
+      t.quat.copy(end.quat);
+      t.visible = !sunk;
+      t.scale = sunk ? 0 : 1;
+      t.bounceAmp = 0;
+      t.bounceY = 0;
+      t.flight = null;
+    }
   }
 
   /** True while any tile has a queued or in-progress flight. */

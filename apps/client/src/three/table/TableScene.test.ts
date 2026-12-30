@@ -12,8 +12,9 @@ import {
   publishSoftKeepOuts,
 } from '../core/sceneRects';
 import { setSpotlightTiles } from '../core/spotlight';
-import { cameraFor, heldHandFrameFor } from './cameraPresets';
+import { cameraFor, heldHandFrameFor, riverZoomCameraFor } from './cameraPresets';
 import { CHIP_RAIL_SPOT, dealerChipLocal, RAIL_TOP } from './layout';
+import type { ScreenRect } from './picking';
 import {
   acquireTableScene,
   CHIP_H,
@@ -358,5 +359,290 @@ describe('TableScene pooled hygiene, transformsDirty split, and soft keep-outs',
     again.sync(baseSync({ ...held, state: withMelds(0) }), 100);
     expectAt(feltX, 0, feltZ);
     again.dispose();
+  });
+});
+
+describe('the held hand through the portrait river zoom', () => {
+  const FRAME_MS = 1000 / 60;
+  const options = {
+    felt: 'sage' as const,
+    tileBack: 'mint' as const,
+    tileAssist: false,
+  };
+
+  /** A phone's table with the camera, the scene and the clock stepped as `SceneHost` does. */
+  function phone(w: number, h: number, reducedMotion = false) {
+    const ctx = makeContext({ reducedMotion });
+    ctx.size.width = w;
+    ctx.size.height = h;
+    ctx.rig.setAspect(w / h);
+    ctx.rig.snap(cameraFor(w, h));
+    ctx.rig.halfLife = reducedMotion ? 0.04 : 0.24;
+    ctx.rig.parallaxEnabled = false;
+    const scene = new TableScene(ctx, { ...options, reducedMotion });
+    let now = 1000;
+    let zoomed = false;
+    const lay = (over: Partial<SyncInput> = {}) => {
+      const preset = zoomed ? riverZoomCameraFor(w, h) : cameraFor(w, h);
+      ctx.rig.setPreset(preset);
+      scene.sync(
+        baseSync({
+          snap: false,
+          heldHand: heldHandFrameFor(preset, w, h),
+          riverScale: 1.36,
+          hideWalls: zoomed,
+          heldMeldsShelf: zoomed,
+          ...over,
+        }),
+        now,
+      );
+    };
+    const step = () => {
+      now += FRAME_MS;
+      const rig = ctx.rig.update(FRAME_MS / 1000, now);
+      return scene.update(FRAME_MS / 1000, now) || rig;
+    };
+    lay({ snap: true });
+    step();
+    return {
+      ctx,
+      scene,
+      lay,
+      step,
+      now: () => now,
+      settle: () => {
+        for (let i = 0; i < 400; i++) step();
+      },
+      zoom: (on: boolean, over: Partial<SyncInput> = {}) => {
+        zoomed = on;
+        lay(over);
+      },
+      hand: () =>
+        new Map(
+          scene
+            .debugSnapshot(now)
+            .tiles.filter((t) => t.zone === 'hand')
+            .map((t) => [t.id, { ...scene.tileRect(t.id)! }]),
+        ),
+    };
+  }
+
+  /** The furthest any edge of any tile lies from where it was, CSS px. */
+  function drift(a: Map<number, ScreenRect>, b: Map<number, ScreenRect>): number {
+    expect([...a.keys()].sort()).toEqual([...b.keys()].sort());
+    let most = 0;
+    for (const [id, p] of a) {
+      const q = b.get(id)!;
+      most = Math.max(
+        most,
+        Math.abs(p.left - q.left),
+        Math.abs(p.top - q.top),
+        Math.abs(p.left + p.width - q.left - q.width),
+        Math.abs(p.top + p.height - q.top - q.height),
+      );
+    }
+    return most;
+  }
+
+  const sizes = [
+    [320, 568],
+    [360, 640],
+    [412, 700],
+    [412, 915],
+  ] as const;
+  const cases = sizes.flatMap(([w, h]) => [false, true].map((reduced) => [w, h, reduced] as const));
+
+  test.each(cases)(
+    '%i×%i, reduced motion %s: every frame, both ways and reversed',
+    (w, h, reduced) => {
+      const p = phone(w, h, reduced);
+      const rest = p.hand();
+      expect(rest.size).toBeGreaterThanOrEqual(13);
+      const ids = [...rest.keys()];
+      const goals = () =>
+        new Map(
+          ids.map((id) => [id, { ...p.scene.handSlotRects(id, p.ctx.rig.goalCamera())!.goal! }]),
+        );
+      const restGoals = goals();
+      const run = (on: boolean, frames: number) => {
+        const before = p.scene.projectPoint(5, 0, 5);
+        p.zoom(on);
+        expect(drift(p.hand(), rest)).toBeLessThan(0.1);
+        for (let i = 0; i < frames; i++) {
+          p.step();
+          expect(drift(p.hand(), rest)).toBeLessThan(0.1);
+          // The tutorial's rect of the hand holds still as well.
+          expect(drift(goals(), restGoals)).toBeLessThan(0.1);
+        }
+        const after = p.scene.projectPoint(5, 0, 5);
+        // The table did move, or the hand's stillness would show nothing.
+        expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeGreaterThan(2);
+      };
+      run(true, 200);
+      run(false, 200);
+      const part = reduced ? 3 : 10;
+      run(true, part);
+      run(false, part - 1);
+      run(true, part);
+      run(false, 200);
+      p.scene.dispose();
+    },
+  );
+
+  test('a still table does no work for it', () => {
+    const p = phone(412, 700);
+    p.zoom(true);
+    p.settle();
+    const request = vi.mocked(p.ctx.loop.requestRender);
+    request.mockClear();
+    for (let i = 0; i < 5; i++) {
+      expect(p.step()).toBe(false);
+      expect(p.scene.transformsDirty).toBe(false);
+    }
+    expect(request).not.toHaveBeenCalled();
+    p.scene.dispose();
+  });
+
+  test('a sort mid-zoom springs across the screen as it does at rest', () => {
+    const still = phone(412, 700);
+    const moving = phone(412, 700);
+    const manualOrder = [...still.hand().keys()].reverse();
+    moving.zoom(true);
+    for (let i = 0; i < 8; i++) {
+      still.step();
+      moving.step();
+    }
+    const sorted = { sortMode: 'manual' as const, manualOrder };
+    const from = still.hand();
+    still.lay(sorted);
+    moving.lay(sorted);
+    still.step();
+    moving.step();
+    expect(drift(still.hand(), from)).toBeGreaterThan(5);
+    for (let i = 0; i < 120; i++) {
+      expect(drift(moving.hand(), still.hand())).toBeLessThan(0.1);
+      still.step();
+      moving.step();
+    }
+    still.scene.dispose();
+    moving.scene.dispose();
+  });
+
+  test('a carried tile stays under a finger that rests, and goes home when let go', () => {
+    const p = phone(412, 700);
+    const rest = p.hand();
+    const id = [...rest.keys()][3]!;
+    const r = rest.get(id)!;
+    p.scene.setDraggedTile(id, r.left + r.width / 2 + 30, r.top - 40);
+    for (let i = 0; i < 60; i++) p.step();
+    const carried = p.hand();
+    expect(Math.abs(carried.get(id)!.top - r.top)).toBeGreaterThan(20);
+    p.zoom(true);
+    for (let i = 0; i < 12; i++) {
+      p.step();
+      expect(drift(p.hand(), carried)).toBeLessThan(0.1);
+    }
+    p.scene.setDraggedTile(null);
+    p.settle();
+    expect(drift(p.hand(), rest)).toBeLessThan(0.1);
+    p.scene.dispose();
+  });
+
+  test.each([false, true])(
+    'a win left part-way settles where it plays out, from zoom %s',
+    (zoomed) => {
+      const dealt = baseSync().state;
+      const winning = dealt.hands[1][0]!;
+      const discarded: GameState = {
+        ...dealt,
+        hands: { ...dealt.hands, 0: dealt.hands[0].slice(1), 1: dealt.hands[1].slice(1) },
+        discards: { ...dealt.discards, 0: [dealt.hands[0][0]!], 1: [winning] },
+      };
+      const won: GameState = {
+        ...discarded,
+        phase: 'resolved',
+        hands: { ...discarded.hands, 0: [...discarded.hands[0], winning] },
+        discards: { ...discarded.discards, 1: [] },
+      };
+      const leave = () => {
+        const p = phone(412, 700);
+        p.zoom(zoomed, { state: discarded });
+        p.settle();
+        p.zoom(false, { state: won });
+        for (let i = 0; i < 6; i++) p.step();
+        return p;
+      };
+      const table = (p: ReturnType<typeof phone>) =>
+        new Map(
+          p.scene
+            .debugSnapshot(p.now())
+            .tiles.filter((t) => t.zone !== null)
+            .map((t) => [t.id, { ...p.scene.tileRect(t.id)! }]),
+        );
+      const played = leave();
+      played.settle();
+      const rest = table(played);
+
+      const left = leave();
+      const id = tileId(winning);
+      const only = (m: Map<number, ScreenRect>) => new Map([[id, m.get(id)!]]);
+      expect(left.scene.debugSnapshot(left.now()).flights).toBeGreaterThan(20);
+      expect(drift(only(table(left)), only(rest))).toBeGreaterThan(20);
+      left.scene.settle(left.now());
+      expect(left.scene.debugSnapshot(left.now()).flights).toBe(0);
+      expect(drift(table(left), rest)).toBeLessThan(0.1);
+      for (let i = 0; i < 5; i++) {
+        expect(left.step()).toBe(false);
+        expect(drift(table(left), rest)).toBeLessThan(0.1);
+      }
+      played.scene.dispose();
+      left.scene.dispose();
+    },
+  );
+
+  test('a discard and a draw mid-zoom land where they land at rest', () => {
+    const dealt = baseSync().state;
+    const thrown = dealt.hands[0][0]!;
+    const drawn = dealt.wall[dealt.wall.length - 1]!;
+    const afterDiscard: GameState = {
+      ...dealt,
+      hands: { ...dealt.hands, 0: dealt.hands[0].slice(1) },
+      discards: { ...dealt.discards, 0: [thrown] },
+    };
+    const afterDraw: GameState = {
+      ...afterDiscard,
+      hands: { ...afterDiscard.hands, 0: [...afterDiscard.hands[0], drawn] },
+      wall: dealt.wall.slice(0, -1),
+    };
+    const play = (zooming: boolean) => {
+      const p = phone(412, 915);
+      const lay = (over: Partial<SyncInput>) => (zooming ? p.zoom(false, over) : p.lay(over));
+      if (zooming) {
+        p.zoom(true);
+        p.settle();
+        p.zoom(false);
+        for (let i = 0; i < 6; i++) p.step();
+      }
+      lay({ state: afterDiscard });
+      for (let i = 0; i < 6; i++) p.step();
+      expect(p.scene.debugSnapshot(p.now()).flights).toBeGreaterThan(0);
+      lay({ state: afterDraw, drawnTileId: tileId(drawn) });
+      for (let i = 0; i < 6; i++) p.step();
+      p.settle();
+      const river = p.scene.debugSnapshot(p.now()).tiles.find((t) => t.id === tileId(thrown))!;
+      const hand = p.hand();
+      p.scene.dispose();
+      return { river, hand };
+    };
+    const still = play(false);
+    const moving = play(true);
+    expect(moving.river.zone).toBe('discard');
+    expect([moving.river.x, moving.river.y, moving.river.z]).toEqual([
+      still.river.x,
+      still.river.y,
+      still.river.z,
+    ]);
+    expect(moving.hand.has(tileId(drawn))).toBe(true);
+    expect(drift(moving.hand, still.hand)).toBeLessThan(0.1);
   });
 });

@@ -496,3 +496,52 @@ test('runtime.build() throw during webglcontextrestored cleans up once and invok
   expect(rendererSpies.dispose).toHaveBeenCalledTimes(1);
   expect(rendererSpies.loseContext).toHaveBeenCalledTimes(1);
 });
+
+test('a covered scene stops without resizing, and shows its last pose or the new size on return', async () => {
+  let size = [800, 600];
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => size[0]!);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => size[1]!);
+  const resize = vi.fn();
+  const update = vi.fn(() => true);
+  const covered = vi.fn();
+  const build = vi.fn((_ctx: SceneContext) => ({ update, resize, covered, dispose: () => {} }));
+  const initialCamera = { position: [0, 1, 1], target: [0, 0, 0], fov: 30 } as never;
+  await act(async () => root.render(createElement(SceneHost, { build, initialCamera })));
+  await frame();
+  const { loop } = build.mock.calls[0]![0];
+  const resizeTo = async (w: number, h: number) => {
+    size = [w, h];
+    await act(async () => {
+      for (const cb of [...resizeCallbacks]) cb();
+    });
+  };
+  resize.mockClear();
+  update.mockClear();
+  rendererSpies.setSize.mockClear();
+  rendererSpies.render.mockClear();
+
+  expect(covered).not.toHaveBeenCalled();
+  await resizeTo(0, 0);
+  await resizeTo(0, 0);
+  expect(covered).toHaveBeenCalledTimes(1);
+  loop.requestRender();
+  expect(update).not.toHaveBeenCalled();
+  expect(queue).toHaveLength(0);
+  expect(rendererSpies.render).not.toHaveBeenCalled();
+
+  await resizeTo(800, 600);
+  expect(resize).not.toHaveBeenCalled();
+  expect(rendererSpies.setSize).not.toHaveBeenCalled();
+  expect(rendererSpies.render).toHaveBeenCalledTimes(1);
+  expect(queue).toHaveLength(1);
+  await frame();
+  expect(update).toHaveBeenCalledTimes(1);
+
+  // Rotated while covered.
+  await resizeTo(0, 0);
+  expect(covered).toHaveBeenCalledTimes(2);
+  await resizeTo(600, 800);
+  expect(resize.mock.calls).toEqual([[600, 800]]);
+  expect(queue).toHaveLength(1);
+  expect(build).toHaveBeenCalledTimes(1);
+});

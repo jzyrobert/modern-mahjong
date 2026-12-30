@@ -1088,6 +1088,14 @@ export function Table3DShell(props: Table3DShellProps) {
           settleFrames.current = 0;
           reprojectRef.current('immediate', performance.now());
         },
+        covered: () => {
+          // Coming back to a result must not show its reveal part-way.
+          if (inputRef.current.props.state.phase !== 'resolved') return;
+          const now = performance.now();
+          scene.settle(now);
+          settleFrames.current = 0;
+          reprojectRef.current('immediate', now);
+        },
         setQuality: (q) => scene.setQuality(q),
         dispose: () => {
           releaseTableScene(ctx, scene);
@@ -1135,8 +1143,8 @@ export function Table3DShell(props: Table3DShellProps) {
   }, [tileAssist]);
 
   // River zoom: ease the camera and re-derive the held-hand frame from
-  // the new preset (the hand keeps its screen position; the table
-  // eases in underneath it). The parked hand re-derives the same way
+  // the new preset (the scene holds the hand still before the moving
+  // camera, `TableScene.followCamera`; the table eases in underneath it). The parked hand re-derives the same way
   // (camera unchanged, the hand springs between the two baselines), and
   // so does a meld landing on the zoom shelf mid-zoom (`zoomShelfDepth`
   // — the frame backs off to keep the shelf above the hand) and a river

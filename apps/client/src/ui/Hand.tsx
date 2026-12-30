@@ -67,7 +67,9 @@ export function Hand({
   );
   const [containerWidth, setContainerWidth] = useState<number | null>(null);
   const onLayout = useCallback((e: LayoutChangeEvent) => {
-    setContainerWidth(e.nativeEvent.layout.width);
+    const { width } = e.nativeEvent.layout;
+    // 0 while another screen covers the match: the row keeps its fit.
+    if (width > 0) setContainerWidth(width);
   }, []);
 
   const ordered = useMemo(() => {

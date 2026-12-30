@@ -15,7 +15,7 @@ import {
   resolveQuality,
 } from './quality';
 import { publishCameraLive } from './sceneRects';
-import { applyHostSize } from './sizing';
+import { applyHostSize, type SizeOutcome } from './sizing';
 
 /**
  * The one React ↔ three bridge. Owns the `<canvas>`, the renderer, the
@@ -53,6 +53,8 @@ export interface SceneHandle {
   /** Return true while animating (keeps the loop rendering). */
   update?: (dt: number, now: number) => boolean;
   resize?: (width: number, height: number) => void;
+  /** Another screen has covered this one: the loop has stopped, and the next frame drawn is the poses left here. */
+  covered?: () => void;
   /** Called on quality downgrade / restore; rebuild shadow maps etc. */
   setQuality?: (q: QualityProfile) => void;
   dispose: () => void;
@@ -360,12 +362,13 @@ function expectFirstFrame(rt: Runtime): void {
 }
 
 /** Give `ctx.size` and the rig's aspect the attached host's size ahead
- *  of the build (see the mount effect); `applySize` does the rest. */
+ *  of the build (see the mount effect); `applySize` does the rest. A host
+ *  that is not displayed measures 0 and keeps the last size. */
 function presize(rt: Runtime): void {
   const host = rt.host;
   if (!host) return;
-  const w = host.clientWidth || 1;
-  const h = host.clientHeight || 1;
+  const w = host.clientWidth || rt.size.width;
+  const h = host.clientHeight || rt.size.height;
   rt.size.width = w;
   rt.size.height = h;
   rt.rig.setAspect(w / h);
@@ -374,10 +377,15 @@ function presize(rt: Runtime): void {
 /** Size the renderer to the attached host (no-op when nothing changed);
  *  the contract — including the synchronous redraw after a real resize —
  *  is `applyHostSize` (core/sizing.ts). */
-function applySize(rt: Runtime): void {
+function applySize(rt: Runtime): SizeOutcome | null {
   const host = rt.host;
-  if (!host || rt.renderer.getContext().isContextLost()) return;
-  applyHostSize(rt, host.clientWidth || 1, host.clientHeight || 1, window.devicePixelRatio || 1);
+  if (!host || rt.renderer.getContext().isContextLost()) return null;
+  return applyHostSize(
+    rt,
+    host.clientWidth || rt.size.width,
+    host.clientHeight || rt.size.height,
+    window.devicePixelRatio || 1,
+  );
 }
 
 /** Dispose the attached scene and whatever a subsystem parked in the runtime. */
@@ -535,19 +543,31 @@ export function SceneHost({
     ensurePoolLifecycleListeners();
 
     let pendingHiddenResize = false;
+    // Set while another screen covers this one (`display: none` measures 0 × 0).
+    // The scene keeps its size and pose, and nothing ticks or renders.
+    let covered = false;
     const onResize = () => {
       if (isPageHidden()) {
         pendingHiddenResize = true;
         return;
       }
       pendingHiddenResize = false;
-      applySize(runtime);
+      if (host.clientWidth === 0 || host.clientHeight === 0) {
+        runtime.loop.stop();
+        if (!covered) runtime.handle?.covered?.();
+        covered = true;
+        return;
+      }
+      const outcome = applySize(runtime);
+      // A lost context starts the loop itself once it is restored.
+      if (!covered || outcome === null) return;
+      covered = false;
+      if (outcome === 'unchanged' && !runtime.awaitingFirstFrame) runtime.loop.renderNow();
+      runtime.loop.start();
+      runtime.loop.requestRender();
     };
     const onVisibilityChange = () => {
-      if (!isPageHidden() && pendingHiddenResize) {
-        pendingHiddenResize = false;
-        applySize(runtime);
-      }
+      if (!isPageHidden() && pendingHiddenResize) onResize();
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(host);
@@ -599,7 +619,8 @@ export function SceneHost({
     if (runtime.maxDpr === maxDpr && runtime.minDpr === minDpr) return;
     runtime.maxDpr = maxDpr;
     runtime.minDpr = minDpr;
-    applySize(runtime);
+    // A covered host picks the new clamps up when it is shown again.
+    if (runtime.host?.clientWidth) applySize(runtime);
   }, [maxDpr, minDpr]);
 
   return (

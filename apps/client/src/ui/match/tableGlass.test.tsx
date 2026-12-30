@@ -26,3 +26,24 @@ describe('HUD_CSS reduced-motion rules', () => {
     expect(HUD_CSS).toContain('filter:brightness');
   });
 });
+
+describe('HUD entrances', () => {
+  const send = (el: HTMLElement, type: string, animationName: string) =>
+    el.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { animationName }));
+
+  it.each([
+    ['animationend', 'mjFade'],
+    ['animationcancel', 'mjStamp'],
+  ])('%s of %s keeps it from playing again on that element only', (type, name) => {
+    const el = document.createElement('div');
+    const child = document.createElement('div');
+    el.append(child);
+    document.body.append(el);
+    send(child, type, name);
+    expect(child.style.animationName).toBe('none');
+    expect(el.style.animationName).toBe('');
+    send(el, type, 'mjPulse');
+    expect(el.style.animationName).toBe('');
+    el.remove();
+  });
+});

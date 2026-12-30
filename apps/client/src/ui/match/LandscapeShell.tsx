@@ -168,7 +168,9 @@ export function LandscapeShell({
   const { width: viewportWidth } = useWindowDimensions();
   const [handSlotWidth, setHandSlotWidth] = useState<number | null>(null);
   const onHandSlotLayout = useCallback((e: LayoutChangeEvent) => {
-    setHandSlotWidth(Math.floor(e.nativeEvent.layout.width));
+    const width = Math.floor(e.nativeEvent.layout.width);
+    // 0 while another screen covers the match: the row keeps its fit.
+    if (width > 0) setHandSlotWidth(width);
   }, []);
   const handRowMetrics = landscapeHandRowMetrics(viewportWidth);
   const handAvailableWidth =
