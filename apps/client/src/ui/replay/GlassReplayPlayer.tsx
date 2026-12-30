@@ -174,11 +174,17 @@ export function GlassReplayPlayer({
         open={dangerOpen}
         iconsOnly={iconsOnly}
         size={buttonSize}
+        flat={portrait}
         onToggle={() => setDangerOpen((v) => !v)}
       />
-      <ReplayReviewButton size={buttonSize} onPress={() => setReviewOpen(true)} />
+      <ReplayReviewButton size={buttonSize} flat={portrait} onPress={() => setReviewOpen(true)} />
       {actions ? (
-        <ReplayFileActions {...actions} buttonSize={buttonSize} collapsed={iconsOnly} />
+        <ReplayFileActions
+          {...actions}
+          buttonSize={buttonSize}
+          collapsed={iconsOnly}
+          flat={portrait}
+        />
       ) : null}
     </>
   );
@@ -189,6 +195,7 @@ export function GlassReplayPlayer({
       fluid
       dense={dense}
       stacked={portrait && width <= 360}
+      flat={portrait}
       testID="replay-you-badge"
     />
   );
@@ -228,6 +235,7 @@ export function GlassReplayPlayer({
           <ReplayBackControl
             compact={compact && (landscape || width < 480)}
             size={buttonSize}
+            flat={portrait}
             onPress={actions.onBack}
           />
         ) : null}
@@ -241,6 +249,7 @@ export function GlassReplayPlayer({
           dense={landscape || (portrait && width < 360)}
           showCounter={chrome.showCounter}
           dealt={state.phase !== 'waiting'}
+          flat={portrait}
         />
         <View style={{ flex: 1 }} />
         {chromeButtons}
@@ -260,7 +269,7 @@ export function GlassReplayPlayer({
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 6,
+            gap: width < 360 ? 4 : 8,
             zIndex: 2,
           }}
         >
@@ -270,6 +279,7 @@ export function GlassReplayPlayer({
               {...badgeFor(seatAt[pos])}
               dense
               stacked
+              flat
               testID={`replay-seat-badge-${pos}`}
             />
           ))}
@@ -356,9 +366,9 @@ export function GlassReplayPlayer({
             left: pad + insets.left,
             right: pad + insets.right,
             bottom: chrome.dockBottom,
+            // The scrubber's 114 px and the ticker's 18 fill it.
             height: chrome.dockH,
             justifyContent: 'flex-end',
-            gap: 2,
             zIndex: 4,
           }}
         >

@@ -2,7 +2,7 @@ import type { Action, GameState, Tile as MTile, Seat } from '@mahjong/game-logic
 import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { TransportStatus } from '../../net/transport';
-import type { FeltSkin, LobbyState } from '../../state/game';
+import { type FeltSkin, type LobbyState, useGame } from '../../state/game';
 import { useTutorial } from '../../state/tutorial';
 import { compactResultTileWidth } from '../handFit';
 import { webStyle } from '../menu/theme';
@@ -22,6 +22,7 @@ import type { Position } from './seatColor';
 import type { SeatPlacement } from './seatPlacement';
 import type { FELT_SKINS } from './skins';
 import type { ThumbSide } from './thumbHelpers';
+import { useDrawOnce } from './useDrawOnce';
 import { useSheetThumbSide } from './useSheetThumbSide';
 
 interface MobileShellProps {
@@ -183,6 +184,11 @@ export function MobileShell(props: MobileShellProps) {
     setMenuOpen,
   } = props;
   const resolved = Boolean(state.lastResult);
+  // While the drawn tile is on its way in, there is nothing more to draw. The
+  // one-thumb controls have their own Draw button.
+  const drawing = useGame((s) => s.drawAnimation !== null);
+  const canDraw = needsDraw && !thumbSide && !drawing && state.wall.length > 0;
+  const draw = useDrawOnce(canDraw, () => onAction({ t: 'draw', seat }));
   const sheetSide = useSheetThumbSide(resolved);
   const resultSide = inLesson ? null : sheetSide;
   // Give the caption the same right-hand column as in the 3D scoring
@@ -275,6 +281,8 @@ export function MobileShell(props: MobileShellProps) {
               selectedTileId={selectedTileId}
               onSelectTile={onSelectTile}
               thumbSide={thumbSide}
+              // A lesson points at the tile, and leaves no second way.
+              onDraw={canDraw && !inLesson ? draw : undefined}
               dismissCoach={dismissCoach}
               readyWaits={readyWaits}
               sortMode={sortMode}
@@ -306,7 +314,7 @@ export function MobileShell(props: MobileShellProps) {
                 ? state.wall[state.wall.length - 1]!
                 : null
             }
-            onPress={() => onAction({ t: 'draw', seat })}
+            onPress={draw}
           />
         </View>
         <DrawTileOverlay />

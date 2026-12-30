@@ -1,5 +1,5 @@
-import { emptyState, type GameState } from '@mahjong/game-logic';
-import { act, type ReactNode } from 'react';
+import { buildWall, emptyState, type GameState } from '@mahjong/game-logic';
+import { act, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../../state/game';
 import { useTutorial } from '../../state/tutorial';
@@ -34,10 +34,16 @@ vi.mock('./LandscapeShell', () => ({
 }));
 vi.mock('./MatchModals', () => ({ MatchModals: () => null }));
 vi.mock('./MobileDrawCue', () => ({
-  MobileDrawCue: () => <div data-testid="mock-draw-cue" />,
+  MobileDrawCue: ({ onPress }: { onPress: () => void }) => (
+    <button type="button" data-testid="mock-draw-cue" onClick={onPress} />
+  ),
 }));
 vi.mock('./PortraitShell', () => ({
-  PortraitShell: () => <div data-testid="mock-portrait-shell" />,
+  PortraitShell: ({ onDraw }: { onDraw?: () => void }) => (
+    <div data-testid="mock-portrait-shell">
+      {onDraw ? <button type="button" data-testid="mock-badge-draw" onClick={onDraw} /> : null}
+    </div>
+  ),
 }));
 
 const seatToPosition = { 0: 'bottom', 1: 'right', 2: 'top', 3: 'left' } as const;
@@ -67,7 +73,11 @@ describe('MobileShell ResultPanel focus containment', () => {
     vi.unstubAllGlobals();
   });
 
-  const renderShell = async (state: GameState, isLandscape = false) => {
+  const renderShell = async (
+    state: GameState,
+    isLandscape = false,
+    change: Partial<ComponentProps<typeof MobileShell>> = {},
+  ) => {
     await act(async () => {
       root.render(
         <MobileShell
@@ -118,6 +128,7 @@ describe('MobileShell ResultPanel focus containment', () => {
           setPlayersOpen={() => {}}
           menuOpen={false}
           setMenuOpen={() => {}}
+          {...change}
         />,
       );
     });
@@ -157,6 +168,78 @@ describe('MobileShell ResultPanel focus containment', () => {
       expect(backdrop?.contains(result)).toBe(false);
       expect(backdrop?.contains(banner)).toBe(false);
     }
+  });
+
+  describe('the draw', () => {
+    const state: GameState = { ...emptyState(), phase: 'turn', wall: buildWall().slice(0, 20) };
+    const control = (id: 'draw-cue' | 'badge-draw') =>
+      host.querySelector<HTMLElement>(`[data-testid="mock-${id}"]`);
+    const onAction = vi.fn();
+    const turn = { myTurn: true, needsDraw: true, onAction };
+    const drawAction = { t: 'draw', seat: 0 };
+
+    beforeEach(() => onAction.mockClear());
+    afterEach(async () => {
+      vi.useRealTimers();
+      await act(async () => {
+        useTutorial.setState({ active: null });
+        useGame.setState({ drawAnimation: null });
+      });
+    });
+
+    it.each([
+      ['draw-cue', 'badge-draw'],
+      ['badge-draw', 'draw-cue'],
+    ] as const)('is sent once for a tap on %s and then on %s', async (first, second) => {
+      await renderShell(state, false, turn);
+      await act(async () => {
+        control(first)!.click();
+        control(second)!.click();
+      });
+      // A late second tap, with the answer still on its way.
+      await act(async () => control(second)!.click());
+      expect(onAction.mock.calls).toEqual([[drawAction]]);
+
+      // The next turn has a draw of its own.
+      await renderShell(state, false, { ...turn, needsDraw: false });
+      expect(control('badge-draw')).toBeNull();
+      await renderShell(state, false, turn);
+      await act(async () => control(second)!.click());
+      expect(onAction).toHaveBeenCalledTimes(2);
+    });
+
+    it('can be tried again when no answer comes', async () => {
+      vi.useFakeTimers();
+      await renderShell(state, false, turn);
+      await act(async () => control('badge-draw')!.click());
+      await act(async () => vi.advanceTimersByTime(4900));
+      await act(async () => control('draw-cue')!.click());
+      expect(onAction).toHaveBeenCalledTimes(1);
+      await act(async () => vi.advanceTimersByTime(200));
+      await act(async () => control('draw-cue')!.click());
+      expect(onAction).toHaveBeenCalledTimes(2);
+    });
+
+    it('has the badge only where the tile can be drawn, outside a lesson', async () => {
+      await renderShell(state, false, turn);
+      expect(control('badge-draw')).not.toBeNull();
+      await renderShell({ ...state, wall: [] }, false, turn);
+      expect(control('badge-draw')).toBeNull();
+      await renderShell(state, false, { ...turn, thumbSide: 'left' });
+      expect(control('badge-draw')).toBeNull();
+
+      await renderShell(state, false, turn);
+      await act(async () => useGame.getState().flashDrawAnimation(state.wall[0]!));
+      expect(control('badge-draw')).toBeNull();
+      await act(async () => useGame.setState({ drawAnimation: null }));
+      await act(async () =>
+        useTutorial.setState({ active: { lessonId: 'scoring-intro', stepIndex: 0 } }),
+      );
+      expect(control('badge-draw')).toBeNull();
+      // The tile itself still draws in a lesson.
+      await act(async () => control('draw-cue')!.click());
+      expect(onAction.mock.calls).toEqual([[drawAction]]);
+    });
   });
 
   describe('in one-handed play', () => {

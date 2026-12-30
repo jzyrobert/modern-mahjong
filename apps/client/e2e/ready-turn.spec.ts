@@ -47,23 +47,32 @@ const played = (page: Page) =>
     return [state.hands[0].length, state.discardOrder.filter((d) => d.from === 0).length];
   });
 
+/** A saved hand that is ready and has a tile to draw, in the renderer named. */
+async function openReadyHand(
+  page: Page,
+  renderer: 'classic' | '3d',
+  thumbSide: 'off' | 'left' | 'right' = 'off',
+  size = UPRIGHT,
+): Promise<void> {
+  await page.addInitScript(
+    ([renderer, settings]) => {
+      (globalThis as { __MAHJONG_TEST_RENDERER__?: string }).__MAHJONG_TEST_RENDERER__ = renderer;
+      localStorage.setItem('mj.settings.v1', settings);
+    },
+    [renderer, JSON.stringify({ locale: 'en', thumbSide })] as const,
+  );
+  await saveSoloMatch(page, readyToDraw());
+  await page.setViewportSize(size);
+  await page.goto('/match?solo=1');
+}
+
 for (const renderer of ['classic', '3d'] as const) {
   for (const thumbSide of ['off', 'left', 'right'] as const) {
     const view = renderer === '3d' ? '3D' : '2D';
     test(`${view}, one-handed ${thumbSide}: Draw and Ready both take a touch, turned or not`, async ({
       page,
     }) => {
-      await page.addInitScript(
-        ([renderer, settings]) => {
-          (globalThis as { __MAHJONG_TEST_RENDERER__?: string }).__MAHJONG_TEST_RENDERER__ =
-            renderer;
-          localStorage.setItem('mj.settings.v1', settings);
-        },
-        [renderer, JSON.stringify({ locale: 'en', thumbSide })] as const,
-      );
-      await saveSoloMatch(page, readyToDraw());
-      await page.setViewportSize(UPRIGHT);
-      await page.goto('/match?solo=1');
+      await openReadyHand(page, renderer, thumbSide);
 
       const ready = page.getByTestId('ready-hand-badge');
       const chip = page.getByTestId('turn-chip');
@@ -112,6 +121,36 @@ for (const renderer of ['classic', '3d'] as const) {
 
       const uprightDraw = docked ? page.getByTestId('thumb-draw') : usualDraw;
       await expectBoth(uprightDraw);
+      if (!docked) {
+        // The waits are more than fit, and a keyboard reads them all.
+        await ready.focus();
+        await page.keyboard.press('Enter');
+        await expect(
+          page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }),
+        ).toBeFocused(POLL);
+        const scroller = page.getByRole('region', { name: 'Tenpai wait breakdown', exact: true });
+        await expect(scroller).toHaveAttribute('data-testid', 'tenpai-preview-modal', POLL);
+        await expect(scroller).toHaveAttribute('tabindex', '0');
+        await page.keyboard.press('Tab');
+        await expect(scroller).toBeFocused();
+        const cue = page.getByTestId('sheet-scroll-cue');
+        await expect(cue).toBeVisible();
+        const offset = () =>
+          scroller.evaluate((el) => ({
+            top: el.scrollTop,
+            left: el.scrollHeight - el.clientHeight - el.scrollTop,
+          }));
+        expect((await offset()).top).toBe(0);
+        await page.keyboard.press('End');
+        await expect.poll(async () => (await offset()).left, POLL).toBeLessThanOrEqual(1);
+        expect((await offset()).top).toBeGreaterThan(0);
+        // Nothing covers the last row.
+        await expect(cue).toHaveCount(0, POLL);
+        await page.keyboard.press('Escape');
+        await expect(preview).toBeHidden(POLL);
+        await expect(ready).toBeFocused(POLL);
+        expect(await played(page)).toEqual([13, 0]);
+      }
       await page.setViewportSize(SIDEWAYS);
       await expectBoth(usualDraw, true);
       await page.setViewportSize(UPRIGHT);
@@ -132,3 +171,32 @@ for (const renderer of ['classic', '3d'] as const) {
     });
   }
 }
+
+for (const size of [UPRIGHT, { width: 412, height: 915 }]) {
+  test(`2D: the turn badge draws too, and only once with the tile (${size.width}×${size.height})`, async ({
+    page,
+  }) => {
+    await openReadyHand(page, 'classic', 'off', size);
+    const badge = page.getByTestId('turn-badge-draw');
+    const tile = page.getByTestId('wall-draw-next');
+    await touchable(badge);
+    await touchable(tile);
+    await touchable(page.getByTestId('ready-hand-badge'));
+
+    // Both, before the page can answer the first.
+    await page.evaluate(() => {
+      for (const id of ['turn-badge-draw', 'wall-draw-next'])
+        document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!.click();
+    });
+    await expect.poll(() => played(page), POLL).toEqual([14, 0]);
+    await expect(badge).toHaveCount(0);
+    await expect(page.getByText(/^YOUR TURN\W+DISCARD$/)).toBeVisible();
+    expect(await played(page)).toEqual([14, 0]);
+  });
+}
+
+test('2D: a touch on the turn badge draws', async ({ page }) => {
+  await openReadyHand(page, 'classic');
+  await touch(page, page.getByTestId('turn-badge-draw'));
+  await expect.poll(() => played(page), POLL).toEqual([14, 0]);
+});

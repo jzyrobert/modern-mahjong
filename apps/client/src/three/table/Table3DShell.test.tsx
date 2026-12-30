@@ -3,6 +3,7 @@ import { act, createElement, type ReactNode, useEffect } from 'react';
 import { Matrix4 } from 'three';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useGame } from '../../state/game';
+import { useTutorial } from '../../state/tutorial';
 import type { SceneContext, SceneHandle, SceneHostProps } from '../core/SceneHost';
 import { FELT_HALF, type Layout } from './layout';
 import type { ScreenRect } from './picking';
@@ -24,6 +25,7 @@ vi.mock('react-native-safe-area-context', () => ({
 // The HUD buttons still mount. The glyphs themselves need the native SVG runtime.
 vi.mock('../../ui/menu/icons', () => ({ MenuIcon: () => null, SettingsIcon: () => null }));
 vi.mock('../../ui/TileGlyph', () => ({ TileGlyph: () => null }));
+vi.mock('../../ui/Tile', () => ({ Tile: () => null }));
 /** Whether the system has a Chinese font. */
 const font = vi.hoisted(() => ({ chinese: true }));
 vi.mock('../../ui/tileInkFont', async (importActual) => ({
@@ -117,6 +119,10 @@ const fakeScene = {
         back: false,
       };
     });
+    for (const thrown of Object.values(input.state.discards).flat()) {
+      const id = tileId(thrown);
+      layout[id] = { ...layout[tileId(hand[0]!)]!, id, zone: 'discard', base: 'flatUp' };
+    }
     mockSceneState.layout = layout;
   }),
   update: vi.fn(() => mockSceneState.live),
@@ -139,6 +145,15 @@ const fakeScene = {
       height: 64,
     };
   }),
+  tileFaceRect: vi.fn(
+    (id: number): ScreenRect => ({
+      left: 202 + (id % 14) * 50 + mockSceneState.offsetX,
+      top: 603,
+      width: 42,
+      height: 56,
+    }),
+  ),
+  tileCorners: vi.fn(() => null),
   handSlotRects: vi.fn((id: number) => {
     const live = {
       left: 200 + (id % 14) * 50 + mockSceneState.offsetX,
@@ -227,6 +242,15 @@ interface DomRoot {
 
 let root: DomRoot;
 let container: HTMLElement;
+
+/** jsdom has no `PointerEvent`: a mouse event with the fields the handlers read. */
+function pointerEvent(type: string, init: PointerEventInit): Event {
+  const { pointerId, pointerType, isPrimary, ...mouse } = init;
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...mouse });
+  for (const [key, value] of Object.entries({ pointerId, pointerType, isPrimary }))
+    Object.defineProperty(event, key, { value });
+  return event;
+}
 
 function makeShellProps(overrides: Partial<Table3DShellProps> = {}): Table3DShellProps {
   const state = startHand(emptyState(), 123, 0).state;
@@ -622,6 +646,375 @@ describe('Table3DShell reproject throttle and post-kong ownHand ordering', () =>
     expect(shell?.getAttribute('data-reduced-motion')).toBeNull();
   });
 
+  test.each([true, false])(
+    'the header and the tray keep a ground until the far rail has cleared them (animations: %s)',
+    async (animations) => {
+      useGame.getState().setSettings({ animations });
+      windowDims.width = 390;
+      windowDims.height = 844;
+      let farRail = 123;
+      fakeScene.projectPoint.mockImplementation((x, _y, z) => ({
+        x: 195 + x * 15,
+        y: farRail + (z + 13) * 15,
+      }));
+      let now = 100;
+      const railAt = (y: number) =>
+        act(async () => {
+          farRail = y;
+          mockSceneState.transformsDirty = true;
+          now += 16;
+          activeHandle!.update!(0.016, now);
+        });
+      const find = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      const grounds = () => [find('header-ground') !== null, find('tray-ground') !== null];
+      const tap = () =>
+        act(async () =>
+          container
+            .querySelector<HTMLElement>(
+              '[data-testid="river-zoom-exit"], [aria-label="Zoom into the discards"]',
+            )!
+            .click(),
+        );
+      const props = makeShellProps();
+      const first = props.state.wall[0]!;
+      props.state = {
+        ...props.state,
+        discards: { ...props.state.discards, 0: [first] },
+        discardOrder: [{ tile: first, from: 0 }],
+      };
+      await act(async () => root.render(createElement(Table3DShell, props)));
+      await railAt(123);
+      expect(grounds()).toEqual([false, false]);
+
+      // Covered from the tap on, before the camera has moved.
+      await tap();
+      expect(grounds()).toEqual([true, true]);
+      expect(find('header-ground')!.style.height).toBe('84px');
+      for (const id of ['header-ground', 'tray-ground']) {
+        expect(find(id)!.style.pointerEvents).toBe('none');
+        expect(find(id)!.getAttribute('aria-hidden')).toBe('true');
+      }
+      await railAt(40);
+      await railAt(-26);
+
+      // On the way back, also when the player turns round half-way.
+      await tap();
+      const header = find('header-ground');
+      expect(grounds()).toEqual([true, true]);
+      await railAt(30);
+      await tap();
+      await railAt(10);
+      await tap();
+      await railAt(79);
+      expect(grounds()).toEqual([true, true]);
+      expect(find('header-ground')).toBe(header);
+      await railAt(81);
+      expect(grounds()).toEqual([false, false]);
+      // A camera that drifts at rest does not bring it back.
+      await railAt(78);
+      expect(grounds()).toEqual([false, false]);
+    },
+  );
+
+  describe('reading a discard', () => {
+    const find = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const label = () => find('table-chip')?.getAttribute('aria-label');
+    const key = (name: string) =>
+      act(async () => {
+        find('shared-discards-region')!.dispatchEvent(
+          new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }),
+        );
+      });
+    /** Three discards. Their columns in the mocked projection are all different. */
+    const played = (overrides: Partial<Table3DShellProps> = {}) => {
+      const props = makeShellProps(overrides);
+      const thrown: Tile[] = [];
+      for (const tile of props.state.wall) {
+        if (thrown.length === 3) break;
+        if (!thrown.some((t) => tileId(t) % 14 === tileId(tile) % 14)) thrown.push(tile);
+      }
+      const from = [1, 2, 3] as const;
+      props.state = {
+        ...props.state,
+        discards: { 0: [], 1: [thrown[0]!], 2: [thrown[1]!], 3: [thrown[2]!] },
+        discardOrder: thrown.map((tile, i) => ({ tile, from: from[i]! })),
+      };
+      return { props, ids: thrown.map(tileId) };
+    };
+    const render = (props: Table3DShellProps) =>
+      act(async () => root.render(createElement(Table3DShell, props)));
+
+    beforeEach(() => {
+      windowDims.width = 390;
+      windowDims.height = 844;
+      fakeScene.tileFaceRect.mockClear();
+    });
+
+    test('shows it in the tray and frames its face until the discards change', async () => {
+      const { props, ids } = played();
+      await render(props);
+      const newest = label();
+      expect(find('browse-frame')).toBeNull();
+      expect(fakeScene.tileFaceRect).not.toHaveBeenCalled();
+
+      await key('ArrowLeft');
+      const frame = find('browse-frame')!;
+      expect(frame.dataset.tileId).toBe(String(ids[1]));
+      expect(frame.style.display).toBe('block');
+      expect(frame.style.transform).toBe(`translate(${202 + (ids[1]! % 14) * 50}.0px, 603.0px)`);
+      expect([frame.style.width, frame.style.height]).toEqual(['42px', '56px']);
+      expect(label()).not.toBe(newest);
+      expect(find('browse-live')!.textContent).toBe(label());
+
+      // It follows a camera that moves, and asks for nothing when none does.
+      fakeScene.tileFaceRect.mockClear();
+      mockSceneState.offsetX = 30;
+      mockSceneState.transformsDirty = true;
+      await act(async () => {
+        activeHandle!.update!(0.016, 1000);
+      });
+      expect(frame.style.transform).toBe(`translate(${232 + (ids[1]! % 14) * 50}.0px, 603.0px)`);
+      expect(fakeScene.tileFaceRect).toHaveBeenCalledTimes(1);
+
+      // A bot draws: a new state and a new array with the same discards.
+      const { state } = props;
+      const read = label();
+      await render({
+        ...props,
+        state: { ...state, wall: state.wall.slice(0, -1), discardOrder: [...state.discardOrder] },
+      });
+      expect(find('browse-frame')).toBe(frame);
+      expect(label()).toBe(read);
+
+      // A claim takes one away.
+      await render({ ...props, state: { ...state, discardOrder: state.discardOrder.slice(1) } });
+      expect(find('browse-frame')).toBeNull();
+      expect(label()).toBe(newest);
+      expect(find('browse-live')!.textContent).toBe('');
+    });
+
+    test('a long river past the walls can be pressed too, and the lesson target stays', async () => {
+      const { props, ids } = played();
+      await render(props);
+      const region = find('shared-discards-region')!;
+      const anchor = container.querySelector<HTMLElement>(
+        '[data-tutorial-target="shared-discards"]',
+      )!;
+      const size = () => [anchor.dataset.left, anchor.dataset.top, anchor.style.height];
+      const before = size();
+      const top = () =>
+        Number.parseFloat(anchor.dataset.top!) + Number.parseFloat(region.style.top);
+      expect(top()).toBe(360 - 7.6 * 20);
+
+      // The layout has the tile's place as soon as it is thrown.
+      const layout = [...mockSceneState.layout];
+      layout[ids[0]!] = { ...layout[ids[0]!]!, x: 0, z: -9 };
+      mockSceneState.layout = layout;
+      mockSceneState.transformsDirty = true;
+      const now = performance.now() + 1000;
+      await act(async () => {
+        activeHandle!.update!(0.016, now);
+      });
+      expect(top()).toBeLessThanOrEqual(360 - 9.5 * 20);
+      expect(size()).toEqual(before);
+      // Not over the hand.
+      expect(top() + Number.parseFloat(region.style.height)).toBeLessThanOrEqual(600);
+
+      // Nothing is projected once the table is still.
+      mockSceneState.transformsDirty = false;
+      for (let i = 0; i < 4; i++)
+        await act(async () => {
+          activeHandle!.update!(0.016, now + 200 + i * 16);
+        });
+      fakeScene.projectPoint.mockClear();
+      await act(async () => {
+        activeHandle!.update!(0.016, now + 400);
+      });
+      expect(fakeScene.projectPoint).not.toHaveBeenCalled();
+    });
+
+    test('the wall tile’s tap area makes way for a discard beside it, but not in a lesson', async () => {
+      const { props, ids } = played();
+      const wallId = tileId(props.state.wall.at(-1)!);
+      const boxes = new Map([
+        [wallId, { left: 175, top: 200, width: 10, height: 12 }],
+        [ids[0]!, { left: 160, top: 214, width: 13, height: 11 }],
+      ]);
+      const away = { left: 20, top: 400, width: 13, height: 11 };
+      const tileRect = fakeScene.tileRect.getMockImplementation()!;
+      const tileFaceRect = fakeScene.tileFaceRect.getMockImplementation()!;
+      fakeScene.tileRect.mockImplementation((id: number) => boxes.get(id) ?? away);
+      fakeScene.tileFaceRect.mockImplementation((id: number) => boxes.get(id) ?? away);
+      mockSceneState.nextDrawTileId = wallId;
+      const target = () => {
+        const { transform, width, height } = find('wall-draw-next')!.style;
+        const [x, y] = transform.match(/-?[\d.]+/g)!.map(Number);
+        return { x: x!, y: y!, w: Number.parseFloat(width), h: Number.parseFloat(height) };
+      };
+      const onDiscard = () => {
+        const { x, y, w, h } = target();
+        return 166.5 > x && 166.5 < x + w && 219.5 > y && 219.5 < y + h;
+      };
+      try {
+        await render({ ...props, needsDraw: true });
+        expect(onDiscard()).toBe(false);
+        expect([target().w, target().h]).toEqual([44, 44]);
+        // Only the discard near the wall tile was looked at.
+        expect(new Set(fakeScene.tileFaceRect.mock.calls.map(([id]) => id))).toEqual(
+          new Set([ids[0]]),
+        );
+
+        fakeScene.tileFaceRect.mockClear();
+        await act(async () =>
+          useTutorial.setState({ active: { lessonId: '_stub', stepIndex: 0 } }),
+        );
+        mockSceneState.transformsDirty = true;
+        await act(async () => {
+          activeHandle!.update!(0.016, 1000);
+        });
+        expect(target()).toEqual({ x: 158, y: 184, w: 44, h: 44 });
+        expect(fakeScene.tileFaceRect).not.toHaveBeenCalled();
+      } finally {
+        await act(async () => useTutorial.setState({ active: null }));
+        fakeScene.tileRect.mockImplementation(tileRect);
+        fakeScene.tileFaceRect.mockImplementation(tileFaceRect);
+      }
+    });
+
+    test('a finger picks from the projected discards, and does not zoom', async () => {
+      const { props, ids } = played();
+      await render(props);
+      const region = find('shared-discards-region')!;
+      const at = (type: string, id: number) =>
+        act(async () => {
+          region.dispatchEvent(
+            pointerEvent(type, {
+              isPrimary: true,
+              pointerId: 5,
+              pointerType: 'touch',
+              buttons: type === 'pointerup' ? 0 : 1,
+              clientX: 220 + (id % 14) * 50,
+              clientY: 630,
+            }),
+          );
+        });
+      const zoom = () => find('table-3d')!.dataset.riverZoom;
+      const click = () =>
+        act(async () => {
+          region.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+        });
+      for (const zoomed of ['false', 'true']) {
+        await at('pointerdown', ids[2]!);
+        await at('pointermove', ids[0]!);
+        expect(find('browse-frame')!.dataset.tileId).toBe(String(ids[0]));
+        // Only a keyboard reader is told in words.
+        expect(find('browse-live')!.textContent).toBe('');
+        await at('pointerup', ids[0]!);
+        await click();
+        expect(find('browse-frame')).toBeNull();
+        expect(zoom()).toBe(zoomed);
+        await click();
+        expect(zoom()).toBe(zoomed === 'false' ? 'true' : 'false');
+      }
+    });
+
+    test('projects the faces once a press, and again only after the table moves', async () => {
+      const { props, ids } = played();
+      await render(props);
+      const region = find('shared-discards-region')!;
+      const send = (type: string, id: number, dy = 0, dx = 0) =>
+        act(async () => {
+          region.dispatchEvent(
+            pointerEvent(type, {
+              isPrimary: true,
+              pointerId: 5,
+              pointerType: 'touch',
+              buttons: 1,
+              clientX: 220 + (id % 14) * 50 + dx,
+              clientY: 630 + dy,
+            }),
+          );
+        });
+      const shown = () => find('browse-frame')!.dataset.tileId;
+      const { tileFaceRect } = fakeScene;
+      const calls = () => {
+        const count = tileFaceRect.mock.calls.length;
+        tileFaceRect.mockClear();
+        return count;
+      };
+      await send('pointerdown', ids[2]!);
+      expect(calls()).toBe(0);
+      await send('pointermove', ids[0]!);
+      expect(shown()).toBe(String(ids[0]));
+      expect(calls()).toBe(3 + 1); // every discard, and the frame
+      await send('pointermove', ids[0]!, 4);
+      expect(calls()).toBe(0);
+      await send('pointermove', ids[1]!);
+      expect(shown()).toBe(String(ids[1]));
+      expect(calls()).toBe(1);
+
+      // The table moves away under a finger that rests, then the finger follows.
+      mockSceneState.offsetX = 700;
+      mockSceneState.transformsDirty = true;
+      await act(async () => {
+        activeHandle!.update!(0.016, 1000);
+      });
+      expect(calls()).toBe(1);
+      await send('pointermove', ids[0]!, 0, mockSceneState.offsetX);
+      expect(shown()).toBe(String(ids[0]));
+      expect(calls()).toBe(3 + 1);
+    });
+
+    test('is off while the tray shows something else, and on wide screens', async () => {
+      const { props } = played();
+      const last = { ...props.state, lastResult: { winner: null } } as unknown as GameState;
+      for (const off of [
+        { hasClaimOption: true },
+        { canTsumo: true },
+        { dismissCoach: vi.fn() },
+        { state: last },
+      ]) {
+        await render({ ...props, ...off });
+        const region = find('shared-discards-region')!;
+        expect(region.getAttribute('aria-describedby')).toBeNull();
+        await key('ArrowLeft');
+        expect(find('browse-frame')).toBeNull();
+      }
+      await render(props);
+      const region = find('shared-discards-region')!;
+      const hint = region.getAttribute('aria-describedby')!;
+      expect(document.getElementById(hint)!.textContent).toContain('arrow keys');
+      for (const [width, height] of [
+        [844, 390],
+        [1280, 720],
+      ] as const) {
+        windowDims.width = width;
+        windowDims.height = height;
+        await render({ ...props });
+        await key('ArrowLeft');
+        expect(find('browse-frame')).toBeNull();
+        expect(find('browse-live')).toBeNull();
+      }
+    });
+  });
+
+  test('only an upright phone has the plain chrome row', async () => {
+    for (const [width, height, plain] of [
+      [390, 844, true],
+      [844, 390, false],
+      [1280, 720, false],
+    ] as const) {
+      windowDims.width = width;
+      windowDims.height = height;
+      await act(async () => root.render(createElement(Table3DShell, makeShellProps())));
+      const settings = container.querySelector<HTMLElement>('[data-testid="open-settings"]')!;
+      expect(settings.classList.contains('mj-quiet-btn')).toBe(plain);
+      // The class fills the button when it is touched; an inline ground would hide that.
+      expect(settings.style.background === '').toBe(plain);
+      expect(container.querySelector('[data-testid="seat-strip"]') !== null).toBe(plain);
+    }
+  });
+
   test('one-thumb controls take the menu and the footer over on an upright phone only', async () => {
     const has = (selector: string) => container.querySelector(selector) !== null;
     const menu = '[data-testid="open-settings"]';
@@ -666,14 +1059,14 @@ describe('Table3DShell reproject throttle and post-kong ownHand ordering', () =>
 
   test.each([
     // [screen, claim window, waits, only their number]
-    [[320, 568], true, 6, false],
-    [[320, 568], true, 7, true],
-    [[320, 568], false, 6, false],
-    [[320, 568], false, 7, true],
-    [[390, 844], true, 9, false],
+    [[320, 568], true, 4, false],
+    [[320, 568], true, 5, true],
+    [[320, 568], false, 4, false],
+    [[320, 568], false, 5, true],
+    [[390, 844], true, 7, false],
     [[390, 844], true, 13, true],
-    [[430, 932], true, 9, false],
-    [[430, 932], true, 10, true],
+    [[430, 932], true, 7, false],
+    [[430, 932], true, 8, true],
     [[932, 430], true, 9, false],
     [[932, 430], true, 13, true],
     [[932, 430], false, 13, false],
@@ -788,13 +1181,85 @@ describe('Table3DShell reproject throttle and post-kong ownHand ordering', () =>
     },
   );
 
+  test.each([null, 'right', 'left'] as const)(
+    "the player's time is in portrait's tray and the score stays by the name (thumb: %s)",
+    async (thumbSide) => {
+      windowDims.width = 320;
+      windowDims.height = 568;
+      const props = makeShellProps({ turnCountdown: 12, thumbSide });
+      const own = () => container.querySelector('[data-seat-badge="you"]')!.textContent;
+      // One-thumb controls take the footer; their badge is in the chrome row.
+      for (const needsDraw of [true, false]) {
+        await act(async () => root.render(createElement(Table3DShell, { ...props, needsDraw })));
+        expect(container.querySelector('[data-testid="turn-chip"]')?.textContent).toMatch(/12/);
+        expect(own()).toMatch(/0 pt/);
+        expect(own()).not.toMatch(/12/);
+      }
+    },
+  );
+
+  test('the badge has the time where nothing else shows it', async () => {
+    windowDims.width = 390;
+    windowDims.height = 844;
+    const kong = startHand(emptyState(), 1, 0).state.wall.slice(0, 1);
+    const own = async (overrides: Partial<Table3DShellProps>) => {
+      const props = makeShellProps({ turnCountdown: 12, ...overrides });
+      await act(async () => root.render(createElement(Table3DShell, props)));
+      return container.querySelector('[data-seat-badge="you"]')!.textContent;
+    };
+    // The larger coach has its own clock; the line beside a kong has none.
+    expect(await own({ dismissCoach: vi.fn() })).toMatch(/0 pt/);
+    expect(await own({ dismissCoach: vi.fn(), concealedGangTiles: kong })).toMatch(/12s left/);
+    expect(await own({ canTsumo: true })).toMatch(/12s left/);
+
+    // Landscape keeps it.
+    windowDims.width = 844;
+    windowDims.height = 390;
+    expect(await own({})).toMatch(/12s left/);
+  });
+
+  test.each([null, 'right', 'left'] as const)(
+    "portrait's tray has the last discard and the turn on one line (thumb: %s)",
+    async (thumbSide) => {
+      windowDims.width = 390;
+      windowDims.height = 844;
+      const { wall } = startHand(emptyState(), 1, 0).state;
+      const props = makeShellProps({ needsDraw: true, thumbSide, readyWaits: wall.slice(0, 13) });
+      const cells = () =>
+        Array.from(container.querySelector('[data-testid="tray-row"]')!.children, (cell) =>
+          Array.from(cell.querySelectorAll('[data-testid]'), (el) => el.getAttribute('data-testid'))
+            .filter((id) => id === 'table-chip' || id === 'turn-chip')
+            .join(),
+        );
+      const order = ['table-chip', 'turn-chip'];
+      if (thumbSide === 'left') order.reverse();
+      await act(async () => root.render(createElement(Table3DShell, props)));
+      expect(cells()).toEqual(order);
+      const tray = container.querySelector<HTMLElement>('[data-testid="action-tray"]')!;
+      expect(tray.style.height).toBe('84px');
+      // One-handed, Ready is over the turn; it hides neither cell. If not, it is in the footer.
+      const ready = '[data-tutorial-target="ready-hand-badge"]';
+      expect(tray.querySelectorAll(ready)).toHaveLength(thumbSide ? 1 : 0);
+      expect(container.querySelectorAll(ready)).toHaveLength(1);
+      expect(readyBadge.mock.lastCall![0]).toMatchObject({ quiet: true });
+
+      // Whose move it is changes the words and not the cells.
+      await act(async () =>
+        root.render(createElement(Table3DShell, { ...props, myTurn: false, needsDraw: false })),
+      );
+      expect(cells()).toEqual(order);
+    },
+  );
+
   test.each([
-    [true, 3],
-    [false, 2],
-  ])(
-    'the ready badge beside the one-thumb menu (Chinese font: %s) names up to %i waits',
-    async (chinese, most) => {
+    ['zh-HK', true, 3],
+    ['en', true, 2],
+    ['en', false, 2],
+  ] as const)(
+    'the %s ready badge beside the one-thumb menu (Chinese font: %s) names up to %i waits',
+    async (locale, chinese, most) => {
       font.chinese = chinese;
+      useGame.getState().setSettings({ locale });
       windowDims.width = 320;
       windowDims.height = 568;
       const { wall } = startHand(emptyState(), 1, 0).state;
@@ -886,9 +1351,9 @@ describe('Table3DShell reproject throttle and post-kong ownHand ordering', () =>
     const trayBottom = Number.parseFloat(tray!.style.bottom);
     const trayHeight = Number.parseFloat(tray!.style.height);
     const trayTopY = windowDims.height - (trayBottom + trayHeight);
-    // Held hand baseline is 9 px above walnutRack bottom; baseline stays strictly above tray top.
-    const handBaselineY = topWithInset + heightWithInset - 9;
-    expect(handBaselineY).toBeLessThan(trayTopY);
+    // The rack's lip runs 6 px under the hand's baseline, and stops short of the tray.
+    expect(topWithInset + heightWithInset).toBeLessThan(trayTopY);
+    expect(trayTopY - (topWithInset + heightWithInset - 6)).toBe(8);
   });
 
   test('clears stale imperative SeatBadge transforms on desktop -> phone-landscape resize and re-applies on desktop return', async () => {

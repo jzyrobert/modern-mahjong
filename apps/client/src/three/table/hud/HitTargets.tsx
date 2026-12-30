@@ -1,9 +1,18 @@
 import { type Tile as MTile, tileId } from '@mahjong/game-logic';
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+} from 'react';
 import { useI18n } from '../../../i18n';
 import { tileName } from '../../../i18n/tiles';
 import type { SortMode } from '../../../ui/match/SortPicker';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
+import type { DiscardBrowser } from '../browseDiscards';
 import {
   DRAG_HOLD_MS,
   exceedsDragThreshold,
@@ -31,6 +40,8 @@ export interface HudRects {
   ownHand: ScreenRect | null;
   wallDraw: ScreenRect | null;
   river: ScreenRect | null;
+  /** Where a press reads a discard or zooms, if that is more than `river` (portrait). */
+  riverTap?: ScreenRect | null;
   /** Union of every river's tiles. */
   discards: ScreenRect | null;
   /** Screen y of the centre plate's near edge (band floor while rivers are empty). */
@@ -108,6 +119,10 @@ interface HitTargetsProps {
    */
   onRiverTap?: (() => void) | undefined;
   riverZoomed?: boolean | undefined;
+  /** Portrait: holding or the arrow keys read one discard at a time in the tray. */
+  browser?: Pick<DiscardBrowser, 'river' | 'swallowClick'> | undefined;
+  /** The tray can show them now. */
+  browsable?: boolean | undefined;
   /**
    * Skip the projected draw target (and its tutorial anchor): the river
    * zoom hosts the draw control in the landscape hand rail / the
@@ -119,6 +134,21 @@ interface HitTargetsProps {
 }
 
 const MIN_TOUCH = 44;
+/** Read out, not shown. */
+export const HIDDEN_TEXT: React.CSSProperties = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clipPath: 'inset(50%)',
+  whiteSpace: 'nowrap',
+};
+/** iOS selects text or opens a callout under a finger that rests. */
+export const NO_LONG_PRESS_MENU: React.CSSProperties = {
+  userSelect: 'none',
+  WebkitUserSelect: 'none',
+  WebkitTouchCallout: 'none',
+};
 
 /**
  * In perspective the beveled edges of neighboring tiles project onto one
@@ -266,12 +296,15 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     rects,
     onRiverTap,
     riverZoomed = false,
+    browser,
+    browsable = false,
     wallHidden = false,
     handHidden = false,
   },
   ref,
 ) {
   const { m, locale } = useI18n();
+  const browseHintId = useId();
   const rootEl = useRef<HTMLDivElement | null>(null);
   const tileEls = useRef(new Map<number, HTMLButtonElement>());
   const settledRects = useRef(new Map<number, ScreenRect>());
@@ -544,6 +577,8 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     live.current.onReorder(moveIndex(slots.order, from, to));
   };
 
+  const tap = rects.riverTap ?? rects.river;
+
   return (
     <div
       ref={rootEl}
@@ -554,7 +589,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
       <TutorialTarget id="own-hand" style={rectStyle(rects.ownHand)}>
         <div style={{ width: '100%', height: '100%' }} />
       </TutorialTarget>
-      {rects.river ? (
+      {rects.river && tap ? (
         <TutorialTarget id="shared-discards" style={rectStyle(rects.river)}>
           {onRiverTap ? (
             <button
@@ -562,25 +597,41 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
               data-testid="shared-discards-region"
               aria-label={riverZoomed ? m.showFullTable : m.zoomDiscards}
               aria-pressed={riverZoomed}
-              onClick={onRiverTap}
+              aria-describedby={browsable ? browseHintId : undefined}
+              aria-keyshortcuts={browsable ? 'ArrowLeft ArrowRight Home End' : undefined}
+              {...browser?.river}
+              onClick={(e) => {
+                if (!browser?.swallowClick(e)) onRiverTap();
+              }}
               className="mj-hit"
               style={{
                 display: 'block',
-                width: '100%',
-                height: '100%',
+                // The lesson target around it stays the square inside the walls.
+                position: 'absolute',
+                left: tap.left - rects.river.left,
+                top: tap.top - rects.river.top,
+                width: tap.width,
+                height: tap.height,
                 padding: 0,
                 margin: 0,
                 border: 0,
                 background: 'transparent',
                 cursor: 'zoom-in',
                 pointerEvents: 'auto',
-                touchAction: 'manipulation',
+                // A slide reads the discards, two fingers still zoom the page.
+                touchAction: browser ? 'pinch-zoom' : 'manipulation',
                 WebkitTapHighlightColor: 'transparent',
+                ...(browser ? NO_LONG_PRESS_MENU : null),
               }}
             />
           ) : (
             <div data-testid="shared-discards-region" style={{ width: '100%', height: '100%' }} />
           )}
+          {onRiverTap && browsable ? (
+            <span id={browseHintId} style={HIDDEN_TEXT}>
+              {m.browseDiscards}
+            </span>
+          ) : null}
         </TutorialTarget>
       ) : null}
       {(needsDraw || wallAnchor) && nextDrawTile && !wallHidden ? (

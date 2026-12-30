@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
-import { GLASS, glassStyle } from '../../../ui/match/tableGlass';
+import { GLASS, glassStyle, quietButtonStyle } from '../../../ui/match/tableGlass';
 import { MenuIcon, SettingsIcon } from '../../../ui/menu/icons';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
 
@@ -16,6 +16,8 @@ interface MenuButtonsProps {
   leading?: ReactNode;
   /** Button diameter, CSS px (44 default; landscape runs 40). */
   size?: number | undefined;
+  /** The upright phone's plain icons: no ground, rim or shadow until touched. */
+  quiet?: boolean | undefined;
 }
 
 /**
@@ -33,13 +35,14 @@ export function MenuButtons({
   style,
   leading,
   size = 44,
+  quiet = false,
 }: MenuButtonsProps) {
   const { t, m } = useI18n();
   const btn: CSSProperties = {
     appearance: 'none',
     width: size,
     height: size,
-    borderRadius: 999,
+    borderRadius: quiet ? 12 : 999,
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -50,6 +53,9 @@ export function MenuButtons({
     fontWeight: 700,
     fontFamily: GLASS.font,
   };
+  const className = quiet ? 'mj-quiet-btn' : 'mj-glass-btn';
+  // The plain menu button shows that its menu is open by its fill (`HUD_CSS`).
+  const gold = menuOpen && !quiet;
   return (
     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, ...style }}>
       {leading}
@@ -80,8 +86,8 @@ export function MenuButtons({
         data-testid="open-settings"
         aria-label={t.settings}
         onClick={onOpenSettings}
-        className="mj-glass-btn"
-        style={glassStyle({ ...btn })}
+        className={className}
+        style={(quiet ? quietButtonStyle : glassStyle)(btn)}
       >
         <SettingsIcon size={20} color={GLASS.text} />
       </button>
@@ -91,14 +97,18 @@ export function MenuButtons({
           aria-label={m.openMenu}
           aria-expanded={menuOpen}
           onClick={onOpenMenu}
-          className="mj-glass-btn"
-          style={glassStyle({
-            ...btn,
-            border: menuOpen ? GLASS.borderGold : GLASS.border,
-            color: menuOpen ? GLASS.gold : GLASS.text,
-          })}
+          className={className}
+          style={
+            quiet
+              ? quietButtonStyle(btn)
+              : glassStyle({
+                  ...btn,
+                  border: gold ? GLASS.borderGold : GLASS.border,
+                  color: gold ? GLASS.gold : GLASS.text,
+                })
+          }
         >
-          <MenuIcon color={menuOpen ? GLASS.gold : GLASS.text} />
+          <MenuIcon color={gold ? GLASS.gold : GLASS.text} />
         </button>
       </TutorialTarget>
     </div>

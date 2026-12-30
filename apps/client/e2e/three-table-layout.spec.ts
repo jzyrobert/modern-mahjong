@@ -2,6 +2,7 @@ import type { GameState } from '@mahjong/game-logic';
 import type { Page } from '@playwright/test';
 import { expect, hermeticTest as test } from './_helpers';
 import {
+  type Box,
   BUDGET,
   dismissDice,
   handTileBoxes,
@@ -73,15 +74,19 @@ test('phone portrait holds the hand near the camera at ≥ 44 px per tile', asyn
   const sortBox = (await page.getByRole('button', { name: 'Sort by Suit' }).boundingBox())!;
   expect(chipBox.y + chipBox.height).toBeLessThanOrEqual(sortBox.y);
   expect(chipBox.height).toBeGreaterThanOrEqual(36);
+  expect(sortBox.height).toBeGreaterThanOrEqual(44 - 0.001);
   await expect(page.getByLabel('Open players panel').getByText(/discard/i)).toHaveCount(0);
-  // The tray's resting readout under the turn chip: before the first
+  // The tray's resting readout beside the turn chip: before the first
   // discard it names the dealer who opens (the user, seed 5) and the
   // prevailing wind; it never overlaps the chip or the footer.
   const tableChip = page.getByTestId('table-chip');
   await expect(tableChip).toBeVisible();
   await expect(tableChip).toHaveAttribute('aria-label', /You open · 東 round/);
   const tableChipBox = (await tableChip.boundingBox())!;
-  expect(tableChipBox.y).toBeGreaterThanOrEqual(chipBox.y + chipBox.height);
+  expect(tableChipBox.x + tableChipBox.width).toBeLessThanOrEqual(chipBox.x);
+  const middle = (b: Box) => b.y + b.height / 2;
+  expect(Math.abs(middle(tableChipBox) - middle(chipBox))).toBeLessThanOrEqual(1);
+  expect(tableChipBox.y).toBeGreaterThanOrEqual(handBottom);
   expect(tableChipBox.y + tableChipBox.height).toBeLessThanOrEqual(sortBox.y);
 
   // River zoom: tapping the discards region eases the camera into the

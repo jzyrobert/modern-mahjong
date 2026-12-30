@@ -19,9 +19,12 @@ describe('readyTilesFit', () => {
     expect(readyTilesFit(13, room, size)).toBe(false);
   });
 
-  it('leaves room for the word only in English without a Chinese font', () => {
+  it('leaves room for the word only in English, on the upright 3D table or without a Chinese font', () => {
     expect(denseReadySize('en', false)).toBe('denseWord');
     expect(denseReadySize('en', true)).toBe('dense');
+    expect(denseReadySize('en', true, true)).toBe('denseWord');
+    expect(denseReadySize('zh-HK', true, true)).toBe('dense');
+    expect(denseReadySize('zh-Hans', false, true)).toBe('dense');
     expect(denseReadySize('zh-HK', false)).toBe('dense');
     expect(denseReadySize('zh-Hans', false)).toBe('dense');
   });

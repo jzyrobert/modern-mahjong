@@ -83,6 +83,7 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
     >
       <SheetBody
         testID="tenpai-preview-modal"
+        scrollLabel={t.tenpaiPreviewTitle}
         contentContainerStyle={{
           padding: isDesktop ? 18 : 14,
           paddingBottom: 26,

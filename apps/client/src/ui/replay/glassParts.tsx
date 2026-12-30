@@ -46,6 +46,7 @@ export function ReplayStatusPill({
   dense = false,
   showCounter = true,
   dealt = true,
+  flat = false,
 }: {
   prevailingWind: Wind;
   handNumber: number;
@@ -59,6 +60,8 @@ export function ReplayStatusPill({
   showCounter?: boolean;
   /** False before the first deal: no wall yet, so no count. */
   dealt?: boolean;
+  /** Without a ground or a rim (upright phone). */
+  flat?: boolean;
 }) {
   const { m, r } = useI18n();
   const h = dense ? 38 : 44;
@@ -67,31 +70,38 @@ export function ReplayStatusPill({
       accessibilityLabel={r.status(prevailingWind, handNumber, cursor + 1, totalFrames)}
       testID="replay-status-pill"
       style={{
-        ...glass({ radius: 999 }),
+        ...(flat ? null : glass({ radius: 999 })),
         minHeight: h,
         flexDirection: 'row',
         alignItems: 'center',
         gap: dense ? 4 : compact ? 8 : 10,
-        paddingLeft: dense ? 4 : 6,
-        paddingRight: dense ? 6 : compact ? 12 : 16,
+        paddingLeft: flat ? 0 : dense ? 4 : 6,
+        paddingRight: flat ? 0 : dense ? 6 : compact ? 12 : 16,
         flexShrink: 1,
         minWidth: 0,
       }}
     >
       <View
         style={{
-          width: h - 12,
-          height: h - 12,
-          borderRadius: 999,
-          backgroundColor: MENU.goldTint,
+          width: flat ? 24 : h - 12,
+          height: flat ? 24 : h - 12,
+          borderRadius: flat ? 6 : 999,
+          backgroundColor: flat ? MENU.fillHi : MENU.goldTint,
           borderColor: MENU.goldEdge,
-          borderWidth: 1,
+          borderWidth: flat ? 0 : 1,
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
         <Text
-          style={[TYPE.serif, { fontSize: dense ? 13 : 15, color: MENU.goldHi, lineHeight: 18 }]}
+          style={[
+            TYPE.serif,
+            {
+              fontSize: dense || flat ? 13 : 15,
+              color: flat ? MENU.text : MENU.goldHi,
+              lineHeight: 18,
+            },
+          ]}
         >
           <WindMark wind={prevailingWind} />
         </Text>
@@ -187,6 +197,8 @@ export interface ReplaySeatBadgeProps {
   stacked?: boolean;
   /** Fill the flex width the parent grants (footer leading slot). */
   fluid?: boolean;
+  /** Without a ground or a rim (upright phone); a line in the seat's colour marks the turn. */
+  flat?: boolean;
   style?: ViewStyle | undefined;
   testID?: string | undefined;
 }
@@ -208,6 +220,7 @@ export function ReplaySeatBadge({
   dense = false,
   stacked = false,
   fluid = false,
+  flat = false,
   style,
   testID,
 }: ReplaySeatBadgeProps) {
@@ -236,7 +249,7 @@ export function ReplaySeatBadge({
         height: 6,
         borderRadius: 3,
         backgroundColor: seatColor,
-        boxShadow: `0px 0px 6px ${seatColor}`,
+        ...(flat ? null : { boxShadow: `0px 0px 6px ${seatColor}` }),
       }}
     />
   );
@@ -245,15 +258,19 @@ export function ReplaySeatBadge({
       testID={testID}
       accessibilityLabel={label}
       style={{
-        ...glass({ radius: 999, quiet: !isActive }),
-        borderColor: isActive ? 'rgba(216,168,90,0.9)' : MENU.hairline,
-        ...(isActive
+        ...(flat
+          ? { borderBottomWidth: 2, borderBottomColor: isActive ? seatColor : 'transparent' }
+          : {
+              ...glass({ radius: 999, quiet: !isActive }),
+              borderColor: isActive ? 'rgba(216,168,90,0.9)' : MENU.hairline,
+            }),
+        ...(isActive && !flat
           ? {
               boxShadow: '0px 0px 0px 3px rgba(216,168,90,0.22), 0px 12px 32px rgba(0,0,0,0.35)',
             }
           : {}),
         height: dense ? SEAT_BADGE_H_DENSE : SEAT_BADGE_H,
-        paddingHorizontal: stacked ? 6 : 10,
+        paddingHorizontal: flat ? 0 : stacked ? 6 : 10,
         flexDirection: 'row',
         alignItems: 'center',
         gap: stacked ? 4 : dense ? 6 : 8,
@@ -523,6 +540,7 @@ export function ChromeIconButton({
   onPress,
   size = 44,
   danger = false,
+  flat = false,
   testID,
 }: {
   icon: ReactNode;
@@ -530,6 +548,8 @@ export function ChromeIconButton({
   onPress: () => void;
   size?: number;
   danger?: boolean;
+  /** Without a ground or a rim until it is pressed (upright phone). */
+  flat?: boolean;
   testID?: string;
 }) {
   return (
@@ -540,9 +560,17 @@ export function ChromeIconButton({
       testID={testID}
       hitSlop={4}
       style={({ pressed }) => ({
-        ...glass({ radius: 12 }),
-        borderColor: danger ? MENU.redEdge : pressed ? MENU.goldEdge : MENU.hairline,
-        backgroundColor: pressed ? (danger ? MENU.redTint : 'rgba(24,34,28,0.75)') : MENU.glassBg,
+        ...(flat
+          ? { borderRadius: 12, backgroundColor: pressed ? MENU.hairline : 'transparent' }
+          : {
+              ...glass({ radius: 12 }),
+              borderColor: danger ? MENU.redEdge : pressed ? MENU.goldEdge : MENU.hairline,
+              backgroundColor: pressed
+                ? danger
+                  ? MENU.redTint
+                  : 'rgba(24,34,28,0.75)'
+                : MENU.glassBg,
+            }),
         width: size,
         height: size,
         alignItems: 'center',
@@ -560,10 +588,12 @@ export function ChromeIconButton({
 export function ReplayBackControl({
   compact,
   size,
+  flat = false,
   onPress,
 }: {
   compact: boolean;
   size: number;
+  flat?: boolean;
   onPress: () => void;
 }) {
   const { r } = useI18n();
@@ -574,6 +604,7 @@ export function ReplayBackControl({
         icon={<ChevronLeftIcon size={16} color={MENU.text} />}
         onPress={onPress}
         size={size}
+        flat={flat}
         testID="replay-back"
       />
     );
@@ -593,11 +624,13 @@ export function ReplayDangerButton({
   open,
   iconsOnly,
   size,
+  flat = false,
   onToggle,
 }: {
   open: boolean;
   iconsOnly: boolean;
   size: number;
+  flat?: boolean;
   onToggle: () => void;
 }) {
   const { t } = useI18n();
@@ -616,8 +649,14 @@ export function ReplayDangerButton({
           : { paddingHorizontal: 12, borderRadius: 999 }),
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: open ? MENU.goldTint : pressed ? 'rgba(255,255,255,0.14)' : MENU.glassBg,
-        borderWidth: 1,
+        backgroundColor: open
+          ? MENU.goldTint
+          : pressed
+            ? 'rgba(255,255,255,0.14)'
+            : flat
+              ? 'transparent'
+              : MENU.glassBg,
+        borderWidth: flat ? 0 : 1,
         borderColor: open ? MENU.goldEdge : MENU.hairline,
       })}
     >
@@ -639,14 +678,23 @@ export function ReplayDangerButton({
 }
 
 /** Shared button opening the replay decision review panel. */
-export function ReplayReviewButton({ size, onPress }: { size: number; onPress: () => void }) {
+export function ReplayReviewButton({
+  size,
+  flat = false,
+  onPress,
+}: {
+  size: number;
+  flat?: boolean;
+  onPress: () => void;
+}) {
   const { r } = useI18n();
   return (
     <ChromeIconButton
       label={r.reviewDecisions}
-      icon={<TrophyIcon size={15} color={MENU.goldHi} />}
+      icon={<TrophyIcon size={15} color={flat ? MENU.text : MENU.goldHi} />}
       onPress={onPress}
       size={size}
+      flat={flat}
       testID="replay-review"
     />
   );

@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n';
 import { type LobbyState, useGame } from '../../state/game';
 import { PULSE_TEMPO, usePulse } from '../animations';
 import { MENU } from '../menu/theme';
+import { TouchTarget } from '../TouchTarget';
 import { WindMark } from '../tableMarks';
 import { DISMISS_MS } from '../timing';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
@@ -163,9 +164,22 @@ interface YourTurnBadgeProps {
   compact?: boolean;
   /** Puts the action on a second line. */
   stacked?: boolean;
+  /** Makes the badge a second place to tap for the draw. */
+  onDraw?: (() => void) | undefined;
+  /** Another control stands right above, so taps there are not for the badge. */
+  tight?: boolean;
 }
 
-export function YourTurnBadge({ needsDraw, compact = false, stacked = false }: YourTurnBadgeProps) {
+/** Px under the badge that take its taps: the hand begins there. */
+const BADGE_SLOP_BOTTOM = 4;
+
+export function YourTurnBadge({
+  needsDraw,
+  compact = false,
+  stacked = false,
+  onDraw,
+  tight = false,
+}: YourTurnBadgeProps) {
   const { m } = useI18n();
   // To draw is urgent, and pulses until it is done. The discard may take a while.
   const pulses = useTurnPulses();
@@ -217,6 +231,32 @@ export function YourTurnBadge({ needsDraw, compact = false, stacked = false }: Y
       >
         {stacked ? label.replace(' · ', '\n') : label}
       </Text>
+      {needsDraw && onDraw ? (
+        // The tile to draw is the button for the keyboard and for a screen
+        // reader; to them the badge only tells the turn.
+        <TouchTarget
+          testID="turn-badge-draw"
+          tabIndex={-1}
+          slop={{
+            top: tight ? 4 : Math.max(4, 44 - BADGE_SLOP_BOTTOM - height),
+            bottom: BADGE_SLOP_BOTTOM,
+            left: 8,
+          }}
+          onPress={onDraw}
+          style={({ pressed }) => ({
+            // Over the badge's border too.
+            position: 'absolute',
+            top: -1,
+            right: -1,
+            bottom: -1,
+            left: -1,
+            borderRadius: compact ? 8 : 10,
+            backgroundColor: pressed ? 'rgba(36,30,20,0.22)' : 'transparent',
+          })}
+        >
+          {null}
+        </TouchTarget>
+      ) : null}
     </Animated.View>
   );
 }

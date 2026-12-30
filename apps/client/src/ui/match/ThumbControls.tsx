@@ -48,6 +48,8 @@ interface ThumbControlsProps {
   onSortModeChange: (mode: SortMode) => void;
   menuOpen: boolean;
   onOpenMenu: () => void;
+  /** Plain fills instead of glass, and gold only on the next move (the 3D table). */
+  quiet?: boolean;
   /** Takes the place of the draw and discard buttons while there is neither. */
   idle?: ReactNode;
 }
@@ -59,7 +61,16 @@ interface ThumbControlsProps {
  * second tap on it can't discard.
  */
 export function ThumbControls(props: ThumbControlsProps) {
-  const { side, tiles, drawnTileId, selectedTileId, turnKey, canDraw, canDiscard } = props;
+  const {
+    side,
+    tiles,
+    drawnTileId,
+    selectedTileId,
+    turnKey,
+    canDraw,
+    canDiscard,
+    quiet = false,
+  } = props;
   const { m, locale } = useI18n();
   const t = useThumbMessages();
   const ids = tiles.map(tileId);
@@ -159,6 +170,7 @@ export function ThumbControls(props: ThumbControlsProps) {
 
   const discard = (
     <ThumbButton
+      quiet={quiet}
       key="discard"
       testID="thumb-discard"
       width={DISCARD_W}
@@ -184,15 +196,17 @@ export function ThumbControls(props: ThumbControlsProps) {
       }}
     >
       <ThumbButton
+        quiet={quiet}
         testID="thumb-previous"
         label={t.previousTile}
         disabled={waiting}
         faded={waiting}
         onPress={step(-1)}
       >
-        <ChevronLeftIcon size={18} color={MENU.gold} />
+        <ChevronLeftIcon size={18} color={quiet ? MENU.text : MENU.gold} />
       </ThumbButton>
       <ThumbButton
+        quiet={quiet}
         ref={nextArrow}
         testID="thumb-next"
         label={t.nextTile}
@@ -200,13 +214,14 @@ export function ThumbControls(props: ThumbControlsProps) {
         faded={waiting}
         onPress={step(1)}
       >
-        <ChevronRightIcon size={18} color={MENU.gold} />
+        <ChevronRightIcon size={18} color={quiet ? MENU.text : MENU.gold} />
       </ThumbButton>
     </View>
   );
   const choose = side === 'left' ? [arrows, discard] : [discard, arrows];
   const play = canDraw ? (
     <ThumbButton
+      quiet={quiet}
       testID="thumb-draw"
       width={2 * SIZE + GAP}
       gold
@@ -243,6 +258,7 @@ export function ThumbControls(props: ThumbControlsProps) {
       {play}
     </View>,
     <ThumbButton
+      quiet={quiet}
       key="menu"
       testID="thumb-menu"
       label={m.openMenu}
@@ -252,6 +268,7 @@ export function ThumbControls(props: ThumbControlsProps) {
       <MenuIcon size={18} color={MENU.text} />
     </ThumbButton>,
     <ThumbButton
+      quiet={quiet}
       key="sort"
       testID="thumb-sort"
       width={SORT_W}
@@ -309,6 +326,7 @@ interface ThumbButtonProps {
   disabled?: boolean;
   faded?: boolean;
   expanded?: boolean;
+  quiet: boolean;
   children: ReactNode;
 }
 
@@ -322,6 +340,7 @@ function ThumbButton({
   disabled = false,
   faded = false,
   expanded,
+  quiet,
   children,
 }: ThumbButtonProps) {
   return (
@@ -341,9 +360,16 @@ function ThumbButton({
         pointerEvents: 'auto',
         alignItems: 'center',
         justifyContent: 'center',
-        ...glass({ radius: 12 }),
+        ...(quiet
+          ? {
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: MENU.hairlineSoft,
+              backgroundColor: MENU.fill,
+            }
+          : glass({ radius: 12 })),
         ...(gold
-          ? { backgroundColor: MENU.gold, borderColor: MENU.goldHi }
+          ? { backgroundColor: MENU.gold, borderColor: quiet ? MENU.gold : MENU.goldHi }
           : pressed
             ? { backgroundColor: MENU.fillHi }
             : null),

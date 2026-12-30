@@ -30,6 +30,11 @@ interface ReadyHandBadgeProps {
    * a corner.
    */
   large?: boolean;
+  /**
+   * The upright 3D table's: a full 44 px touch target with a thin rim and no
+   * glow. In English it has the word in place of 聽 (`denseReadySize`).
+   */
+  quiet?: boolean;
 }
 
 const G = GLASS_SHEET;
@@ -53,6 +58,7 @@ export function ReadyHandBadge({
   dense = false,
   countOnly = false,
   large = false,
+  quiet = false,
 }: ReadyHandBadgeProps) {
   const { m, locale } = useI18n();
   const chineseFont = useChineseFont();
@@ -62,8 +68,9 @@ export function ReadyHandBadge({
   if (waits.length === 0) return null;
   const canPreview = state !== null && typeof you === 'number';
   const tight = dense;
-  // English has the word for a system that can't show the character.
-  const showGlyph = chineseFont || locale !== 'en';
+  // English has the word for a system that can't show the character, and alone
+  // on the quiet badge, where 聽 by itself would not say what it does.
+  const showGlyph = locale !== 'en' || (chineseFont && !quiet);
   const big = large && !dense;
   const tw = tileWidth ?? DEFAULT_TILE_W;
   const th = tileHeight ?? DEFAULT_TILE_H;
@@ -82,12 +89,22 @@ export function ReadyHandBadge({
           gap: tight ? 8 : 12,
           paddingVertical: tight ? 4 : big ? 8 : 7,
           paddingHorizontal: tight ? 10 : big ? 18 : 14,
-          borderRadius: 999,
-          backgroundColor: MENU.glassBg,
-          borderColor: 'rgba(216, 168, 90, 0.75)',
           borderWidth: 1,
-          boxShadow:
-            '0px 0px 0px 3px rgba(216,168,90,0.14), 0px 0px 24px rgba(216,168,90,0.3), 0px 12px 40px rgba(0,0,0,0.35)',
+          ...(quiet
+            ? {
+                minHeight: 44,
+                alignContent: 'center',
+                borderRadius: 12,
+                backgroundColor: MENU.fill,
+                borderColor: MENU.goldEdge,
+              }
+            : {
+                borderRadius: 999,
+                backgroundColor: MENU.glassBg,
+                borderColor: 'rgba(216, 168, 90, 0.75)',
+                boxShadow:
+                  '0px 0px 0px 3px rgba(216,168,90,0.14), 0px 0px 24px rgba(216,168,90,0.3), 0px 12px 40px rgba(0,0,0,0.35)',
+              }),
           flexShrink: 1,
           flexWrap: 'wrap',
           rowGap: 4,
@@ -102,7 +119,7 @@ export function ReadyHandBadge({
                 fontSize: tight ? 18 : big ? 28 : 22,
                 lineHeight: tight ? 22 : big ? 32 : 26,
                 fontWeight: '900',
-                color: G.gold,
+                color: quiet ? G.text : G.gold,
               }}
             >
               {locale === 'en' || tight ? m.readyGlyph : m.readyHand}

@@ -218,6 +218,10 @@ const EN = {
   withTile: (action: string, tile: string) => `${action} (${tile})`,
   showFullTable: 'Show the full table',
   zoomDiscards: 'Zoom into the discards',
+  browseDiscards:
+    'Hold and slide, or press the arrow keys, to read one discard at a time. Escape returns to the newest.',
+  discardHelp:
+    'Tap discards to zoom, or hold and slide to read a tile. Slide up on the latest tile to look back.',
   restoringTable: 'Restoring table…',
   shuffling: 'Shuffling',
   handTile: (
@@ -587,6 +591,8 @@ const ZH_HK: MatchMessages = {
   withTile: (action, tile) => `${action} ${tile}`,
   showFullTable: '顯示整張牌桌',
   zoomDiscards: '放大捨牌',
+  browseDiscards: '按住再滑動，或者按方向鍵，可以逐隻查看捨牌。按退出鍵返回最新一隻。',
+  discardHelp: '點一下捨牌可以放大，按住再滑動可以逐隻查看。在最新一隻上向上滑，可以往回看。',
   restoringTable: '正在恢復牌桌…',
   shuffling: '洗牌中',
   handTile: (tile, is) =>
@@ -924,6 +930,8 @@ const ZH_HANS: MatchMessages = {
   withTile: (action, tile) => `${action} ${tile}`,
   showFullTable: '显示整张牌桌',
   zoomDiscards: '放大舍牌',
+  browseDiscards: '按住再滑动，或者按方向键，可以逐张查看舍牌。按退出键返回最新一张。',
+  discardHelp: '点一下舍牌可以放大，按住再滑动可以逐张查看。在最新一张上向上滑，可以往回看。',
   restoringTable: '正在恢复牌桌…',
   shuffling: '洗牌中',
   handTile: (tile, is) =>

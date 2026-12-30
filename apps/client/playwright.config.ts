@@ -25,21 +25,16 @@ const CHROMIUM_LAUNCH_ARGS = [
  * Per-shard spec assignments. Playwright's default `--shard=N/M`
  * splits by file in alphabetical order — that put all 5 screenshot
  * specs into shard 3. The explicit projects below hand-balance the
- * spec load using measured CI durations (SwiftShader on 2-core
- * `ubuntu-24.04` runners, total ~1,866 s test time across 4 shards).
+ * spec load using measured durations.
  *
  * Shard membership is by spec filename (relative to `testDir`).
  * Shards 1–3 use `testMatch`; shard 4 uses `testIgnore` covering
  * everything assigned elsewhere, so a newly-added spec falls into
  * shard 4 by default rather than disappearing.
  *
- * The 3D table suite is split into three balanced files
- * (`three-table-{gameplay,layout,zoom}.spec.ts`) so each shard runs near
- * ~440–500 s on CI with 29–30 specs per shard:
- *   - `shard-1` (29 specs): `three-tutorial` (~271 s) + `three-settings` (~133 s) + `chinese-match` (~46 s) + fast lobby/claim + `wave45`/`wave13`/`wave17`/`wave19`/`wave22`/`wave26`/`wave29`/`wave32`/`wave45-46` + `hermetic-lobby-summary`
- *   - `shard-2` (30 specs): `three-table-gameplay` (~243 s) + `three-coaching-bar` (~80 s) + `three-menu` (~65 s) + `three-replay` (~70 s) + `offline` (~25 s) + landscape replay shot + `wave6`/`wave910`/`wave1415`/`wave18`/`wave20`/`wave23`/`wave24`/`wave27`/`wave30`/`wave34`/`wave35`/`wave36`/`wave37-38`/`wave39-42`/`wave43-44` + compact UI specs
- *   - `shard-3` (30 specs): `three-table-zoom` (~332 s) + `three-context` (~75 s) + screenshot/online/solo-match/replay-phone + `wave78`/`wave16`/`wave21`/`wave25`/`wave28`/`wave31`
- *   - `shard-4` (30 specs, catch-all): `three-table-layout` (~234 s) + remaining tutorial/solo/`learn-mahjong`/tile-reference specs
+ * The 3D table suite is split into three files
+ * (`three-table-{gameplay,layout,zoom}.spec.ts`) in shards 2, 4 and 3.
+ * Shard 1 has the 3D tutorial and settings instead.
  *
  * Re-balance when new heavy specs land. Measure locally with
  *   `pnpm --filter @mahjong/client exec playwright test --project=shard-N`
@@ -74,6 +69,8 @@ const SHARD_1_SPECS = [
   'wave32-features.spec.ts',
   'wave45-46-features.spec.ts',
   'chinese-match.spec.ts',
+  // The upright 3D phone's tray (~52 s).
+  'three-portrait-tray.spec.ts',
   // 3D tutorial coach-marks (~271 s) + 3D settings preview (~133 s).
   'three-settings.spec.ts',
   'three-tutorial.spec.ts',
@@ -87,6 +84,8 @@ const SHARD_2_SPECS = [
   'mobile-reorg.spec.ts',
   'overlay-portrait.spec.ts',
   'page-title.spec.ts',
+  // A ready hand and Draw in both views, turned or not (~55 s).
+  'ready-turn.spec.ts',
   // A solo match resumed from the lobby (~40 s).
   'resume-match.spec.ts',
   'replay-screenshot-landscape.spec.ts',
@@ -110,6 +109,8 @@ const SHARD_2_SPECS = [
   'dialog-escape.spec.ts',
   // Installing the web app, redeploying it and opening it offline.
   'offline.spec.ts',
+  // Reading discards by touch and keyboard on the upright 3D phone (~79 s).
+  'three-browse-discards.spec.ts',
   // 3D coaching bar (~80 s) + menu (~65 s) + replay (~70 s) + table gameplay/drag/hints (~243 s).
   'three-coaching-bar.spec.ts',
   'three-menu.spec.ts',
@@ -149,6 +150,8 @@ const SHARD_3_SPECS = [
   'wave31-features.spec.ts',
   // Back buttons and the match kept underneath (~55 s).
   'back-navigation.spec.ts',
+  // The upright 3D phone's header and buttons (~36 s).
+  'three-portrait-chrome.spec.ts',
   // Lost / released WebGL contexts (~75 s) + 3D table river-zoom & wall/meld clearance (~332 s).
   'three-context.spec.ts',
   'three-table-zoom.spec.ts',

@@ -10,9 +10,12 @@ const SIZES = {
 type ReadySize = keyof typeof SIZES;
 type DenseSize = Exclude<ReadySize, 'full'>;
 
-/** The low badge has only 聽, or in English the word for it where no font has the character. */
-export function denseReadySize(locale: Locale, chineseFont: boolean): DenseSize {
-  return locale === 'en' && !chineseFont ? 'denseWord' : 'dense';
+/**
+ * The low badge has only 聽, or in English the word for it: on the upright 3D
+ * table (`quiet`), and where no font has the character.
+ */
+export function denseReadySize(locale: Locale, chineseFont: boolean, quiet = false): DenseSize {
+  return locale === 'en' && (quiet || !chineseFont) ? 'denseWord' : 'dense';
 }
 
 /** Whether the badge can name its waits on one line. If not, it shows how many there are. */

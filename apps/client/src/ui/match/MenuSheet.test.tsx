@@ -6,7 +6,8 @@ import { useTutorial } from '../../state/tutorial';
 import { MenuSheet } from './MenuSheet';
 import { MenuSidePanel } from './MenuSidePanel';
 
-const { mockTransport, viewport } = vi.hoisted(() => ({
+const { mockTransport, renderer, viewport } = vi.hoisted(() => ({
+  renderer: { value: 'classic' as '3d' | 'classic' },
   viewport: { width: 412, height: 915, scale: 1, fontScale: 1 },
   mockTransport: {
     joinSoloTutorial: vi.fn(),
@@ -43,6 +44,10 @@ vi.mock('react-native-svg', () => ({
 }));
 vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+vi.mock('../../three/renderer', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../three/renderer')>()),
+  useRenderer: () => renderer.value,
 }));
 vi.mock('../../net/transport-context', () => ({
   useTransport: () => mockTransport,
@@ -105,6 +110,61 @@ describe('MenuSheet tutorial row', () => {
     });
     return { onClose, onLeave };
   };
+
+  describe('discard help', () => {
+    const help = () => document.body.querySelector('[data-testid="menu-discard-help"]');
+    const follows = (a: Element | null, b: Element | null) =>
+      Boolean(a && b && a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+    beforeEach(() => {
+      renderer.value = '3d';
+    });
+    afterEach(() => {
+      renderer.value = 'classic';
+      viewport.width = 412;
+      viewport.height = 915;
+    });
+
+    it.each([
+      ['en', 'Tap discards'],
+      ['zh-HK', '點一下捨牌'],
+      ['zh-Hans', '点一下舍牌'],
+    ] as const)('is plain text above the rows in %s', async (locale, start) => {
+      useGame.getState().setSettings({ locale });
+      await renderMenu();
+      expect(help()?.textContent).toContain(start);
+      expect(help()?.closest('button, [role="button"]')).toBeNull();
+      expect(follows(help(), document.body.querySelector('[data-testid="open-settings"]'))).toBe(
+        true,
+      );
+    });
+
+    it('comes after the last row on a short phone', async () => {
+      viewport.width = 375;
+      viewport.height = 667;
+      await renderMenu();
+      expect(follows(document.body.querySelector('[aria-label="Leave match"]'), help())).toBe(true);
+    });
+
+    it('is left out of the 2D view, a sideways phone and a lesson', async () => {
+      renderer.value = 'classic';
+      await renderMenu();
+      expect(help()).toBeNull();
+
+      renderer.value = '3d';
+      viewport.width = 915;
+      viewport.height = 412;
+      await renderMenu();
+      expect(help()).toBeNull();
+
+      viewport.width = 412;
+      viewport.height = 915;
+      await renderMenu();
+      expect(help()).not.toBeNull();
+      await act(async () => useTutorial.getState().begin('claims'));
+      expect(help()).toBeNull();
+    });
+  });
 
   describe('in one-handed play', () => {
     const find = (selector: string) => {
