@@ -18,12 +18,13 @@ describe('HUD_CSS reduced-motion rules', () => {
   });
   it('keeps interactive controls still on reduced motion without removing their feedback', () => {
     expect(HUD_CSS).toContain(
-      '[data-reduced-motion="true"] .mj-glass-btn{transition:none !important;transform:none !important}',
+      '[data-reduced-motion="true"] .mj-glass-btn,[data-reduced-motion="true"] .mj-quiet-btn{transition:none !important;transform:none !important}',
     );
     expect(HUD_CSS).toContain(
-      '@media (prefers-reduced-motion: reduce){.mj-glass-btn{transition:none !important;transform:none !important}',
+      '@media (prefers-reduced-motion: reduce){.mj-glass-btn,.mj-quiet-btn{transition:none !important;transform:none !important}}',
     );
     expect(HUD_CSS).toContain('filter:brightness');
+    expect(HUD_CSS).toContain('.mj-quiet-btn:active{background:');
   });
 });
 

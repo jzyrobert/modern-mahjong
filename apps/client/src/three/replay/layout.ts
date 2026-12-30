@@ -5,9 +5,11 @@ import {
   heldHandFrameFor,
   heldHandTopPx,
   ownRowGap,
+  PORTRAIT_CHROME_TOP,
   PORTRAIT_NEAR_RAIL_POINT,
   PORTRAIT_RIVER_SCALE,
   PORTRAIT_STRIP_H,
+  PORTRAIT_STRIP_TOP,
   portraitMetrics,
   projectPreset,
   rowOverhangFeltFor,
@@ -60,7 +62,7 @@ export interface ReplayChrome {
   /** Top edge of the chrome row (device inset included). */
   chromeTop: number;
   chromeH: number;
-  /** Portrait seat strip (three badges) under the chrome row. */
+  /** Under the chrome row: portrait's seat strip (three badges), a tablet's side badges. */
   stripTop: number;
   stripH: number;
   /**
@@ -107,9 +109,10 @@ export function replayChromeFor(width: number, height: number, insets: Insets): 
   const cls = classifyViewport(width, height);
   const compact = cls !== 'desktop';
   const landscape = cls === 'phone-landscape';
+  const portrait = cls === 'phone-portrait';
   const pad = compact ? 12 : 24;
   const chromeH = landscape ? REPLAY_CHROME_H_LANDSCAPE : REPLAY_CHROME_H;
-  const chromeTop = (landscape ? 8 : pad) + insets.top;
+  const chromeTop = (landscape ? 8 : portrait ? PORTRAIT_CHROME_TOP : pad) + insets.top;
   const m = portraitMetrics(height);
   const dense = compact || width < 1180;
   const footerTwoRows = !compact && width < 1000 && height >= 900;
@@ -127,9 +130,9 @@ export function replayChromeFor(width: number, height: number, insets: Insets): 
     pad,
     chromeTop,
     chromeH,
-    stripTop: chromeTop + chromeH + 8,
+    stripTop: portrait ? PORTRAIT_STRIP_TOP + insets.top : chromeTop + chromeH + 8,
     stripH: PORTRAIT_STRIP_H,
-    dockH: REPLAY_CHROME_H + m.trayGap + m.trayH,
+    dockH: REPLAY_CHROME_H + m.footGap + m.trayH,
     dockBottom: pad + insets.bottom,
     footerH,
     footerBottom: footerPad + insets.bottom,

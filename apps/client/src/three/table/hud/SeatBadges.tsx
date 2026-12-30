@@ -1,6 +1,7 @@
 import type { Seat, Wind } from '@mahjong/game-logic';
 import type { CSSProperties } from 'react';
 import { useI18n } from '../../../i18n';
+import type { MatchMessages } from '../../../i18n/match';
 import { type LobbyState, nameForSeat } from '../../../state/game';
 import { oppIdentity } from '../../../ui/match/oppIdentity';
 import { type Position, SEAT_COLOR } from '../../../ui/match/seatColor';
@@ -54,6 +55,15 @@ interface SeatBadgeProps {
   style?: CSSProperties | undefined;
 }
 
+/** The countdown that matters for the seat now, otherwise its points. */
+export function seatStatusLine(model: SeatBadgeModel, m: MatchMessages): string {
+  if (!model.isActive && model.aboutToDraw && model.drawCountdown !== null)
+    return m.drawingIn(model.drawCountdown);
+  if (model.isActive && model.turnCountdown !== null)
+    return m.shortSecondsLeft(model.turnCountdown);
+  return m.points(model.score);
+}
+
 /**
  * Glass seat badge — initials disc in the seat colour, name, seat wind,
  * score line (or the live countdown), dealer ribbon and an active-turn
@@ -79,12 +89,6 @@ export function SeatBadge({
   const displayName = shortName ? (fullName.split(/\s+/)[0] ?? fullName) : fullName;
   const colour = SEAT_COLOR[model.position];
   const cue = !model.isActive && model.aboutToDraw;
-  const sub =
-    cue && model.drawCountdown !== null
-      ? m.drawingIn(model.drawCountdown)
-      : model.isActive && model.turnCountdown !== null
-        ? m.shortSecondsLeft(model.turnCountdown)
-        : m.points(model.score);
   return (
     <div
       className="mj-hud-fade"
@@ -232,7 +236,7 @@ export function SeatBadge({
               whiteSpace: 'nowrap',
             }}
           >
-            {sub}
+            {seatStatusLine(model, m)}
           </span>
         </span>
       )}

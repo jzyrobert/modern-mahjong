@@ -2,12 +2,14 @@ import type { Tile as MTile, Seat, Wind } from '@mahjong/game-logic';
 import type { CSSProperties } from 'react';
 import { useI18n } from '../../../i18n';
 import { tileName } from '../../../i18n/tiles';
-import { GLASS, glassStyle, labelStyle } from '../../../ui/match/tableGlass';
-import { TileGlyph } from '../../../ui/TileGlyph';
+import { GLASS } from '../../../ui/match/tableGlass';
+import { Tile } from '../../../ui/Tile';
 import { useTableMarks } from '../../../ui/tableMarks';
+import type { BrowsePointerHandlers } from '../browseDiscards';
+import { NO_LONG_PRESS_MENU } from './HitTargets';
 
 export interface TableChipProps {
-  /** Newest discard of the hand, or null before the first one. */
+  /** Newest discard of the hand or the one being read, null before the first. */
   lastDiscard: { tile: MTile; from: Seat } | null;
   lastDiscardName: string | null;
   lastDiscardColour: string | null;
@@ -15,22 +17,44 @@ export interface TableChipProps {
   dealerName: string;
   dealerIsYou: boolean;
   prevailingWind: Wind;
-  style?: CSSProperties | undefined;
+  /** Sliding up from here reads the earlier discards. Omit when there are none to read. */
+  browse?: BrowsePointerHandlers | undefined;
 }
 
-/** Face glyph size in the chip, CSS px (a 36 : 50 tile). */
-const GLYPH_W = 20;
-const GLYPH_H = 28;
+/** The tile, CSS px, its visible thickness included. */
+export const TABLE_CHIP_TILE = { width: 38, height: 52 } as const;
+
+/** At most two lines, so that a long name wraps before it is cut. */
+export const twoLines: CSSProperties = {
+  display: '-webkit-box',
+  WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: 2,
+  overflow: 'hidden',
+  overflowWrap: 'anywhere',
+};
+const quietLine: CSSProperties = {
+  ...twoLines,
+  fontSize: 12,
+  lineHeight: '16px',
+  fontWeight: 500,
+  color: GLASS.text2,
+};
+const strongLine: CSSProperties = {
+  ...twoLines,
+  fontSize: 14,
+  lineHeight: '18px',
+  fontWeight: 600,
+  color: GLASS.text,
+};
 
 /**
- * The portrait action tray's second, resting occupant under the turn
- * chip: who pitched the newest discard and what it was, with the face
- * drawn at 20 × 28 CSS px — the one place on the phone where the last
- * discard is readable without zooming (the far river's tiles are ~22
- * px and upside down). Before the first discard it names the dealer
- * who opens and the prevailing wind, so the slot always carries table
- * state rather than void (round-4 #6). Pure display, never interactive;
- * the claim strip replaces the whole tray when the player has a call.
+ * One half of portrait's action tray: the newest discard as an upright tile,
+ * with who threw it over what it is. It is the one place on the phone where
+ * the last discard reads without zooming (the far river's tiles are ~22 px and
+ * upside down). Before the first discard it names the dealer who opens and the
+ * prevailing wind. Pure display, so it has no ground or rim of its own. Two
+ * small arrows beside the tile tell that it can be turned back to earlier
+ * discards (`useDiscardBrowser`).
  */
 export function TableChip({
   lastDiscard,
@@ -40,114 +64,104 @@ export function TableChip({
   dealerName,
   dealerIsYou,
   prevailingWind,
-  style,
+  browse,
 }: TableChipProps) {
   const { m, locale } = useI18n();
   const marks = useTableMarks();
   const english = locale === 'en';
   const round = english ? `${marks.wind[prevailingWind]} ${m.round}` : m.windRound(prevailingWind);
   const discarder = lastDiscardIsYou ? null : (lastDiscardName ?? m.seat(lastDiscard?.from ?? 0));
-  const label = lastDiscard
-    ? `${m.discarded(discarder)} ${tileName(lastDiscard.tile, locale)}`
-    : `${m.opens(dealerIsYou ? null : dealerName)} · ${round}`;
+  const who = lastDiscard ? m.discarded(discarder) : m.opens(dealerIsYou ? null : dealerName);
+  const what = lastDiscard ? tileName(lastDiscard.tile, locale) : round;
   return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form controls.
     <div
+      role="group"
       data-testid="table-chip"
-      aria-label={label}
-      style={glassStyle({
-        display: 'inline-flex',
+      aria-label={lastDiscard ? `${who} ${what}` : `${who} · ${what}`}
+      {...browse}
+      style={{
+        display: 'flex',
         alignItems: 'center',
         gap: 8,
-        padding: '0 14px 0 12px',
-        minHeight: 34,
-        borderRadius: 999,
-        pointerEvents: 'none',
-        whiteSpace: 'nowrap',
-        ...style,
-      })}
+        minWidth: 0,
+        maxWidth: '100%',
+        fontFamily: GLASS.font,
+        ...(browse
+          ? {
+              pointerEvents: 'auto',
+              touchAction: 'pinch-zoom',
+              cursor: 'ns-resize',
+              ...NO_LONG_PRESS_MENU,
+            }
+          : { pointerEvents: 'none' }),
+      }}
     >
       {lastDiscard ? (
-        <>
-          <span
-            aria-hidden="true"
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              background: lastDiscardColour ?? GLASS.text2,
-              flexShrink: 0,
-            }}
-          />
-          <span
-            style={{
-              ...labelStyle,
-              letterSpacing: 1.2,
-              color: GLASS.text2,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              maxWidth: 150,
-            }}
-          >
-            {m.discarded(discarder)}
+        <span
+          aria-hidden="true"
+          style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}
+        >
+          <span data-testid="table-chip-tile">
+            <Tile tile={lastDiscard.tile} {...TABLE_CHIP_TILE} />
           </span>
-          <span
+          {/* Its room is there from the first discard, so the words never move. */}
+          <svg
             aria-hidden="true"
-            style={{
-              display: 'inline-block',
-              width: GLYPH_W,
-              height: GLYPH_H,
-              borderRadius: 3,
-              background: '#f6f0e1',
-              boxShadow: '0 1px 2px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(0,0,0,0.08)',
-              overflow: 'hidden',
-              flexShrink: 0,
-            }}
+            data-testid="table-chip-browse"
+            width="7"
+            height="18"
+            viewBox="0 0 7 18"
+            fill="none"
+            stroke={GLASS.text2}
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            style={{ visibility: browse ? 'visible' : 'hidden' }}
           >
-            <TileGlyph t={lastDiscard.tile} width={GLYPH_W} />
-          </span>
-          <span
-            aria-hidden="true"
-            style={{ fontSize: 12, fontWeight: 800, color: GLASS.text, letterSpacing: 0.3 }}
-          >
-            {tileName(lastDiscard.tile, locale)}
-          </span>
-        </>
-      ) : (
-        <>
-          {english ? (
+            <path d="M1 5l2.5-3L6 5M1 13l2.5 3L6 13" />
+          </svg>
+        </span>
+      ) : english ? (
+        <span
+          aria-hidden="true"
+          style={{
+            width: 24,
+            flexShrink: 0,
+            fontFamily: GLASS.serif,
+            fontSize: 20,
+            lineHeight: '24px',
+            fontWeight: 700,
+            textAlign: 'center',
+            color: GLASS.text2,
+          }}
+        >
+          {marks.dealer}
+        </span>
+      ) : null}
+      <span
+        data-testid="table-chip-text"
+        style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}
+      >
+        <span style={quietLine}>
+          {lastDiscard ? (
             <span
               aria-hidden="true"
               style={{
-                fontFamily: GLASS.serif,
-                fontSize: 15,
-                fontWeight: 700,
-                color: GLASS.gold,
-                lineHeight: 1,
+                display: 'inline-block',
+                width: 6,
+                height: 6,
+                marginRight: 6,
+                borderRadius: 3,
+                verticalAlign: 'middle',
+                background: lastDiscardColour ?? GLASS.text2,
               }}
-            >
-              {marks.dealer}
-            </span>
+            />
           ) : null}
-          <span style={{ ...labelStyle, letterSpacing: 1.2, color: GLASS.text2 }}>
-            {m.opens(dealerIsYou ? null : dealerName)}
-          </span>
-          <span aria-hidden="true" style={{ color: 'rgba(255,255,255,0.28)' }}>
-            ·
-          </span>
-          <span style={{ ...labelStyle, letterSpacing: 1.2, color: GLASS.text2 }}>
-            {english ? (
-              <>
-                <span style={{ fontFamily: GLASS.serif, color: GLASS.gold, fontSize: 13 }}>
-                  {marks.wind[prevailingWind]}
-                </span>{' '}
-                {m.round}
-              </>
-            ) : (
-              round
-            )}
-          </span>
-        </>
-      )}
+          {who}
+        </span>
+        <span style={strongLine}>{what}</span>
+      </span>
     </div>
   );
 }

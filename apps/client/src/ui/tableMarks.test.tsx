@@ -2,6 +2,7 @@ import { emptyState, type GameState, type Seat, tileFromId } from '@mahjong/game
 import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { type LobbyState, useGame } from '../state/game';
+import { PortraitSeatBadge } from '../three/table/hud/PortraitSeatBadge';
 import { SeatBadge } from '../three/table/hud/SeatBadges';
 import { buildDealerMarkerTexture, drawPlate } from '../three/table/textures';
 import { ClaimBar } from './ClaimBar';
@@ -151,6 +152,44 @@ test.each([
   const marks = Array.from(host.querySelectorAll('span'), (s) => s.innerHTML);
   expect(marks).toEqual(expect.arrayContaining(['E', 'D']));
   expect(host.querySelector('[aria-label="Dealer"]')?.textContent).toBe('D');
+});
+
+test('a portrait score cell is plain, and marks the wind, the dealer and the turn', async () => {
+  const lobby = {
+    players: [
+      { seat: 2 as Seat, playerId: 'p2', displayName: 'Cat Lee', isBot: false, connected: true },
+    ],
+  } as LobbyState;
+  const model = {
+    seat: 2 as Seat,
+    position: 'top' as const,
+    seatWind: 'E' as const,
+    score: 12,
+    isDealer: true,
+    isActive: true,
+    aboutToDraw: false,
+    drawCountdown: null,
+    turnCountdown: null,
+    isYou: false,
+  };
+  const cell = () => host.querySelector<HTMLElement>('[data-seat-badge="opponent"]')!;
+  expect(await read(<PortraitSeatBadge lobby={lobby} model={model} />)).toBe('ECat LeeD12 pt');
+  expect(host.querySelector('[aria-label="Dealer"]')?.textContent).toBe('D');
+  expect(cell().getAttribute('aria-label')).toContain('Cat Lee');
+  expect(host.querySelector('[data-seat-turn="active"]')).not.toBeNull();
+  for (const rim of ['background', 'border', 'boxShadow'] as const)
+    expect(cell().style[rim]).toBe('');
+
+  // About to draw: the countdown takes the points' place under a weaker line.
+  const next = { ...model, isActive: false, aboutToDraw: true, drawCountdown: 3 };
+  expect(await read(<PortraitSeatBadge lobby={lobby} model={next} shortName />)).toBe(
+    'ECatDdrawing in 3s',
+  );
+  expect(host.querySelector('[data-seat-turn="next"]')).not.toBeNull();
+
+  // Beside a toast only the wind is left to see; the name is still read out.
+  expect(await read(<PortraitSeatBadge lobby={lobby} model={model} glyphOnly />)).toBe('E');
+  expect(cell().getAttribute('aria-label')).toContain('Cat Lee');
 });
 
 test.each([

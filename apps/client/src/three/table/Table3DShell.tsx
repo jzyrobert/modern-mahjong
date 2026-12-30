@@ -5,6 +5,7 @@ import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Matrix4 } from 'three';
 import { useI18n } from '../../i18n';
+import { tileName } from '../../i18n/tiles';
 import type { TransportStatus } from '../../net/transport';
 import { type LobbyState, nameForSeat, useGame } from '../../state/game';
 import { useActiveTutorialStep, useTutorial } from '../../state/tutorial';
@@ -22,14 +23,16 @@ import { type Position, SEAT_COLOR } from '../../ui/match/seatColor';
 import { layoutFor } from '../../ui/match/seatPlacement';
 import { computeStripToastLayout } from '../../ui/match/stripToastLayout';
 import { ThumbControls } from '../../ui/match/ThumbControls';
-import { GLASS, GlassButton, isLowQualityTier } from '../../ui/match/tableGlass';
+import { GLASS, GlassButton, isLowQualityTier, quietButtonStyle } from '../../ui/match/tableGlass';
 import type { ThumbSide } from '../../ui/match/thumbHelpers';
+import { MENU } from '../../ui/menu/palette';
 import { useChineseFont } from '../../ui/tableMarks';
 import { TutorialTarget } from '../../ui/tutorial/TargetRegistry';
 import { useReducedMotion } from '../../ui/tutorial/useReducedMotion';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
 import { publishClaimTile } from '../core/sceneRects';
 import { TILE_H } from '../tiles/geometry';
+import { type DiscardBox, useDiscardBrowser } from './browseDiscards';
 import {
   cameraFor,
   classifyViewport,
@@ -45,9 +48,12 @@ import {
   PORTRAIT_BAND_BIAS,
   PORTRAIT_BAND_GAP,
   PORTRAIT_BAND_TOP,
+  PORTRAIT_CHROME_TOP,
   PORTRAIT_FAR_RAIL_POINT,
   PORTRAIT_RIVER_SCALE,
   PORTRAIT_STRIP_H,
+  PORTRAIT_STRIP_PAD,
+  PORTRAIT_STRIP_TOP,
   portraitDiceBandShort,
   portraitMetrics,
   type RiverZoomBlock,
@@ -60,8 +66,10 @@ import {
   type ViewportClass,
   type WideRow,
   ZOOM_BLOCK_RESERVED,
+  zoomBlockForHand,
   zoomNearPoint,
 } from './cameraPresets';
+import { discardBoxCorners } from './choreography';
 import { desktopFooterFit, FOOTER_GAP, OWN_BADGE_W } from './desktopFooter';
 import {
   ActionCtas,
@@ -71,8 +79,9 @@ import {
   ReadyBadgeCta,
 } from './hud/ActionRow';
 import { DrawPill, HandRail } from './hud/HandRail';
-import { HitTargets, type HitTargetsHandle, type HudRects } from './hud/HitTargets';
+import { HIDDEN_TEXT, HitTargets, type HitTargetsHandle, type HudRects } from './hud/HitTargets';
 import { MenuButtons } from './hud/MenuButtons';
+import { PortraitSeatBadge } from './hud/PortraitSeatBadge';
 import { ResultVeil } from './hud/ResultVeil';
 import { SeatBadge, type SeatBadgeModel } from './hud/SeatBadges';
 import { SeatPiles } from './hud/SeatPiles';
@@ -86,6 +95,7 @@ import {
   HAND_Z,
   type HeldHandFrame,
   heldRowSplit,
+  type Layout,
   meldsRowWidth,
   orderOwnHand,
   RAIL_MELD_Z,
@@ -103,7 +113,16 @@ import {
   WALL_OVERHANG_OUTER,
   zoomMeldShelf,
 } from './layout';
-import { padRect, rectsClose, type ScreenRect, type TileCornerPoint, unionRects } from './picking';
+import {
+  growRect,
+  padRect,
+  rectsClose,
+  type ScreenRect,
+  type TileCornerPoint,
+  topFaceRect,
+  unionRects,
+  wallTargetRect,
+} from './picking';
 import {
   acquireTableScene,
   releaseTableScene,
@@ -304,6 +323,7 @@ const EMPTY_RECTS: HudRects = {
   ownHand: null,
   wallDraw: null,
   river: null,
+  riverTap: null,
   discards: null,
   plateBottom: null,
   farRailTop: null,
@@ -336,6 +356,9 @@ const CLAIM_BADGE_MIN_W = 700;
 const CLAIM_READY_MIN_W = 900;
 /** Room the player's own badge keeps beside a ready-hand badge in portrait's footer. */
 const FOOTER_BADGE_MIN_W = { narrow: 110, wide: 150 };
+/** Portrait's tray: the widest its row gets, and the gap between its two halves. */
+const TRAY_ROW_MAX_W = 480;
+const TRAY_ROW_GAP = 12;
 /** Room for the turn chip beside a ready-hand badge in landscape's footer. */
 const LANDSCAPE_TURN_W = 210;
 /** Room for the claim strip at its fullest: peng, gang, pass and three runs. */
@@ -444,12 +467,21 @@ function heldFrameFor(
  * claim toast's 32 px glyph line + 7 px pads + border.
  */
 const TOAST_H = 50;
+/** The same of the `compact` one, for the seat strip's row. */
+const STRIP_TOAST_H = 44;
+/** The score strip mirrors the table: left seat, far seat, right seat. */
+const STRIP_CELL_ALIGN: Record<Position, 'start' | 'center' | 'end'> = {
+  left: 'start',
+  top: 'center',
+  right: 'end',
+  bottom: 'center',
+};
 /** Width the root `FullscreenPrompt` reserves at the landscape top-right. */
 const FULLSCREEN_PROMPT_W = 124;
 
 export function Table3DShell(props: Table3DShellProps) {
   const { m, locale } = useI18n();
-  const denseReady = denseReadySize(locale, useChineseFont());
+  const chineseFont = useChineseFont();
   const reducedMotion = useReducedMotion();
   const felt = useGame((s) => s.settings.felt);
   const tileBack = useGame((s) => s.settings.tileBack);
@@ -463,13 +495,13 @@ export function Table3DShell(props: Table3DShellProps) {
   const vpClass: ViewportClass = classifyViewport(width, height);
   const compact = vpClass !== 'desktop';
   const portrait = vpClass === 'phone-portrait';
+  const denseReady = denseReadySize(locale, chineseFont, portrait);
   const landscape = vpClass === 'phone-landscape';
   const thumbSide = portrait ? (props.thumbSide ?? null) : null;
   const pad = compact ? 12 : 24;
   const chromeH = landscape ? CHROME_H_LANDSCAPE : CHROME_H;
-  // Portrait HUD metrics under the hand: the tray and its gaps give
-  // ground on short phones so the table keeps its band (`portraitMetrics`).
-  const { trayH, trayGap } = portraitMetrics(height, insets.bottom);
+  // Portrait HUD metrics under the hand (`portraitMetrics`).
+  const { trayH, footGap } = portraitMetrics(height, insets.bottom);
   const sortMode: SortMode = props.sortMode ?? 'suit';
   const tileSheet = globalThis.__MAHJONG_DEBUG_TILE_SHEET__ === true;
 
@@ -501,11 +533,46 @@ export function Table3DShell(props: Table3DShellProps) {
   const bottomInsetRef = useRef(insets.bottom);
   bottomInsetRef.current = insets.bottom;
   const [hudRects, setHudRects] = useState<HudRects>(EMPTY_RECTS);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  // What a press on the rivers picks from. Faces, because a tile's whole box
+  // takes in its side, which lies over the next tile's face. They are projected
+  // when a press asks, and kept until `reproject` sees something move.
+  const discardFaces = useRef<readonly DiscardBox[] | null>(null);
+  const readDiscardFaces = useCallback((): readonly DiscardBox[] => {
+    if (discardFaces.current) return discardFaces.current;
+    const scene = sceneRef.current;
+    if (!scene?.layout) return [];
+    const faces: DiscardBox[] = [];
+    for (const s of scene.layout) {
+      const rect = s?.zone === 'discard' ? scene.tileFaceRect(s.id) : null;
+      if (s && rect) faces.push({ id: s.id, rect });
+    }
+    discardFaces.current = faces;
+    return faces;
+  }, []);
+  // The box around the settled discards, kept until the layout changes.
+  const discardBox = useRef<{ layout: Layout; corners: [number, number, number][] } | null>(null);
+  // The frame around the discard being read, and that discard.
+  const browseFrame = useRef<HTMLDivElement | null>(null);
+  const browsedId = useRef<number | null>(null);
+  const placeBrowseFrame = useCallback(() => {
+    const el = browseFrame.current;
+    if (!el || browsedId.current === null) return;
+    const face = sceneRef.current?.tileFaceRect(browsedId.current);
+    el.style.display = face ? 'block' : 'none';
+    if (!face) return;
+    el.style.transform = `translate(${face.left.toFixed(1)}px, ${face.top.toFixed(1)}px)`;
+    el.style.width = `${face.width.toFixed(1)}px`;
+    el.style.height = `${face.height.toFixed(1)}px`;
+  }, []);
   // Phone river zoom (tap the discards). Camera-only: the engine state
   // and the held hand are untouched, so it can flip at any time.
   const [riverZoom, setRiverZoom] = useState(false);
   const riverZoomRef = useRef(false);
   riverZoomRef.current = riverZoom && compact;
+  // The portrait zoom's table runs on under the header and the tray. Their
+  // ground stays after the zoom ends until the far rail is below the names.
+  const [tableUnderHud, setTableUnderHud] = useState(false);
   // Portrait zoom river block: the rows present plus one, grown but never
   // shrunk while a zoom lasts (`riverZoomBlock` / `growZoomBlock` — a
   // claim takes a tile back out of a river; the frame must not zoom back
@@ -516,14 +583,17 @@ export function Table3DShell(props: Table3DShellProps) {
   const ownMeldsWidth = useMemo(() => meldsRowWidth(ownMelds, props.seat), [ownMelds, props.seat]);
   const blockNow = useMemo(
     () =>
-      fitZoomBlockToShelf(
-        riverZoomBlock(
-          [discards[0].length, discards[1].length, discards[2].length, discards[3].length],
-          props.seat,
+      zoomBlockForHand(
+        fitZoomBlockToShelf(
+          riverZoomBlock(
+            [discards[0].length, discards[1].length, discards[2].length, discards[3].length],
+            props.seat,
+          ),
+          ownMeldsWidth,
         ),
-        ownMeldsWidth,
+        ownMelds.length,
       ),
-    [discards, props.seat, ownMeldsWidth],
+    [discards, props.seat, ownMeldsWidth, ownMelds.length],
   );
   // The user's row at its widest, which the wide cameras keep on screen.
   const { left: rowLeft, right: rowRight } = matchRowFor(vpClass, ownMelds);
@@ -561,6 +631,8 @@ export function Table3DShell(props: Table3DShellProps) {
   // so the held hand parks below the viewport (with its tray + footer)
   // until the step advances (`heldHandParkedBaseline`).
   const tutorialStep = useActiveTutorialStep();
+  const inLessonRef = useRef(false);
+  inLessonRef.current = tutorialStep !== null;
   const handParked =
     portrait &&
     tutorialStep?.step.targetId === 'dice-ceremony' &&
@@ -817,6 +889,7 @@ export function Table3DShell(props: Table3DShellProps) {
       // the landscape claim strip land on free felt instead of a fixed
       // offset that only held for one break position.
       const discardRects: ScreenRect[] = [];
+      const discardIds: number[] = [];
       if (scene.layout) {
         for (const s of scene.layout) {
           if (!s) continue;
@@ -833,10 +906,15 @@ export function Table3DShell(props: Table3DShellProps) {
             if (anchor) handRects.push(anchor);
           } else if (s.zone === 'discard') {
             const r = scene.tileRect(s.id);
-            if (r) discardRects.push({ ...r });
+            if (r) {
+              discardRects.push({ ...r });
+              discardIds.push(s.id);
+            }
           }
         }
       }
+      discardFaces.current = null;
+      placeBrowseFrame();
       // Each projected tile needs the adjacent slots to split shared edges.
       for (const target of handTargets) {
         hitRef.current?.setTileRect(target.id, target.rect, target.settled, hitSlots);
@@ -846,8 +924,39 @@ export function Table3DShell(props: Table3DShellProps) {
         (p.needsDraw || tutorialWallAnchorRef.current) && nextId !== null
           ? scene.tileRect(nextId)
           : null;
-      // Keep a full touch target centred on the wall tile even on short phones.
-      hitRef.current?.setWallRect(wallRect ? padRect(wallRect, 6, 44, 44) : null);
+      // Keep a full touch target on the wall tile even on short phones. In the
+      // resting portrait view it makes way for the discards next to the tile.
+      let wallTarget = wallRect ? padRect(wallRect, 6, 44, 44) : null;
+      if (wallRect && heldRef.current && !riverZoomRef.current && !inLessonRef.current) {
+        const near = padRect(wallRect, 44);
+        const faces: ScreenRect[] = [];
+        discardRects.forEach((r, i) => {
+          if (
+            r.left < near.left + near.width &&
+            r.left + r.width > near.left &&
+            r.top < near.top + near.height &&
+            r.top + r.height > near.top
+          ) {
+            const face = scene.tileFaceRect(discardIds[i]!);
+            if (face) faces.push(face);
+          }
+        });
+        if (faces.length > 0) {
+          const corners = scene.tileCorners(nextId!);
+          wallTarget = wallTargetRect(
+            wallRect,
+            faces,
+            {
+              left: 0,
+              top: PORTRAIT_STRIP_TOP + topInsetRef.current,
+              right: ctx.size.width,
+              bottom: unionRects(handRects)?.top ?? ctx.size.height,
+            },
+            (corners && topFaceRect(corners)) ?? wallRect,
+          );
+        }
+      }
+      hitRef.current?.setWallRect(wallTarget);
 
       // The tile a claim window is open on, where it comes to rest: a claim
       // lesson keeps its card off it. In page px, like the other scene bounds.
@@ -890,10 +999,33 @@ export function Table3DShell(props: Table3DShellProps) {
         const b = Math.min(h, r.top + r.height);
         return { left: l, top: t, width: Math.max(0, rgt - l), height: Math.max(0, b - t) };
       };
+      // A long river runs on past that square. Upright, a press reads those
+      // discards too: the area grows to where they come to rest, between the
+      // header and the hand.
+      const riverRect = clampRect(river);
+      let riverTap: ScreenRect | null = null;
+      if (heldRef.current && riverRect && scene.layout) {
+        if (discardBox.current?.layout !== scene.layout)
+          discardBox.current = { layout: scene.layout, corners: discardBoxCorners(scene.layout) };
+        const box = unionRects(
+          discardBox.current.corners.map((c) => {
+            const q = scene.projectPoint(...c);
+            return { left: q.x, top: q.y, width: 0, height: 0 };
+          }),
+        );
+        if (box)
+          riverTap = growRect(riverRect, box, {
+            left: 0,
+            top: PORTRAIT_STRIP_TOP + PORTRAIT_STRIP_H + topInsetRef.current,
+            right: w,
+            bottom: unionRects(handRects)?.top ?? h,
+          });
+      }
       const next: HudRects = {
         ownHand: clampRect(unionRects(handRects) ? padRect(unionRects(handRects)!, 6) : null),
         wallDraw: clampRect(wallRect ? padRect(wallRect, 8) : null),
-        river: clampRect(river),
+        river: riverRect,
+        riverTap,
         discards: unionRects(discardRects),
         plateBottom: scene.projectPoint(0, 0.3, CENTRE_PLATE_RADIUS + 0.4).y,
         farRailTop: scene.projectPoint(...PORTRAIT_FAR_RAIL_POINT).y,
@@ -907,6 +1039,14 @@ export function Table3DShell(props: Table3DShellProps) {
         feltNearRight: scene.projectPoint(FELT_HALF, 0, FELT_HALF).x,
         ownBadgeRight: null,
       };
+      // Only the zoom sets this: at rest a short phone's far rail lies right at
+      // the header's edge, where the least camera drift would make it blink.
+      if (riverZoomRef.current) setTableUnderHud(true);
+      else if (
+        next.farRailTop !== null &&
+        next.farRailTop >= PORTRAIT_STRIP_TOP + PORTRAIT_STRIP_H + topInsetRef.current
+      )
+        setTableUnderHud(false);
 
       // Desktop: seat badges follow their seat's hand row. Phones pin
       // them to the chrome instead (see `badgeFixedStyle`).
@@ -962,6 +1102,7 @@ export function Table3DShell(props: Table3DShellProps) {
         !rectsClose(next.ownHand, lastRects.current.ownHand) ||
         !rectsClose(next.wallDraw, lastRects.current.wallDraw) ||
         !rectsClose(next.river, lastRects.current.river) ||
+        !rectsClose(next.riverTap ?? null, lastRects.current.riverTap ?? null) ||
         !rectsClose(next.discards, lastRects.current.discards) ||
         Math.abs((next.plateBottom ?? 0) - (lastRects.current.plateBottom ?? 0)) > 0.75 ||
         Math.abs((next.farRailTop ?? 0) - (lastRects.current.farRailTop ?? 0)) > 0.75 ||
@@ -983,7 +1124,7 @@ export function Table3DShell(props: Table3DShellProps) {
         settleFrames.current++;
       }
     },
-    [compact, pad],
+    [compact, pad, placeBrowseFrame],
   );
   const reprojectRef = useRef(reproject);
   reprojectRef.current = reproject;
@@ -1270,9 +1411,10 @@ export function Table3DShell(props: Table3DShellProps) {
 
   // Landscape lifts the chrome row to an 8 px pad so its bottom edge
   // clears the far wall's projected top by ≥ 8 px.
-  const chromeTop = (landscape ? 8 : pad) + insets.top;
-  const stripTop = chromeTop + chromeH + 8;
+  const chromeTop = (landscape ? 8 : portrait ? PORTRAIT_CHROME_TOP : pad) + insets.top;
+  const stripTop = PORTRAIT_STRIP_TOP + insets.top;
   const zoomed = compact && riverZoom && !resolved;
+  const hudGround = portrait && (zoomed || tableUnderHud);
   // Both phone classes offer the zoom whenever the hand is not resolved,
   // except a landscape claim window / declare moment (see
   // `landscapeDecides`).
@@ -1476,9 +1618,13 @@ export function Table3DShell(props: Table3DShellProps) {
   const stripBottom = stripTop + PORTRAIT_STRIP_H;
   const railSlotFits = farRowTop !== null && stripBottom + 6 + TOAST_H <= farRowTop - 4;
   const toastInStrip = portrait && (zoomed ? !zoomSlotFits : !railSlotFits);
+  // A toast is taller than the strip. In that slot it is the compact one and
+  // rises a few px into the lower edge of the chrome row, under its buttons'
+  // marks, rather than onto the far river (`ZOOM_FAR_RIVER_GAP` under the
+  // band's top).
   const toastTop = portrait
     ? toastInStrip
-      ? stripTop + Math.round((PORTRAIT_STRIP_H - TOAST_H) / 2)
+      ? PORTRAIT_BAND_TOP + insets.top + 3 - STRIP_TOAST_H
       : zoomed && zoomSlotTop !== null
         ? zoomSlotTop
         : farRowTop !== null
@@ -1525,9 +1671,38 @@ export function Table3DShell(props: Table3DShellProps) {
       return { position: 'absolute', left: pad + insets.left, top: chromeTop + chromeH + 14 };
     return { position: 'absolute', right: pad + insets.right, top: chromeTop + 76 };
   };
-  const youBadge = badgeAt('bottom');
+  // The player's time is in one place. Where portrait's tray shows it, the badge
+  // keeps the score. The coach has room for it only in its larger size.
+  const trayTime =
+    portrait &&
+    props.myTurn &&
+    !resolved &&
+    !shuffling &&
+    !handParked &&
+    !tutorialBottomStrip &&
+    (coach ? coachSize === 'brief' : !trayActions);
+  const ownBadge = badgeAt('bottom');
+  const youBadge = ownBadge && trayTime ? { ...ownBadge, turnCountdown: null } : ownBadge;
 
-  const zoomExit = zoomed ? (
+  const zoomExit = !zoomed ? null : portrait ? (
+    <button
+      type="button"
+      aria-label={m.showFullTable}
+      data-testid="river-zoom-exit"
+      onClick={toggleRiverZoom}
+      className="mj-quiet-btn"
+      style={quietButtonStyle({
+        width: chromeH,
+        height: chromeH,
+        padding: 0,
+        fontSize: 18,
+        cursor: 'pointer',
+        pointerEvents: 'auto',
+      })}
+    >
+      ✕
+    </button>
+  ) : (
     <GlassButton
       kind="secondary"
       ariaLabel={m.showFullTable}
@@ -1544,19 +1719,16 @@ export function Table3DShell(props: Table3DShellProps) {
     >
       ✕
     </GlassButton>
-  ) : null;
+  );
   const menuButtons = thumbSide ? (
     // The menu is with the one-thumb controls. The badge they replace is here.
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, minHeight: chromeH }}>
       {zoomExit}
       {youBadge ? (
-        <SeatBadge
+        <PortraitSeatBadge
           model={youBadge}
           lobby={lobby}
-          compact
-          dense
           shortName
-          fluid
           style={{ maxWidth: width < 360 ? 96 : 132 }}
         />
       ) : null}
@@ -1570,6 +1742,7 @@ export function Table3DShell(props: Table3DShellProps) {
       viewers={lobby?.viewers ?? null}
       compact={compact}
       size={chromeH}
+      quiet={portrait}
       leading={zoomExit}
     />
   );
@@ -1588,7 +1761,8 @@ export function Table3DShell(props: Table3DShellProps) {
         : unparkedBottom - heldHandTopPx(width, height, insets.bottom);
     const handTop = handBottom - blockH;
     const top = Math.round(handTop - 7);
-    const bottom = Math.round(handBottom + 9);
+    // The tray starts `trayGap` (8 px) under the hand.
+    const bottom = Math.round(handBottom + 6);
     return {
       top,
       height: bottom - top,
@@ -1597,8 +1771,135 @@ export function Table3DShell(props: Table3DShellProps) {
     };
   })();
 
+  // Any other discard can be read there too, while the tray shows one at all:
+  // not under a call, the coach, a lesson, a result or the deal.
+  const browsable =
+    zoomAvailable &&
+    portrait &&
+    !trayActions &&
+    !coach &&
+    !tutorialStep &&
+    !tutorialBottomStrip &&
+    !handParked &&
+    !shuffling &&
+    lastDiscard !== null;
+  // By content: a bot's draw makes a new state, and a server a new array, with
+  // the same discards.
+  const discardsKey = useMemo(
+    () => `${state.seed}:${state.discardOrder.map((d) => tileId(d.tile)).join()}`,
+    [state.seed, state.discardOrder],
+  );
+  const browser = useDiscardBrowser({
+    enabled: browsable,
+    order: state.discardOrder,
+    discardsKey,
+    surface: rootRef,
+    boxes: readDiscardFaces,
+  });
+  const browsed = browser.discard;
+  const browsedTileId = browsed ? tileId(browsed.tile) : null;
+  // The render loop sleeps when nothing moves, so the frame is placed here, and
+  // by `reproject` while the camera moves.
+  useLayoutEffect(() => {
+    browsedId.current = browsedTileId;
+    placeBrowseFrame();
+  }, [browsedTileId, placeBrowseFrame]);
+
+  // Portrait's quiet tray: the last discard and the turn on one line, with the
+  // turn at the thumb's side. Whole cells, so a turn that changes moves nothing.
+  // The tutorial's bottom strip lies over them, and their edges must not show.
+  const underStrip = tutorialBottomStrip ? 0 : 1;
+  const trayRow = (() => {
+    if (!portrait) return null;
+    const shown = browsed ?? lastDiscard;
+    const discardCell = (
+      <div
+        key="discard"
+        style={{ display: 'flex', alignItems: 'center', minWidth: 0, opacity: underStrip }}
+      >
+        <TableChip
+          lastDiscard={shown}
+          lastDiscardName={shown ? nameForSeat(lobby, shown.from, m.seat) : null}
+          lastDiscardColour={shown ? SEAT_COLOR[seatToPosition[shown.from]] : null}
+          lastDiscardIsYou={shown?.from === seat}
+          browse={browsable && state.discardOrder.length > 1 ? browser.tray : undefined}
+          dealerName={nameForSeat(lobby, state.dealer, m.seat)}
+          dealerIsYou={state.dealer === seat}
+          prevailingWind={state.prevailingWind}
+        />
+      </div>
+    );
+    const edge = thumbSide === 'left' ? 'flex-start' : 'flex-end';
+    const turnCell = (
+      <div
+        key="turn"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: edge,
+          justifyContent: 'center',
+          gap: 4,
+          minWidth: 0,
+        }}
+      >
+        {trayReadyBadge ? (
+          <ReadyBadgeCta
+            waits={props.readyWaits}
+            compact
+            dense
+            quiet
+            countOnly={
+              !readyTilesFit(
+                waits,
+                (Math.min(claimRowW, TRAY_ROW_MAX_W) - TRAY_ROW_GAP) / 2,
+                denseReady,
+              )
+            }
+          />
+        ) : null}
+        <div style={{ display: 'flex', justifyContent: edge, width: '100%', opacity: underStrip }}>
+          {/* While the zoom hides the wall, its draw control is here and
+              is the turn's readout too. */}
+          {trayDraw ? (
+            <DrawPill tray onDraw={drawTile} turnCountdown={props.turnCountdown} />
+          ) : (
+            <TurnChip
+              size="tray"
+              low={trayReadyBadge}
+              isMyTurn={props.myTurn && !shuffling}
+              onDraw={!tutorialBottomStrip && !thumbSide && nextDrawTile ? drawTile : undefined}
+              needsDraw={props.needsDraw}
+              turnCountdown={props.turnCountdown}
+              activeName={activeSeat !== null ? nameForSeat(lobby, activeSeat, m.seat) : null}
+              activeColour={activeSeat !== null ? SEAT_COLOR[seatToPosition[activeSeat]] : null}
+              claimsOpen={state.pendingClaims !== undefined && state.pendingClaims !== null}
+            />
+          )}
+        </div>
+      </div>
+    );
+    return (
+      <div
+        data-testid="tray-row"
+        className="mj-hud-fade"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+          alignItems: 'center',
+          columnGap: TRAY_ROW_GAP,
+          width: '100%',
+          maxWidth: TRAY_ROW_MAX_W,
+          height: trayH,
+        }}
+      >
+        {thumbSide === 'left' ? [turnCell, discardCell] : [discardCell, turnCell]}
+      </div>
+    );
+  })();
+
   return (
     <div
+      ref={rootRef}
       data-testid="table-3d"
       data-viewport-class={vpClass}
       data-river-zoom={compact && riverZoom ? 'true' : 'false'}
@@ -1740,6 +2041,43 @@ export function Table3DShell(props: Table3DShellProps) {
           ))
         : null}
 
+      {/* The plan view pins the far river's last row just under the header
+          (`ZOOM_FAR_RIVER_Y`), so the far seat's rack passes behind it. It
+          runs from y = 0: the chrome row's plain marks need a ground too. */}
+      {hudGround ? (
+        <div
+          data-testid="header-ground"
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: 0,
+            height: PORTRAIT_BAND_TOP + insets.top,
+            background: MENU.void0,
+            boxShadow: `inset 0 -1px 0 ${MENU.hairline}`,
+            pointerEvents: 'none',
+          }}
+        />
+      ) : null}
+      {/* The same for the tray and the footer, from the gap under the held
+          hand. It fades in, so a tile dragged that way sinks behind it. */}
+      {hudGround && !handParked ? (
+        <div
+          data-testid="tray-ground"
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: pad + insets.bottom + CHROME_H + footGap + trayH,
+            background: `linear-gradient(180deg, transparent 0px, ${MENU.void0} 16px)`,
+            pointerEvents: 'none',
+          }}
+        />
+      ) : null}
+
       {landscape && zoomed ? (
         <div
           data-testid="zoom-header"
@@ -1791,7 +2129,35 @@ export function Table3DShell(props: Table3DShellProps) {
             rects={hudRects}
             onRiverTap={zoomAvailable ? toggleRiverZoom : undefined}
             riverZoomed={compact && riverZoom}
+            browser={portrait ? browser : undefined}
+            browsable={browsable}
           />
+          {/* Around the face, not on it: dark against the ivory, ivory against the felt. */}
+          {browsed ? (
+            <div
+              ref={browseFrame}
+              data-testid="browse-frame"
+              data-tile-id={browsedTileId}
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                display: 'none',
+                outline: `2px solid ${MENU.void0}`,
+                boxShadow: `0 0 0 3px ${MENU.ivory}`,
+                borderRadius: 2,
+                pointerEvents: 'none',
+              }}
+            />
+          ) : null}
+          {portrait ? (
+            <div data-testid="browse-live" aria-live="polite" style={HIDDEN_TEXT}>
+              {browsed && browser.spoken
+                ? `${m.discarded(browsed.from === seat ? null : nameForSeat(lobby, browsed.from, m.seat))} ${tileName(browsed.tile, locale)}`
+                : ''}
+            </div>
+          ) : null}
 
           {/* Non-blocking disconnect / reconnect banner for online & LAN matches. */}
           <ConnectionBanner
@@ -1833,6 +2199,7 @@ export function Table3DShell(props: Table3DShellProps) {
               compact={compact}
               showTurn={!portrait && !footerTurnChipRendered}
               turnTarget={!footerTurnChipRendered}
+              quiet={portrait}
               style={landscape ? { minHeight: chromeH, padding: '4px 10px 4px 4px' } : undefined}
             />
             {compact ? null : (
@@ -1866,50 +2233,54 @@ export function Table3DShell(props: Table3DShellProps) {
               data-cleared={stripCleared ? 'true' : 'false'}
               style={{
                 position: 'absolute',
-                display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: stripCleared ? 4 : 6,
+                // Three equal cells, whatever the names are; the wind
+                // markers alone draw together around the toast.
+                ...(stripCleared
+                  ? { display: 'flex', gap: 4 }
+                  : {
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                      gap: width < 360 ? 4 : 8,
+                    }),
+                boxSizing: 'border-box',
                 pointerEvents: 'none',
                 zIndex: 2,
-                // River zoom: the strip becomes a full-bleed glass header;
-                // the plan-view camera pins the far river's last row just
-                // under it (`ZOOM_FAR_RIVER_Y`) and the far seat's rack sits
-                // behind the glass, so no tile peeks out under HUD.
-                // The header runs from y = 0 so the chrome row sits on
-                // glass too: nothing of the wall or rail shows between
-                // the pills.
+                // River zoom: the strip fills the header, on `header-ground`.
                 ...(zoomed
                   ? {
                       left: 0,
                       right: 0,
                       top: 0,
-                      padding: `${stripTop}px ${pad + insets.right}px 6px ${pad + insets.left}px`,
-                      background: GLASS.bg,
-                      ...(isLowQualityTier()
-                        ? {}
-                        : { backdropFilter: GLASS.blur, WebkitBackdropFilter: GLASS.blur }),
-                      borderBottom: GLASS.border,
-                      transition: 'background 240ms ease-out',
+                      height: stripTop + PORTRAIT_STRIP_H + PORTRAIT_STRIP_PAD,
+                      padding: `${stripTop}px ${pad + insets.right}px ${PORTRAIT_STRIP_PAD}px ${pad + insets.left}px`,
                     }
-                  : { left: pad + insets.left, right: pad + insets.right, top: stripTop }),
+                  : {
+                      left: pad + insets.left,
+                      right: pad + insets.right,
+                      top: stripTop,
+                      height: PORTRAIT_STRIP_H,
+                    }),
               }}
             >
               {(['left', 'top', 'right'] as Position[]).map((pos) => {
                 const b = badgeAt(pos);
                 return b ? (
-                  <SeatBadge
+                  <PortraitSeatBadge
                     key={b.seat}
                     model={b}
                     lobby={lobby}
-                    compact
-                    dense
+                    shortName={width < 360}
                     glyphOnly={stripCleared}
                     style={
-                      // The far seat's disc steps beside the left seat's
-                      // (flex `gap: 4` spaces the two discs while `marginRight: 'auto'`
-                      // keeps the right seat's disc pinned to the trailing edge).
-                      stripCleared && pos === 'top' ? { marginRight: 'auto' } : {}
+                      // Cleared: the far seat's marker steps beside the left
+                      // seat's, and the auto margin keeps the right seat's at
+                      // the trailing edge.
+                      stripCleared
+                        ? pos === 'top'
+                          ? { marginRight: 'auto' }
+                          : undefined
+                        : { justifySelf: STRIP_CELL_ALIGN[pos] }
                     }
                   />
                 ) : (
@@ -1947,8 +2318,8 @@ export function Table3DShell(props: Table3DShellProps) {
           )}
 
           {/* Portrait action tray: the slot between the held hand and the
-              footer row. Quiet table → the turn chip; a call → the claim
-              strip (+ declare CTAs) replaces it. Fixed height so the hand
+              footer row. Quiet table → the last discard and the turn, side
+              by side; a call → the claim strip (+ declare CTAs) replaces it. Fixed height so the hand
               never jumps; the slot is HUD, never table, so the strip can
               never cover a discard. */}
           {portrait && !resolved && !handParked ? (
@@ -1958,7 +2329,7 @@ export function Table3DShell(props: Table3DShellProps) {
                 position: 'absolute',
                 left: pad + insets.left,
                 right: pad + insets.right,
-                bottom: pad + insets.bottom + 44 + trayGap,
+                bottom: pad + insets.bottom + 44 + footGap,
                 height: trayH,
                 display: 'flex',
                 flexDirection: 'column',
@@ -2003,80 +2374,8 @@ export function Table3DShell(props: Table3DShellProps) {
                     </TutorialTarget>
                   ) : null}
                 </>
-              ) : coach ? (
-                coach
               ) : (
-                <div
-                  className="mj-hud-fade"
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                    height: trayH,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      maxWidth: '100%',
-                      opacity: tutorialBottomStrip ? 0 : 1,
-                    }}
-                  >
-                    {/* While the zoom parks the draw control in the tray the
-                        gold pill *is* the turn readout — a "YOUR TURN · DRAW"
-                        chip beside a "DRAW" pill said it twice (round-4 critic). */}
-                    {trayDraw ? (
-                      <DrawPill onDraw={drawTile} />
-                    ) : (
-                      <TurnChip
-                        isMyTurn={props.myTurn && !shuffling}
-                        onDraw={
-                          !tutorialBottomStrip && !thumbSide && nextDrawTile ? drawTile : undefined
-                        }
-                        needsDraw={props.needsDraw}
-                        turnCountdown={props.turnCountdown}
-                        activeName={
-                          activeSeat !== null ? nameForSeat(lobby, activeSeat, m.seat) : null
-                        }
-                        activeColour={
-                          activeSeat !== null ? SEAT_COLOR[seatToPosition[activeSeat]] : null
-                        }
-                        claimsOpen={
-                          state.pendingClaims !== undefined && state.pendingClaims !== null
-                        }
-                      />
-                    )}
-                  </div>
-                  {/* The tray's resting readout: who pitched the newest
-                      discard and what it was, at a size the far river
-                      cannot offer; before the first discard, who opens. */}
-                  {trayReadyBadge ? (
-                    <ReadyBadgeCta
-                      waits={props.readyWaits}
-                      compact
-                      dense
-                      countOnly={!readyTilesFit(waits, claimRowW, denseReady)}
-                    />
-                  ) : (
-                    <TableChip
-                      lastDiscard={lastDiscard}
-                      lastDiscardName={
-                        lastDiscard ? nameForSeat(lobby, lastDiscard.from, m.seat) : null
-                      }
-                      lastDiscardColour={
-                        lastDiscard ? SEAT_COLOR[seatToPosition[lastDiscard.from]] : null
-                      }
-                      lastDiscardIsYou={lastDiscard?.from === seat}
-                      dealerName={nameForSeat(lobby, state.dealer, m.seat)}
-                      dealerIsYou={state.dealer === seat}
-                      prevailingWind={state.prevailingWind}
-                    />
-                  )}
-                </div>
+                (coach ?? trayRow)
               )}
             </div>
           ) : null}
@@ -2109,6 +2408,7 @@ export function Table3DShell(props: Table3DShellProps) {
           >
             {thumbSide ? (
               <ThumbControls
+                quiet
                 side={thumbSide}
                 tiles={ownHand}
                 drawnTileId={drawnTileId}
@@ -2129,6 +2429,7 @@ export function Table3DShell(props: Table3DShellProps) {
                       waits={props.readyWaits}
                       compact
                       dense
+                      quiet
                       countOnly={waits > THUMB_READY_MOST[denseReady]}
                     />
                   ) : null
@@ -2141,6 +2442,7 @@ export function Table3DShell(props: Table3DShellProps) {
                 onSortModeChange={props.onSortModeChange ?? (() => {})}
                 ctasExternal
                 dense={landscape}
+                quiet={portrait}
                 sortInset={desktopSortInset}
                 leadingRoom={ownBadgeRoom}
                 showSort={desktopFit?.sort ?? true}
@@ -2150,6 +2452,7 @@ export function Table3DShell(props: Table3DShellProps) {
                       waits={props.readyWaits}
                       compact
                       dense
+                      quiet
                       countOnly={
                         !readyTilesFit(
                           waits,
@@ -2178,15 +2481,22 @@ export function Table3DShell(props: Table3DShellProps) {
                       waits={props.readyWaits}
                       compact
                       dense
+                      quiet={portrait}
                       countOnly={readyCountOnly}
+                    />
+                  ) : portrait && youBadge ? (
+                    <PortraitSeatBadge
+                      model={youBadge}
+                      lobby={lobby}
+                      shortName={narrowFooter}
+                      glyphOnly={tightClaim}
                     />
                   ) : compact && youBadge ? (
                     <SeatBadge
                       model={youBadge}
                       lobby={lobby}
                       compact={compact}
-                      dense={landscape || narrowFooter}
-                      shortName={narrowFooter}
+                      dense
                       glyphOnly={tightClaim}
                       fluid
                       style={

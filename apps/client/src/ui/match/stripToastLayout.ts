@@ -1,5 +1,5 @@
 export interface StripToastLayout {
-  /** Use slightly tighter horizontal padding/typography on `<= 380px` portrait phones. */
+  /** Tighter padding and type in the strip, which is lower than a full toast. */
   compact: boolean;
   /** Left inset (px) clearing the left + top wind discs when parked in the seat strip. */
   insetLeft: number;
@@ -12,17 +12,17 @@ export const COMPACT_STRIP_TOAST_MAX_WIDTH = 380;
 
 /**
  * Compute horizontal wrapper insets for a portrait `ClaimAnnouncementToast`
- * when parked on the `seat-strip` row. On 360px phones the left + far wind
- * discs occupy `x = 12..62` and the right disc occupies `x = 325..348`;
- * reserving `[66..W-40]` guarantees `>= 4px` clearance on both sides while
- * leaving wider phones (`412×700`) completely untouched.
+ * when parked on the `seat-strip` row. The left + far wind markers
+ * end at `x = 56` and the right one starts at `W - 32`; reserving
+ * `[66..W-40]` guarantees `>= 8px` clearance on both sides.
+ * Wider phones (`412×700`) have that room without insets.
  */
 export function computeStripToastLayout(
   viewportWidth: number,
   toastInStrip: boolean,
 ): StripToastLayout {
   if (!toastInStrip || viewportWidth > COMPACT_STRIP_TOAST_MAX_WIDTH) {
-    return { compact: false, insetLeft: 0, insetRight: 0 };
+    return { compact: toastInStrip, insetLeft: 0, insetRight: 0 };
   }
   return {
     compact: true,

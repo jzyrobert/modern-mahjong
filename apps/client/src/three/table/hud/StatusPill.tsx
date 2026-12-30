@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
 import { WALL_LOW_THRESHOLD } from '../../../ui/match/GameStatusBar';
 import { SEAT_COLOR } from '../../../ui/match/seatColor';
-import { GLASS, glassStyle } from '../../../ui/match/tableGlass';
+import { GLASS, glassStyle, quietButtonStyle } from '../../../ui/match/tableGlass';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
 
 interface StatusPillProps {
@@ -39,6 +39,8 @@ interface StatusPillProps {
    * registry on every commit and the coach-mark ring with them.
    */
   turnTarget?: boolean | undefined;
+  /** The upright phone's plain row: no ground, rim or shadow until it is touched. */
+  quiet?: boolean | undefined;
   style?: CSSProperties | undefined;
 }
 
@@ -61,22 +63,26 @@ export function StatusPill({
   compact,
   showTurn = true,
   turnTarget = true,
+  quiet = false,
   style,
 }: StatusPillProps) {
-  const { m } = useI18n();
+  const { m, locale } = useI18n();
+  /** The quiet row has no room for the spaces around a Chinese count. */
+  const count = (text: string) => (quiet && locale !== 'en' ? text.replaceAll(' ', '') : text);
   const low = wallCount <= WALL_LOW_THRESHOLD;
   return (
     <button
       type="button"
       aria-label={m.openPlayersWith(wallCount, isMyTurn)}
       onClick={onPress}
-      className="mj-glass-btn"
-      style={glassStyle({
-        borderRadius: 999,
+      className={quiet ? 'mj-quiet-btn' : 'mj-glass-btn'}
+      style={(quiet ? quietButtonStyle : glassStyle)({
+        borderRadius: quiet ? 12 : 999,
         display: 'inline-flex',
         alignItems: 'center',
-        gap: compact ? 8 : 10,
-        padding: compact ? '6px 12px 6px 6px' : '7px 16px 7px 7px',
+        // The quiet row shares 320 px with three buttons, in any system font.
+        gap: quiet ? 4 : compact ? 8 : 10,
+        padding: quiet ? 0 : compact ? '6px 12px 6px 6px' : '7px 16px 7px 7px',
         cursor: 'pointer',
         pointerEvents: 'auto',
         // Desktop: room for the 240 px name beside the count, the dead
@@ -90,9 +96,9 @@ export function StatusPill({
     >
       <span
         style={{
-          width: 30,
-          height: 30,
-          borderRadius: 15,
+          width: quiet ? 24 : 30,
+          height: quiet ? 24 : 30,
+          borderRadius: quiet ? 6 : 15,
           background: SEAT_COLOR.bottom,
           color: GLASS.goldInk,
           display: 'inline-flex',
@@ -102,7 +108,7 @@ export function StatusPill({
           fontWeight: 700,
           fontSize: 15,
           flexShrink: 0,
-          boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+          boxShadow: quiet ? undefined : '0 2px 8px rgba(0,0,0,0.3)',
         }}
       >
         {windGlyph}
@@ -136,31 +142,33 @@ export function StatusPill({
         aria-label={m.tilesInWall(wallCount)}
         style={{
           fontFamily: GLASS.font,
-          fontSize: compact ? 11 : 12,
+          fontSize: compact && !quiet ? 11 : 12,
           fontWeight: 600,
-          letterSpacing: 0.2,
-          color: low ? '#f0a08e' : GLASS.text2,
+          letterSpacing: quiet ? 0 : 0.2,
+          fontVariantNumeric: 'tabular-nums',
+          color: low ? '#f0a08e' : quiet ? GLASS.text : GLASS.text2,
           whiteSpace: 'nowrap',
           flexShrink: 0,
         }}
       >
-        {m.tilesLeft(wallCount)}
+        {count(m.tilesLeft(wallCount))}
       </span>
       {deadCount !== undefined && deadCount > 0 && (!compact || low || deadAlways) ? (
         <span
           aria-label={m.tilesInDeadWall(deadCount)}
           style={{
             fontFamily: GLASS.font,
-            fontSize: compact ? 11 : 12,
-            fontWeight: 600,
-            letterSpacing: 0.2,
-            color: GLASS.gold,
-            opacity: 0.88,
+            fontSize: compact && !quiet ? 11 : 12,
+            fontWeight: quiet ? 500 : 600,
+            letterSpacing: quiet ? 0 : 0.2,
+            fontVariantNumeric: 'tabular-nums',
+            color: quiet ? GLASS.text2 : GLASS.gold,
+            opacity: quiet ? 1 : 0.88,
             whiteSpace: 'nowrap',
             flexShrink: 0,
           }}
         >
-          · {m.deadTiles(deadCount)}
+          · {count(m.deadTiles(deadCount))}
         </span>
       ) : null}
       {isMyTurn && showTurn ? (

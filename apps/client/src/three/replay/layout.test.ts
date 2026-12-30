@@ -3,6 +3,9 @@ import {
   cameraFor,
   matchRowFor,
   ownRowGap,
+  PORTRAIT_BAND_TOP,
+  PORTRAIT_CHROME_TOP,
+  PORTRAIT_STRIP_TOP,
   portraitMetrics,
   projectPreset,
   rowOverhangFeltFor,
@@ -42,8 +45,9 @@ describe('replayChromeFor', () => {
       const m = portraitMetrics(h);
       expect(c.cls).toBe('phone-portrait');
       expect(c.pad).toBe(12);
-      expect(c.chromeTop).toBe(12);
-      expect(c.stripTop).toBe(12 + 44 + 8);
+      expect(c.chromeTop).toBe(PORTRAIT_CHROME_TOP);
+      expect(c.stripTop).toBe(PORTRAIT_STRIP_TOP);
+      expect(c.stripTop + c.stripH).toBeLessThan(PORTRAIT_BAND_TOP);
       // The hand's baseline (`heldBottom` above the bottom) sits one
       // tray gap above the dock's top edge.
       expect(c.dockBottom + c.dockH + m.trayGap).toBe(m.heldBottom);
@@ -88,7 +92,8 @@ describe('replayChromeFor', () => {
   });
   test('device insets push the chrome and the dock inward', () => {
     const c = replayChromeFor(412, 700, { top: 30, bottom: 20, left: 0, right: 0 });
-    expect(c.chromeTop).toBe(42);
+    expect(c.chromeTop).toBe(PORTRAIT_CHROME_TOP + 30);
+    expect(c.stripTop).toBe(PORTRAIT_STRIP_TOP + 30);
     expect(c.dockBottom).toBe(32);
   });
 });

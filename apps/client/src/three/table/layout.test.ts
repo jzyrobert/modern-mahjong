@@ -12,13 +12,20 @@ import type { CameraPreset } from '../core/camera';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
 import {
   cameraFor,
+  fitZoomBlockToShelf,
+  growZoomBlock,
   heldHandFrameFor,
   heldHandTopPx,
   PORTRAIT_APRON_MIN,
+  PORTRAIT_RIVER_SCALE,
   projectPreset,
+  riverZoomBlock,
+  riverZoomFrameFor,
   rowOverhangFeltFor,
   sideSeamFeltFor,
   TABLE_CAMERA,
+  ZOOM_HEADER_BOTTOM,
+  zoomBlockForHand,
 } from './cameraPresets';
 import { slotQuaternion } from './choreography';
 import {
@@ -60,6 +67,7 @@ import {
   RAIL_TOP,
   RAIL_WIDTH,
   RIVER_COLS,
+  RIVER_LAST_ROW_MAX,
   RIVER_NEAR_EDGE,
   RIVER_ROWS,
   ROW_END_LIMIT,
@@ -67,12 +75,14 @@ import {
   ROW_OVERHANG_GAP,
   type RowTuning,
   relOf,
+  riverLastRowFit,
   riverMetrics,
   riverZ0,
   rowLeftLimit,
   rowTuningFor,
   SHELF_GAP,
   SHELF_MARGIN,
+  SHELF_MIN_SCALE,
   SIDE_MELD_GAP_BEHIND,
   SIDE_MELD_RACK_FELT,
   SIDE_MELD_SCALE_PORTRAIT,
@@ -2056,8 +2066,8 @@ describe('camera-sized row gaps (RowTuning)', () => {
   const tuning = (k: keyof typeof CAMS): RowTuning => rowTuningFor(CAMS[k].cam.position);
   test('the opponent gap is the near tip’s top-face shadow plus visible felt, floored at 1.0', () => {
     expect(tuning('phone-tall').overhangGap).toBe(ROW_OVERHANG_GAP);
-    expect(tuning('phone').overhangGap).toBeCloseTo(1.34, 1);
-    expect(tuning('phone-small').overhangGap).toBeCloseTo(1.54, 1);
+    expect(tuning('phone').overhangGap).toBeCloseTo(1.15, 1);
+    expect(tuning('phone-small').overhangGap).toBeCloseTo(1.31, 1);
     // Landscape: 2.45 from the 27° preset (2.27 at round 3's 31°).
     expect(tuning('landscape').overhangGap).toBeCloseTo(2.45, 1);
     expect(tuning('desktop').overhangGap).toBeCloseTo(1.39, 1);
@@ -2071,14 +2081,14 @@ describe('camera-sized row gaps (RowTuning)', () => {
       const corner = projectPreset(cam, w, h, [WALL_END, 2 * TILE_D, WALL_OVERHANG_INNER]);
       const rowEnd = projectPreset(cam, w, h, [WALL_END, 0, WALL_OVERHANG_INNER - gap]);
       expect(corner.y - rowEnd.y, name).toBeGreaterThanOrEqual(3);
-      // … whereas the 1.0 floor alone lets the corner reach the edge on
-      // every camera but the tall phone.
+      // … whereas the 1.0 floor alone brings the corner nearer to the edge
+      // than the 5 px asked for on every camera but the tall phone.
       const floorEnd = projectPreset(cam, w, h, [
         WALL_END,
         0,
         WALL_OVERHANG_INNER - ROW_OVERHANG_GAP,
       ]);
-      if (name !== 'phone-tall') expect(corner.y - floorEnd.y, name).toBeLessThan(3);
+      if (name !== 'phone-tall') expect(corner.y - floorEnd.y, name).toBeLessThan(4);
     }
   });
   test('the right seat’s row starts at the camera gap: its near end clears the tip on the phone', () => {
@@ -2451,12 +2461,12 @@ describe('camera-sized felt at the near tip (rowOverhangFeltFor)', () => {
     landscape: { cam: TABLE_CAMERA['phone-landscape'], w: 915, h: 412 },
     desktop: { cam: TABLE_CAMERA.desktop, w: 1440, h: 900 },
   } as const;
-  test('the 360×640 phone lifts the felt to ≈ 0.5; the other cameras sit on (or a hair over) the 0.4 floor', () => {
-    expect(rowOverhangFeltFor(CAMS['phone-small'].cam, 360, 640)).toBeCloseTo(0.52, 1);
+  test('the 360×640 phone lifts the felt to ≈ 0.47; the other cameras sit on (or a hair over) the 0.4 floor', () => {
+    expect(rowOverhangFeltFor(CAMS['phone-small'].cam, 360, 640)).toBeCloseTo(0.47, 1);
     expect(rowOverhangFeltFor(CAMS['phone-small'].cam, 360, 640)).toBeGreaterThan(
-      ROW_OVERHANG_FELT + 0.08,
+      ROW_OVERHANG_FELT + 0.05,
     );
-    // A 412×700 phone's 0.4 is 4.8 px of depth: it lifts by a few hundredths.
+    // A 412×700 phone's 0.4 is already 5 px of depth.
     expect(rowOverhangFeltFor(CAMS.phone.cam, 412, 700)).toBeGreaterThanOrEqual(ROW_OVERHANG_FELT);
     expect(rowOverhangFeltFor(CAMS.phone.cam, 412, 700)).toBeLessThan(ROW_OVERHANG_FELT + 0.05);
     for (const k of ['phone-tall', 'landscape', 'desktop'] as const) {
@@ -2521,23 +2531,23 @@ describe('side-seat meld → rack seam (sideMeldGapFor)', () => {
         expect(sideMeldGapFor(cam.position, 1, seam, 1.15)).toBeGreaterThan(right);
       }
     }
-    // Numbers the round-6 measurements predict (412×700: the rack's top
-    // casts 1.4 along the row from a seam 3 units far).
+    // The steeper the view, the less the rack's top casts along the row
+    // (412×700: 1.1 from a seam 3 units far).
     const near = (v: number, want: number) => expect(Math.abs(v - want)).toBeLessThan(0.1);
-    near(sideMeldGapFor(CAMS.phone.cam.position, 3, -3), 1.75);
-    near(sideMeldGapFor(CAMS['phone-small'].cam.position, 3, -3), 1.95);
-    near(sideMeldGapFor(CAMS['phone-tall'].cam.position, 3, -3), 1.15);
-    near(sideMeldGapFor(CAMS.phone.cam.position, 1, -3), 0.95);
+    near(sideMeldGapFor(CAMS.phone.cam.position, 3, -3), 1.54);
+    near(sideMeldGapFor(CAMS['phone-small'].cam.position, 3, -3), 1.71);
+    near(sideMeldGapFor(CAMS['phone-tall'].cam.position, 3, -3), 1.03);
+    near(sideMeldGapFor(CAMS.phone.cam.position, 1, -3), 0.84);
     // A camera far above (plan view) asks for nothing beyond the world gap.
     expect(sideMeldGapFor([0, 1e6, 0], 3, -5)).toBeCloseTo(MELD_GAP, 3);
     expect(sideMeldGapFor([0, 1e6, 0], 1, -5)).toBeCloseTo(MELD_GAP, 3);
   });
-  test('the px-sized felt is 4 px of depth at the far seam: ≈ 0.43 / 0.55 / 0.4 (floor) by phone', () => {
+  test('the px-sized felt is 4 px of depth at the far seam: ≈ 0.47 on the 360×640 phone, the 0.4 floor on larger ones', () => {
     const felt = (k: keyof typeof CAMS) => sideSeamFeltFor(CAMS[k].cam, CAMS[k].w, CAMS[k].h);
-    expect(felt('phone')).toBeGreaterThan(0.4);
-    expect(felt('phone')).toBeLessThan(0.47);
-    expect(felt('phone-small')).toBeGreaterThan(0.5);
-    expect(felt('phone-small')).toBeLessThan(0.6);
+    expect(felt('phone')).toBeGreaterThanOrEqual(SIDE_MELD_RACK_FELT);
+    expect(felt('phone')).toBeLessThan(0.43);
+    expect(felt('phone-small')).toBeGreaterThan(0.44);
+    expect(felt('phone-small')).toBeLessThan(0.5);
     expect(felt('phone-tall')).toBe(SIDE_MELD_RACK_FELT);
   });
   test('the layout opens the seam by the camera gap and both seats show ≥ 4 px of felt at it', () => {
@@ -2681,5 +2691,389 @@ describe('zoom meld shelf in the reserved row (ZoomShelfBlock.ownNear)', () => {
     ).filter((sl) => sl?.zone === 'discard');
     for (const d of discards)
       expect(d!.z + (TILE_H / 2) * scale).toBeLessThanOrEqual(rowFar + 1e-6);
+  });
+});
+
+describe('zoom meld shelf beside the left seat’s river', () => {
+  /** `counts` discards by relation to the user (own, right, far, left) and `k` melds, one of each kind. */
+  function table(me: Seat, counts: readonly number[], k: number): GameState {
+    const s = dealt();
+    const pool = [...Object.values(s.hands).flat(), ...s.wall, ...s.deadWall];
+    const at = (rel: number) => ((me + rel) % 4) as Seat;
+    const melds: Meld[] = [
+      { kind: 'peng', tiles: pool.splice(0, 3), from: at(3) },
+      { kind: 'gang-concealed', tiles: pool.splice(0, 4) },
+      { kind: 'chi', tiles: pool.splice(0, 3), from: at(3) },
+      { kind: 'gang-exposed', tiles: pool.splice(0, 4), from: at(1) },
+    ];
+    const discards = { ...s.discards };
+    counts.forEach((n, rel) => {
+      discards[at(rel)] = pool.splice(0, n);
+    });
+    return {
+      ...s,
+      wall: [],
+      deadWall: [],
+      hands: { 0: [], 1: [], 2: [], 3: [], [me]: pool.splice(0, 13 - 3 * k) },
+      melds: { 0: [], 1: [], 2: [], 3: [], [me]: melds.slice(0, k) },
+      discards,
+    } as GameState;
+  }
+  const MIXES = [
+    [1, 1, 1, 5],
+    [5, 5, 5, 5],
+    [6, 6, 6, 6],
+    [2, 12, 4, 7],
+    [7, 3, 9, 6],
+    [12, 6, 1, 18],
+    [13, 12, 12, 12],
+    [18, 18, 18, 18],
+    [6, 1, 6, 19],
+    [18, 6, 6, 20],
+    [20, 6, 6, 6],
+    [6, 20, 6, 6],
+    [6, 6, 20, 6],
+    [24, 22, 21, 24],
+  ] as const;
+  const PHONES = [
+    [320, 568],
+    [360, 640],
+    [412, 700],
+    [412, 915],
+    [430, 932],
+  ] as const;
+
+  function check(
+    me: Seat,
+    counts: readonly number[],
+    k: number,
+    w: number,
+    h: number,
+    top = 0,
+    foot = 0,
+  ) {
+    const label = `${w}×${h}, seat ${me}, discards ${counts}, ${k} melds`;
+    const state = table(me, counts, k);
+    const width = meldsRowWidth(state.melds[me], me);
+    const block = fitZoomBlockToShelf(
+      riverZoomBlock(
+        ([0, 1, 2, 3] as Seat[]).map((seat) => state.discards[seat].length),
+        me,
+      ),
+      width,
+    );
+    const shelf = zoomMeldShelf(PORTRAIT_RIVER_SCALE, width, block);
+    expect(shelf.scale, label).toBeGreaterThanOrEqual(SHELF_MIN_SCALE - 1e-9);
+    const { preset } = riverZoomFrameFor(w, h, top, shelf.depth, block, foot);
+    const slots = computeLayout(state, me, {
+      ...OPTS,
+      heldHand: FRAME,
+      riverScale: PORTRAIT_RIVER_SCALE,
+      heldMeldsShelf: true,
+      hideWalls: true,
+      zoomBlock: block,
+    }).filter((sl): sl is TileSlot => !!sl);
+    /** Screen bounds of a tile: its top face, or its whole box. */
+    const bounds = (sl: TileSlot, whole: boolean) => {
+      const half = (TILE_D / 2) * (sl.scale ?? 1);
+      const pts = slotFootprint(sl).flatMap(([x, z]) =>
+        (whole ? [sl.y - half, sl.y + half] : [sl.y + half]).map((y) =>
+          projectPreset(preset, w, h, [x, y, z]),
+        ),
+      );
+      const xs = pts.map((p) => p.x);
+      const ys = pts.map((p) => p.y);
+      return {
+        left: Math.min(...xs),
+        right: Math.max(...xs),
+        top: Math.min(...ys),
+        bottom: Math.max(...ys),
+      };
+    };
+    type Bounds = ReturnType<typeof bounds>;
+    const gap = (a: Bounds, b: Bounds) =>
+      Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
+    const own = slots.filter((sl) => sl.zone === 'meld' && sl.seat === me);
+    const river = slots.filter((sl) => sl.zone === 'discard');
+    expect(own, label).toHaveLength(state.melds[me].flatMap((m) => m.tiles).length);
+    expect(river, label).toHaveLength(counts.reduce((a, b) => a + b, 0));
+    const faces = river.map((sl) => bounds(sl, false));
+    const boxes = river.map((sl) => bounds(sl, true));
+    // Every discard is on screen, wholly between the header and the hand.
+    for (const b of boxes) {
+      expect(b.left, label).toBeGreaterThanOrEqual(2);
+      expect(b.right, label).toBeLessThanOrEqual(w - 2);
+      expect(b.top, label).toBeGreaterThanOrEqual(ZOOM_HEADER_BOTTOM + top + 3);
+      expect(heldHandTopPx(w, h, foot) - b.bottom, label).toBeGreaterThanOrEqual(8);
+    }
+    const flatY = Math.min(...own.map((sl) => sl.y));
+    let face = Number.POSITIVE_INFINITY;
+    let box = Number.POSITIVE_INFINITY;
+    for (const sl of own) {
+      const b = bounds(sl, true);
+      expect(b.left, label).toBeGreaterThanOrEqual(2);
+      expect(b.right, label).toBeLessThanOrEqual(w - 2);
+      expect(heldHandTopPx(w, h, foot) - b.bottom, label).toBeGreaterThanOrEqual(8);
+      face = Math.min(face, ...faces.map((d) => gap(b, d)));
+      // A kong's fourth tile stands high enough to lean over a discard's side, never its face.
+      if (sl.y < flatY + 1e-6) box = Math.min(box, ...boxes.map((d) => gap(b, d)));
+    }
+    expect(face, `${label}: discard faces`).toBeGreaterThan(1);
+    expect(box, `${label}: whole tiles`).toBeGreaterThan(0);
+  }
+
+  for (const [w, h] of PHONES) {
+    test(`no meld covers a discard, leaves the screen or nears the hand at ${w}×${h}`, () => {
+      for (const counts of MIXES) for (const k of [0, 1, 2, 3, 4]) check(0, counts, k, w, h);
+    });
+  }
+  test('the same under a notch and above a home bar', () => {
+    for (const [w, h, top, foot] of [
+      [390, 844, 47, 34],
+      [430, 932, 59, 34],
+      [375, 667, 20, 0],
+    ] as const)
+      for (const counts of MIXES) for (const k of [0, 2, 4]) check(0, counts, k, w, h, top, foot);
+  });
+  test('the same from every seat', () => {
+    for (const me of [1, 2, 3] as Seat[])
+      for (const counts of MIXES) for (const k of [0, 2, 3, 4]) check(me, counts, k, 412, 700);
+  });
+  test('only the last row of a portrait river of 20 or more shrinks, to the width of seven tiles', () => {
+    const S = PORTRAIT_RIVER_SCALE;
+    const m = riverMetrics(S);
+    const rivers = (n: number, riverScale: number) =>
+      computeLayout(table(0, [n, n, n, n], 0), 0, {
+        ...OPTS,
+        heldHand: FRAME,
+        riverScale,
+        hideWalls: true,
+      }).filter((sl): sl is TileSlot => sl?.zone === 'discard');
+    const place = (sl: TileSlot) => {
+      const [lx, lz] = toLocal(sl.rel, sl.x, sl.z);
+      const half = (TILE_W / 2) * (sl.scale ?? 1);
+      return { left: lx - half, right: lx + half, lx, lz, scale: sl.scale ?? 1 };
+    };
+    for (const n of [1, 6, 13, 18, 19, 20, 22, 24]) {
+      const block = riverZoomBlock([n, n, n, n], 0);
+      const slots = rivers(n, S);
+      const fit = riverLastRowFit(n, S);
+      if (n < 20) expect(fit).toBe(1);
+      else expect(fit).toBeLessThan(1);
+      for (const rel of [0, 1, 2, 3]) {
+        const river = slots.filter((sl) => sl.rel === rel).sort((a, b) => a.index - b.index);
+        expect(river).toHaveLength(n);
+        const tiles = river.map(place);
+        tiles.forEach((t, i) => {
+          const row = Math.min(RIVER_ROWS - 1, Math.floor(i / RIVER_COLS));
+          const col = i - row * RIVER_COLS;
+          expect(t.lz).toBeCloseTo(riverZ0(S) + row * m.pitchZ, 9);
+          expect(t.scale).toBeCloseTo(row === RIVER_ROWS - 1 ? S * fit : S, 9);
+          if (row < RIVER_ROWS - 1 || n < 20)
+            expect(t.lx).toBeCloseTo((col - (RIVER_COLS - 1) / 2) * m.pitchX + m.shift, 9);
+          if (col > 0) {
+            // In reading order, never touching.
+            expect(t.left - tiles[i - 1]!.right).toBeGreaterThan(0.03);
+          } else expect(t.left).toBeCloseTo(tiles[0]!.left, 9);
+        });
+        if (n >= 20)
+          expect(tiles[n - 1]!.right).toBeCloseTo(
+            tiles[0]!.left + (RIVER_LAST_ROW_MAX - 1) * m.pitchX + TILE_W * S,
+            9,
+          );
+        // The block's `leftNear` is where the left river's rows really end.
+        if (rel === 3)
+          for (let row = 0; row < RIVER_ROWS; row++) {
+            const last = tiles.filter((t) => Math.abs(t.lz - riverZ0(S) - row * m.pitchZ) < 0.1);
+            expect(block.leftNear![row]).toBeCloseTo(last.at(-1)?.right ?? 0, 9);
+          }
+      }
+    }
+    // Desktop and landscape: full size, one pitch apart, however many.
+    const one = riverMetrics(1);
+    expect(riverLastRowFit(24, 1)).toBe(1);
+    for (const sl of rivers(24, 1)) {
+      const col = sl.index < 18 ? sl.index % RIVER_COLS : sl.index - 12;
+      expect(sl.scale).toBeUndefined();
+      expect(place(sl).lx).toBeCloseTo((col - (RIVER_COLS - 1) / 2) * one.pitchX + one.shift, 9);
+    }
+  });
+  test('the shelf moves only when the left river reaches it and the melds do not fit beside it', () => {
+    const S = PORTRAIT_RIVER_SCALE;
+    const widths = [1, 2, 3, 4].map((k) => k * 3.42 + (k - 1) * 0.3);
+    const shelves = (counts: readonly number[], k: number) => {
+      const width = widths[k - 1]!;
+      const block = fitZoomBlockToShelf(riverZoomBlock(counts, 0), width);
+      return {
+        now: zoomMeldShelf(S, width, block),
+        alone: zoomMeldShelf(S, width, { ...block, leftNear: undefined }),
+        block,
+      };
+    };
+    // Room for the full row: a left river of four, or an own river past its end.
+    for (const counts of [
+      [4, 4, 4, 4],
+      [7, 6, 6, 5],
+      [13, 12, 12, 12],
+    ])
+      for (const k of [1, 2, 3, 4]) {
+        const { now, alone } = shelves(counts, k);
+        expect(now).toEqual(alone);
+      }
+    // The left river's fifth tile: one meld stays put, two shrink in the
+    // same row, three and four move past the river's end at their own size.
+    const five = [5, 5, 5, 5];
+    const rowTop = (s: ReturnType<typeof zoomMeldShelf>) => s.z - (TILE_H / 2) * s.scale;
+    expect(shelves(five, 1).now).toEqual(shelves(five, 1).alone);
+    const two = shelves(five, 2);
+    expect(two.now.scale).toBeLessThan(two.alone.scale);
+    expect(rowTop(two.now)).toBeCloseTo(rowTop(two.alone), 9);
+    for (const k of [3, 4]) {
+      const { now, alone, block } = shelves(five, k);
+      expect(now.scale).toBe(alone.scale);
+      expect(rowTop(now)).toBeCloseTo(block.leftNear![0]! + SHELF_GAP, 9);
+      expect(now.depth).toBeCloseTo(now.z + (TILE_H / 2) * now.scale - block.near, 9);
+    }
+  });
+
+  describe('the held hand’s empty row', () => {
+    const SCREENS = [
+      [320, 568, 0, 0],
+      [360, 640, 0, 0],
+      [412, 700, 0, 0],
+      [375, 667, 20, 0],
+      [390, 844, 47, 34],
+      [412, 915, 0, 0],
+      [430, 932, 59, 34],
+    ] as const;
+    /** The zoom as the shell builds it, and as it was with two rows always reserved. */
+    function zoom(
+      state: GameState,
+      w: number,
+      h: number,
+      top: number,
+      foot: number,
+      spare: boolean,
+    ) {
+      const width = meldsRowWidth(state.melds[0], 0);
+      const fitted = fitZoomBlockToShelf(
+        riverZoomBlock(
+          ([0, 1, 2, 3] as Seat[]).map((seat) => state.discards[seat].length),
+          0,
+        ),
+        width,
+      );
+      const block = spare ? zoomBlockForHand(fitted, state.melds[0].length) : fitted;
+      const shelf = zoomMeldShelf(PORTRAIT_RIVER_SCALE, width, block);
+      const frame = riverZoomFrameFor(w, h, top, shelf.depth, block, foot);
+      return { ...frame, held: heldHandFrameFor(frame.preset, w, h, undefined, foot), block };
+    }
+    /** Screen bounds of every tile, turned as the scene turns it. */
+    function onScreen(
+      state: GameState,
+      z: ReturnType<typeof zoom>,
+      w: number,
+      h: number,
+      drawnTileId: number | null = null,
+    ) {
+      const tiles = computeLayout(state, 0, {
+        ...OPTS,
+        drawnTileId,
+        heldHand: z.held,
+        riverScale: PORTRAIT_RIVER_SCALE,
+        heldMeldsShelf: true,
+        hideWalls: true,
+        hideSideSeats: true,
+        zoomBlock: z.block,
+      }).filter((sl): sl is TileSlot => !!sl);
+      return tiles.map((sl) => {
+        const q = slotQuaternion(sl, new Quaternion());
+        const k = (sl.scale ?? 1) / 2;
+        const pts = [-1, 1].flatMap((a) =>
+          [-1, 1].flatMap((b) =>
+            [-1, 1].map((c) => {
+              const v = new Vector3(a * TILE_W * k, b * TILE_H * k, c * TILE_D * k)
+                .applyQuaternion(q)
+                .add(new Vector3(sl.x, sl.y, sl.z));
+              return projectPreset(z.preset, w, h, [v.x, v.y, v.z]);
+            }),
+          ),
+        );
+        const xs = pts.map((p) => p.x);
+        const ys = pts.map((p) => p.y);
+        return {
+          id: sl.id,
+          zone: sl.zone,
+          left: Math.min(...xs),
+          right: Math.max(...xs),
+          top: Math.min(...ys),
+          bottom: Math.max(...ys),
+        };
+      });
+    }
+
+    test('three or more melds make the zoom larger on short phones, fewer change nothing', () => {
+      for (const counts of MIXES)
+        for (const [w, h, top, foot] of SCREENS)
+          for (const k of [0, 1, 2, 3, 4]) {
+            const label = `${w}×${h}, discards ${counts}, ${k} melds`;
+            const state = table(0, counts, k);
+            const before = zoom(state, w, h, top, foot, false);
+            const now = zoom(state, w, h, top, foot, true);
+            if (k < 3) {
+              expect(now, label).toEqual(before);
+              continue;
+            }
+            expect(now.xHalf, label).toBeLessThanOrEqual(before.xHalf + 1e-9);
+            if (h <= 700) expect(before.xHalf / now.xHalf, label).toBeGreaterThan(1.08);
+            else if (h === 915) expect(now.xHalf, label).toBeCloseTo(before.xHalf, 9);
+          }
+    });
+    test('the larger zoom keeps its clearances, and the hand its place', () => {
+      for (const counts of MIXES)
+        for (const [w, h, top, foot] of SCREENS)
+          for (const k of [3, 4]) {
+            const label = `${w}×${h}, discards ${counts}, ${k} melds`;
+            const state = table(0, counts, k);
+            const now = zoom(state, w, h, top, foot, true);
+            const tiles = onScreen(state, now, w, h);
+            const hand = tiles.filter((t) => t.zone === 'hand');
+            const board = tiles.filter((t) => t.zone === 'meld' || t.zone === 'discard');
+            expect(hand, label).toHaveLength(13 - 3 * k);
+            const handTop = Math.min(...hand.map((t) => t.top));
+            for (const t of board) {
+              expect(t.left, label).toBeGreaterThanOrEqual(2);
+              expect(t.right, label).toBeLessThanOrEqual(w - 2);
+              expect(t.top, label).toBeGreaterThanOrEqual(ZOOM_HEADER_BOTTOM + top + 3);
+              expect(handTop - t.bottom, label).toBeGreaterThanOrEqual(8);
+            }
+            const before = onScreen(state, zoom(state, w, h, top, foot, false), w, h);
+            for (const t of hand) {
+              const was = before.find((b) => b.id === t.id)!;
+              for (const edge of ['left', 'right', 'top', 'bottom'] as const)
+                expect(Math.abs(t[edge] - was[edge]), label).toBeLessThan(0.1);
+            }
+          }
+    });
+    test('the zoom holds through draws, discards and claims, and moves once for the third meld', () => {
+      const [w, h] = [412, 700];
+      const at = (counts: readonly number[], k: number) => {
+        const state = table(0, counts, k);
+        return zoom(state, w, h, 0, 0, true).block;
+      };
+      // Drawing and discarding never bring the second row back.
+      for (const k of [3, 4])
+        for (const drawn of [false, true])
+          expect(heldRowSplit(13 - 3 * k + (drawn ? 1 : 0), drawn)).toHaveLength(1);
+      expect(heldRowSplit(13 - 3 * 2, false)).toHaveLength(2);
+      const two = growZoomBlock(null, at([8, 8, 8, 8], 2));
+      expect(two.oneHeldRow).toBeUndefined();
+      const three = growZoomBlock(two, at([8, 8, 8, 7], 3));
+      expect(three.oneHeldRow).toBe(true);
+      // The same block, so the camera is not even set again.
+      expect(growZoomBlock(three, at([8, 8, 8, 7], 3))).toBe(three);
+      expect(growZoomBlock(three, at([8, 7, 8, 7], 3))).toBe(three);
+      expect(growZoomBlock(three, at([8, 8, 8, 7], 4)).oneHeldRow).toBe(true);
+    });
   });
 });

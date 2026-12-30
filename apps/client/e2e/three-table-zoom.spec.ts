@@ -1154,8 +1154,8 @@ async function readChip(page: Page) {
  * face its raised corner used to overlap.
  */
 for (const [w, h, nearEnd] of [
-  [412, 700, 7.13],
-  [360, 640, 6.82],
+  [412, 700, 7.32],
+  [360, 640, 7.09],
 ] as const) {
   test(`phone ${w}×${h}: the right seat’s melds start past the near wall tip’s projected top edge`, async ({
     page,
@@ -1219,14 +1219,23 @@ for (const [w, h, nearEnd] of [
     expect(tip.length).toBeGreaterThanOrEqual(2);
     // The row's near end (the claimed tile, turned, reaches TILE_H / 2 ×
     // 1.15 past its centre) sits at −rowLeftLimit(false, overhangGap):
-    // 8.48 − 1.35 = 7.13 at 412×700, 8.48 − 1.66 = 6.82 at 360×640 (the
-    // felt sized in px, `rowOverhangFeltFor`: 0.41 / 0.52 of it) —
-    // 0.35 / 0.66 behind the 1.0 floor that met the tip's top edge.
+    // 8.48 − 1.16 = 7.32 at 412×700, 8.48 − 1.39 = 7.09 at 360×640 (the
+    // felt sized in px, `rowOverhangFeltFor`) — 0.16 / 0.39 behind the
+    // 1.0 floor.
     const nearest = Math.max(...melds.map((t) => t.z));
     const edge = nearest + (1.36 / 2) * 1.15;
     expect(edge).toBeGreaterThan(nearEnd - 0.08);
     expect(edge).toBeLessThan(nearEnd + 0.08);
-    expect(edge).toBeLessThan(7.3);
+    // On screen, felt shows between the melds and the tip's top edge.
+    const rects = new Map((await readTableTiles(page)).map((t) => [t.id, t.rect]));
+    const rectOf = (t: { id: number }) => {
+      const r = rects.get(t.id);
+      if (!r) throw new Error(`tile ${t.id} is not on screen`);
+      return r;
+    };
+    const tipTop = Math.min(...tip.map((t) => rectOf(t).top));
+    const meldBottom = Math.max(...melds.map((t) => rectOf(t).top + rectOf(t).height));
+    expect(tipTop - meldBottom).toBeGreaterThanOrEqual(4.5);
     // Round-6: the meld → rack seam is camera-sized (`sideMeldGapFor`) —
     // the meld's top face casts onto the world gap from the pitched
     // camera, so the 0.55 read as 0–3 px of felt. The rack's near end
@@ -1412,8 +1421,12 @@ test('phone in a browser: a strip toast shrinks the seat badges to wind discs in
   // The glyph's parent is the toast card.
   const toast = await glyph.evaluate((el) => {
     const r = el.parentElement!.getBoundingClientRect();
-    return { x: r.left, right: r.right };
+    return { x: r.left, right: r.right, top: r.top, bottom: r.bottom };
   });
+  // It keeps to the strip: at most the lower edge of the 44 px buttons above
+  // (their marks end at y = 36) and nothing of the table below.
+  expect(toast.top).toBeGreaterThanOrEqual(40);
+  expect(toast.bottom).toBeLessThanOrEqual(88);
   const boxes = await badges.evaluateAll((els) =>
     els.map((el) => {
       const r = el.getBoundingClientRect();

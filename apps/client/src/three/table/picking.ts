@@ -192,6 +192,153 @@ export function padRect(r: ScreenRect, pad: number, minW = 0, minH = 0): ScreenR
   return { left: cx - w / 2, top: cy - h / 2, width: w, height: h };
 }
 
+/**
+ * `base` grown to take in `extra`, but not past `bounds`. A side of `base`
+ * already past them stays where it is. Pure.
+ */
+export function growRect(
+  base: ScreenRect,
+  extra: ScreenRect,
+  bounds: { left: number; top: number; right: number; bottom: number },
+): ScreenRect {
+  const left = Math.min(base.left, Math.max(extra.left, bounds.left));
+  const top = Math.min(base.top, Math.max(extra.top, bounds.top));
+  const right = Math.max(base.left + base.width, Math.min(extra.left + extra.width, bounds.right));
+  const bottom = Math.max(
+    base.top + base.height,
+    Math.min(extra.top + extra.height, bounds.bottom),
+  );
+  return { left, top, width: right - left, height: bottom - top };
+}
+
+/** Screen bounds of a lying tile's upper side, from its corners. Pure. */
+export function topFaceRect(corners: readonly TileCornerPoint[]): ScreenRect | null {
+  const upper = [...corners].sort((a, b) => b.y - a.y).slice(0, 4);
+  return unionRects(upper.map((c) => ({ left: c.sx, top: c.sy, width: 0, height: 0 })));
+}
+
+/**
+ * The tap area of the wall tile to draw, in the resting portrait view. On a
+ * small phone the tile is 10–20 px wide, and a 44 px area centred on it takes
+ * the taps of the discards beside it. So the area lies where it covers least of
+ * `faces` (the discards' printed faces), with the tile in its middle or at an
+ * edge or corner, inside `bounds`. Where it would still cover a face, it may
+ * leave out some of the tile's side, but none of its `topFace`. If it would even
+ * then take the middle of a face, that side is cut back. The tile's own middle
+ * always stays in it. Pure.
+ */
+export function wallTargetRect(
+  tile: ScreenRect,
+  faces: readonly ScreenRect[],
+  bounds: { left: number; top: number; right: number; bottom: number },
+  topFace: ScreenRect = tile,
+): ScreenRect {
+  const centred = padRect(tile, 6, 44, 44);
+  const { width, height } = centred;
+  const right = tile.left + tile.width;
+  const bottom = tile.top + tile.height;
+  const middle = { x: tile.left + tile.width / 2, y: tile.top + tile.height / 2 };
+  const takes = (b: ScreenRect, x: number, y: number) =>
+    x > b.left - 1 && x < b.left + b.width + 1 && y > b.top - 1 && y < b.top + b.height + 1;
+  const taken = (b: ScreenRect) =>
+    faces.filter((f) => takes(b, f.left + f.width / 2, f.top + f.height / 2));
+  const covered = (b: ScreenRect) =>
+    faces.reduce((sum, f) => {
+      const w = Math.min(b.left + b.width, f.left + f.width) - Math.max(b.left, f.left);
+      const h = Math.min(b.top + b.height, f.top + f.height) - Math.max(b.top, f.top);
+      return sum + Math.max(0, w) * Math.max(0, h);
+    }, 0);
+
+  const placesAt = (lefts: number[], tops: number[]): ScreenRect[] =>
+    tops
+      .flatMap((top) => lefts.map((left) => ({ left, top, width, height })))
+      .filter(
+        (b) =>
+          b.left >= bounds.left &&
+          b.left + width <= bounds.right &&
+          b.top >= bounds.top &&
+          b.top + height <= bounds.bottom,
+      );
+  const lefts = [centred.left, right - width, tile.left];
+  const tops = [centred.top, bottom - height, tile.top];
+  const places = [centred, ...placesAt(lefts, tops)];
+  let best = centred;
+  let bestTaken = Number.POSITIVE_INFINITY;
+  let bestCovered = Number.POSITIVE_INFINITY;
+  for (const place of places) {
+    const count = taken(place).length;
+    const area = covered(place);
+    // Within a pixel the earlier place stays: the middle, if it does as well.
+    if (count < bestTaken || (count === bestTaken && area < bestCovered - 1)) {
+      best = place;
+      bestTaken = count;
+      bestCovered = area;
+    }
+  }
+  if (bestTaken === 0 && bestCovered < 0.01) return best;
+
+  // Next, stop at a face's edge that lies over the tile's side.
+  const coreLeft = Math.min(topFace.left, middle.x - 1);
+  const coreTop = Math.min(topFace.top, middle.y - 1);
+  const coreRight = Math.max(topFace.left + topFace.width, middle.x + 1);
+  const coreBottom = Math.max(topFace.top + topFace.height, middle.y + 1);
+  const gap = 0.25;
+  for (const f of faces) {
+    const l = Math.min(coreLeft, f.left + f.width + gap);
+    const r = Math.max(coreRight, f.left - gap);
+    const t = Math.min(coreTop, f.top + f.height + gap);
+    const b = Math.max(coreBottom, f.top - gap);
+    if (l > tile.left) lefts.push(l);
+    if (r < right) lefts.push(r - width);
+    if (t > tile.top) tops.push(t);
+    if (b < bottom) tops.push(b - height);
+  }
+  const kept = (b: ScreenRect) =>
+    (Math.min(b.left + width, right) - Math.max(b.left, tile.left)) *
+    (Math.min(b.top + height, bottom) - Math.max(b.top, tile.top));
+  for (const place of placesAt(lefts, tops)) {
+    const count = taken(place).length;
+    const area = covered(place);
+    if (
+      count < bestTaken ||
+      (count === bestTaken &&
+        (area < bestCovered - 0.01 || (area < bestCovered + 0.01 && kept(place) > kept(best))))
+    ) {
+      best = place;
+      bestTaken = count;
+      bestCovered = area;
+    }
+  }
+  if (bestTaken === 0) return best;
+
+  /** `place` without the middles of the faces it takes, each cut off on the side that costs least. */
+  const cut = (place: ScreenRect): ScreenRect => {
+    let box = place;
+    for (const f of taken(place)) {
+      const x = f.left + f.width / 2;
+      const y = f.top + f.height / 2;
+      if (!takes(box, x, y)) continue;
+      // At the face's edge, or as near to it as leaves the wall tile whole.
+      const l = Math.max(x + 1, Math.min(f.left + f.width, tile.left));
+      const r = Math.min(x - 1, Math.max(f.left, right));
+      const t = Math.max(y + 1, Math.min(f.top + f.height, tile.top));
+      const b = Math.min(y - 1, Math.max(f.top, bottom));
+      const boxRight = box.left + box.width;
+      const boxBottom = box.top + box.height;
+      const sides: ScreenRect[] = [];
+      if (l < middle.x) sides.push({ ...box, left: l, width: boxRight - l });
+      if (r > middle.x) sides.push({ ...box, width: r - box.left });
+      if (t < middle.y) sides.push({ ...box, top: t, height: boxBottom - t });
+      if (b > middle.y) sides.push({ ...box, height: b - box.top });
+      for (const [i, side] of sides.entries())
+        if (i === 0 || side.width * side.height > box.width * box.height) box = side;
+    }
+    return box;
+  };
+  const cuts = places.map(cut);
+  return cuts.reduce((a, b) => (b.width * b.height > a.width * a.height ? b : a));
+}
+
 export function rectsClose(a: ScreenRect | null, b: ScreenRect | null, eps = 0.75): boolean {
   if (a === null || b === null) return a === b;
   return (

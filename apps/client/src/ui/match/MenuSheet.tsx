@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useI18n } from '../../i18n';
 import { useLessonText } from '../../i18n/tutorial';
 import { useTransport } from '../../net/transport-context';
 import { useGame } from '../../state/game';
 import { nextLesson, useTutorial } from '../../state/tutorial';
+import { useRenderer } from '../../three/renderer';
 import { Modal } from '../Modal';
 import { ConfirmLeaveMatchModal, hasActiveMatchToConfirm } from '../menu/ConfirmLeaveMatchModal';
+import { isPortraitPhone } from '../menu/heroAnchor';
 import { CheckIcon, SettingsIcon, TrophyIcon, TutorialIcon } from '../menu/icons';
 import { basicsLesson } from '../tutorial/lessons/basics';
 import { SheetBody } from './SheetBody';
@@ -117,6 +119,7 @@ export function MenuSheet({
   const { t } = useI18n();
   const tutorialConfirm = useConfirmTutorial(open, onClose);
   const thumbSide = useSheetThumbSide(open);
+  const discardHelp = useDiscardHelpPlace();
   return (
     <>
       {/* Unmount the sheet while ConfirmLeaveMatchModal is active so the two
@@ -157,6 +160,7 @@ export function MenuSheet({
               ) : null
             }
           >
+            {discardHelp === 'above' ? <DiscardHelp /> : null}
             <MenuRowsList
               onClose={onClose}
               onOpenSettings={onOpenSettings}
@@ -168,6 +172,7 @@ export function MenuSheet({
               onRequestConfirmTutorial={tutorialConfirm.requestConfirm}
               settingsBelow={thumbSide !== null}
             />
+            {discardHelp === 'below' ? <DiscardHelp /> : null}
           </SheetBody>
         </Modal>
       )}
@@ -177,6 +182,44 @@ export function MenuSheet({
         onConfirm={tutorialConfirm.confirm}
       />
     </>
+  );
+}
+
+/** From this height the usual rows and the discard help fit without scrolling. */
+const HELP_ABOVE_MIN_HEIGHT = 740;
+
+/**
+ * Where the menu explains zooming and reading the discards, or null where the
+ * table has no such gesture: the 2D view, a sideways phone, a lesson.
+ *
+ * The sheet stands on the bottom edge. With room to spare, help above the rows
+ * leaves them where the thumb expects them. On a shorter phone the rows already
+ * scroll, so it goes after the last one.
+ */
+function useDiscardHelpPlace(): 'above' | 'below' | null {
+  const renderer = useRenderer();
+  const inLesson = useTutorial((s) => s.active !== null);
+  const { width, height } = useWindowDimensions();
+  if (renderer !== '3d' || inLesson || !isPortraitPhone(width, height)) return null;
+  return height >= HELP_ABOVE_MIN_HEIGHT ? 'above' : 'below';
+}
+
+function DiscardHelp() {
+  const { m } = useI18n();
+  return (
+    <Text
+      testID="menu-discard-help"
+      style={{
+        paddingHorizontal: 14,
+        paddingVertical: 4,
+        fontSize: 12,
+        lineHeight: 16,
+        fontWeight: '500',
+        color: G.text2,
+      }}
+    >
+      {m.discardHelp}
+    </Text>
   );
 }
 

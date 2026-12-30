@@ -157,6 +157,38 @@ export function slotPose(slot: TileSlot): Pose {
   return { pos: new Vector3(slot.x, slot.y, slot.z), quat: slotQuaternion(slot) };
 }
 
+/**
+ * The corners of the box around all discards where they come to rest, or none
+ * without discards. A long river runs on past the walls' inner faces. Pure.
+ */
+export function discardBoxCorners(layout: Layout): [number, number, number][] {
+  const min = new Vector3(Infinity, Infinity, Infinity);
+  const max = new Vector3(-Infinity, -Infinity, -Infinity);
+  const corner = new Vector3();
+  const quat = new Quaternion();
+  for (const slot of layout) {
+    if (slot?.zone !== 'discard') continue;
+    slotQuaternion(slot, quat);
+    const half = (slot.scale ?? 1) / 2;
+    for (let i = 0; i < 8; i++) {
+      corner
+        .set(
+          (i & 1 ? half : -half) * TILE_W,
+          (i & 2 ? half : -half) * TILE_H,
+          (i & 4 ? half : -half) * TILE_D,
+        )
+        .applyQuaternion(quat);
+      corner.set(corner.x + slot.x, corner.y + slot.y, corner.z + slot.z);
+      min.min(corner);
+      max.max(corner);
+    }
+  }
+  if (min.x > max.x) return [];
+  return [min.x, max.x].flatMap((x) =>
+    [min.y, max.y].flatMap((y) => [min.z, max.z].map((z): [number, number, number] => [x, y, z])),
+  );
+}
+
 /** Motion recipe for a zone transition. Durations in ms. */
 export function flightFor(
   prev: Zone | null,

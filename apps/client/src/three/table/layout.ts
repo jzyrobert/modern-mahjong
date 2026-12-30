@@ -447,9 +447,12 @@ export const ZOOM_BLOCK_PAD = 0.5;
  * is nearer the camera than the frame's target plane, so it projects
  * ~2.5 % larger than the block: 0.5 leaves the right-aligned group's
  * outer tile ≈ 7 px inside the viewport at the tight (tall-phone) frame
- * (0.35 left it 4 px from the edge, reading cramped).
+ * (0.35 left it 4 px from the edge, reading cramped). The gap is seen
+ * between upright tiles; a claimed tile lies turned, so its edge sits
+ * 0.18 × the shelf's scale further from the river. 0.24 keeps that one
+ * within 12 px of the river on a 412×700 phone too (0.3 put it at 12.04).
  */
-export const SHELF_GAP = 0.3;
+export const SHELF_GAP = 0.24;
 export const SHELF_MARGIN = 0.5;
 /**
  * Least scale the shelf's melds shrink to inside a *fitted* zoom block
@@ -1378,6 +1381,13 @@ export interface ZoomShelfBlock {
    * the shelf takes that reserved row. Defaults to `near`.
    */
   ownNear?: number | undefined;
+  /**
+   * Near end (world z) of each row of the *left* seat's river, first row
+   * first, 0 for an empty one. That river runs toward the user, so from
+   * its fifth tile it can lie beside the shelf; `zoomMeldShelf` keeps the
+   * melds off it.
+   */
+  leftNear?: readonly number[] | undefined;
 }
 
 /**
@@ -1423,11 +1433,16 @@ export interface ZoomMeldShelf {
  * river's last row and 13–38 above the hand (round-6). The shelf now
  * lies `SHELF_GAP` past the user's *own* river's last row present
  * (`block.ownNear`) — in the row the block reserves for the next
- * discard — so it reads as the river's next row (≈ 5 px of felt) and
+ * discard — so it reads as the river's next row (≈ 2–5 px of felt) and
  * the room the frame keeps is between the shelf and the hand; a discard
  * landing in that row grows the block and moves the shelf out with it.
  * `depth` is the felt the shelf takes past the block's near edge (0
- * while it lies inside the block). Pure.
+ * while it lies inside the block).
+ *
+ * The left seat's river runs down beside that row (`block.leftNear`).
+ * Where it reaches the shelf's line, the melds take the width right of
+ * it if they fit there at `SHELF_MIN_SCALE` or more (one and two melds);
+ * otherwise (three and four) the shelf moves down past its end. Pure.
  */
 export function zoomMeldShelf(
   riverScale: number,
@@ -1436,11 +1451,20 @@ export function zoomMeldShelf(
 ): ZoomMeldShelf {
   const farEdge = riverMetrics(riverScale).farEdge;
   const nearEdge = block?.near ?? farEdge;
-  const rowEdge = block?.ownNear ?? nearEdge;
+  let rowEdge = block?.ownNear ?? nearEdge;
   const right = (block?.xHalf ?? farEdge + ZOOM_BLOCK_PAD) - SHELF_MARGIN;
   const room = 2 * right;
-  const scale =
+  let scale =
     meldsWidthAt1 * OWN_MELD_SCALE_HELD > room ? room / meldsWidthAt1 : OWN_MELD_SCALE_HELD;
+  const leftNear = block?.leftNear ?? [];
+  const beside = leftNear.findIndex((near) => near > rowEdge);
+  if (beside >= 0 && meldsWidthAt1 > 0) {
+    // The first row that reaches the shelf is the one nearest to it.
+    const riverRight = -(RIVER_NEAR_EDGE + beside * riverMetrics(riverScale).pitchZ);
+    const fit = (right - riverRight - SHELF_GAP) / meldsWidthAt1;
+    if (fit >= SHELF_MIN_SCALE) scale = Math.min(scale, fit);
+    else rowEdge = Math.max(...leftNear);
+  }
   const z = rowEdge + SHELF_GAP + (TILE_H / 2) * scale;
   return {
     z,
@@ -1831,12 +1855,29 @@ export function ownChipOnRail(state: GameState, me: Seat, handHeld: boolean): bo
   return handHeld && state.dealer === me && state.melds[me].length >= CHIP_RAIL_MELDS;
 }
 
+/** Most tiles the last row of an enlarged (portrait) river holds at full size. */
+export const RIVER_LAST_ROW_MAX = RIVER_COLS + 1;
+/**
+ * Size of the last row's tiles, relative to the rest of a river of `count`
+ * discards. A seat can reach 20 or more (claims skip the other seats' draws).
+ * On the enlarged portrait rivers an eighth tile in that row would leave the
+ * river zoom's frame or go under the held hand, so from there the row shrinks,
+ * gaps and all, to the width of seven. 1 in every other case. Pure.
+ */
+export function riverLastRowFit(count: number, scale: number): number {
+  const inRow = count - RIVER_COLS * (RIVER_ROWS - 1);
+  if (scale <= 1 || inRow <= RIVER_LAST_ROW_MAX) return 1;
+  const { pitchX } = riverMetrics(scale);
+  const width = (tiles: number) => (tiles - 1) * pitchX + TILE_W * scale;
+  return width(RIVER_LAST_ROW_MAX) / width(inRow);
+}
+
 /**
  * River: 6 per row, rows marching toward the owner, every row shifted
  * right into the pinwheel (`riverMetrics`). Past `RIVER_ROWS` rows the
  * extra tiles continue along the last row's right end (the near wall
  * in that corner is long gone by then) instead of starting a fourth
- * row on the wall.
+ * row on the wall; `riverLastRowFit` keeps that row in the portrait zoom.
  */
 function placeRiver(
   layout: Layout,
@@ -1849,11 +1890,19 @@ function placeRiver(
   const m = riverMetrics(scale);
   const z0 = riverZ0(scale);
   const regular = RIVER_COLS * RIVER_ROWS;
+  const lastRowFit = riverLastRowFit(state.discards[seat].length, scale);
+  const rowLeft = m.shift - m.halfWidth;
   state.discards[seat].forEach((t, i) => {
     const overflow = i >= regular;
     const col = overflow ? RIVER_COLS + (i - regular) : i % RIVER_COLS;
     const row = overflow ? RIVER_ROWS - 1 : Math.floor(i / RIVER_COLS);
-    const lx = (col - (RIVER_COLS - 1) / 2) * m.pitchX + m.shift;
+    const fit = row === RIVER_ROWS - 1 ? lastRowFit : 1;
+    const tileScale = scale * fit;
+    // A shrunk row keeps its left end and its centre line.
+    const lx =
+      fit === 1
+        ? (col - (RIVER_COLS - 1) / 2) * m.pitchX + m.shift
+        : rowLeft + (col * m.pitchX + (TILE_W / 2) * scale) * fit;
     const lz = z0 + row * m.pitchZ;
     const [x, z] = toWorld(rel, lx, lz);
     put(layout, {
@@ -1862,14 +1911,14 @@ function placeRiver(
       seat,
       rel,
       x,
-      y: FLAT_Y * scale,
+      y: FLAT_Y * tileScale,
       z,
       base: 'flatUp',
       yaw,
       tilt: 0,
       back: false,
       index: i,
-      ...(scale !== 1 ? { scale } : {}),
+      ...(tileScale !== 1 ? { scale: tileScale } : {}),
     });
   });
 }

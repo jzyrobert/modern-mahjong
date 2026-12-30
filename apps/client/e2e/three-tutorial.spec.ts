@@ -1237,7 +1237,7 @@ test.describe('3D coach-marks: first card waits for the camera to settle', () =>
 
 /**
  * The tsumo button's ring on a phone: the button sits in the portrait
- * action tray (a 96 px layout slot); the chrome scan must not count the
+ * action tray (an 84 px layout slot); the chrome scan must not count the
  * slot as a control, or the ring grows to the slot instead of the button.
  */
 test.describe('3D coach-marks: tsumo button ring (phone)', () => {

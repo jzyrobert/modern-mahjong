@@ -36,12 +36,14 @@ before touching anything under `apps/client/src/three/`.
   produced a frame with the camera still easing in from the lobby.
 - **The portrait river zoom is a plan view of the four rivers, not a
   dolly of the resting camera** (`cameraPresets.riverZoomFrameFor`,
-  84°): the far river's last row pins 4 px under the zoom header, the
+  84°): the raised faces of the far river's last row pin 4 px under the
+  zoom header (they project 6–11 px above the tiles' feet, so a pin on the
+  felt put them under it), the
   frame is the tight river block (`ZOOM_X_HALF_MIN`) where the block
   then clears the held hand (the tall phone) and backs off until it
   does on short phones — a 412×700 band cannot hold a plan-view block
   and a wall, so the zoom lays out no wall and no side seat
-  (`LayoutOptions.hideWalls` / `hideSideSeats`) and the tray's turn row
+  (`LayoutOptions.hideWalls` / `hideSideSeats`) and the tray's turn cell
   carries the `wall-draw-next` pill (`hud/HandRail.DrawPill`). Do not
   re-introduce a near-wall-in-frame constraint: at 84° it caps the
   short phone at 1.2× (round-FB4). **The zoom lays the user's melds on
@@ -232,7 +234,7 @@ before touching anything under `apps/client/src/three/`.
   so its two-high top face hides the felt out to its shadow (0–2 px of
   felt at 1.0 on the phones, 0.87 deep on landscape) — the gap is that
   shadow + `ROW_OVERHANG_FELT` (≈ 1.34 at 412×700, 1.54 at 360×640,
-  2.27 landscape, 1.39 desktop, the floor on the 70° tall phone); and
+  2.27 landscape, 1.39 desktop, the floor on the tall phone); and
   on landscape the *raised* top-left corner of the leaned 14-tile hand
   casts onto the left wall's inner face (0 px of felt with 0.88 of
   world clearance), so the own row slides right until the corner's
@@ -274,7 +276,8 @@ before touching anything under `apps/client/src/three/`.
   camera moves sideways first (tiles keep their size; the landscape row
   sits right of the centre, so there is spare screen on its left) and
   steps back only for a row wider than the screen. An upright tablet
-  steps back until `PORTRAIT_X_HALF` shows. The span is the row *after a
+  steps back until `PORTRAIT_X_HALF` (11.6) shows; an upright phone frames
+  `PORTRAIT_FRAME_X_HALF` (11.75). The span is the row *after a
   draw*, so the camera moves only when a meld lands, and its left end
   comes from the preset (`ownRowGap`), not the fitted camera, or the two
   would chase each other. `ownRow.test.ts` checks every size and call.
@@ -545,11 +548,11 @@ before touching anything under `apps/client/src/three/`.
     `(felt + kR · (cz − z)) / (1 + kR)` with `felt` sized in px
     (`cameraPresets.sideSeamFeltFor`, `SIDE_SEAM_FELT_PX` 4 at the far
     seam's depth scale): ≈ 1.75 at 412×700, 1.95 at 360×640, 1.15 on
-    the 70° tall phone — a wide seam, but two objects; the right seat
+    the tall phone at 70° — a wide seam, but two objects; the right seat
     (melds at its near end, only its own meld's top face casting onto
     the gap) gets ≈ 0.95–1.15. A row that would run past `ROW_END_LIMIT`
     (11.5) gives the seam back. Stepping the row *out* instead is not
-    available: the portrait frame is ±11.6 and a side meld's outer edge
+    available: the portrait frame is ±11.75 and a side meld's outer edge
     is already at 11.53. The low landscape camera would ask ~5 units
     and keeps `MELD_GAP`. `match-left-meld` (seed 33, bot 3 pengs)
     shoots it.
@@ -576,12 +579,39 @@ before touching anything under `apps/client/src/three/`.
   shelf lies `SHELF_GAP` past the user's *own* river's last row present
   (`ZoomShelfBlock.ownNear`, filled by `riverZoomBlock` / grown by
   `growZoomBlock`) — i.e. in the row the block reserves for the next
-  discard — so it reads as the river's next row (3–5 px under it, 11–12
-  above the hand at 412×700 / 360×640; 5.5 / 100 on the tall phone)
+  discard — so it reads as the river's next row (3–4 px under it, 10–12
+  above the hand at 412×700 / 360×640; 3.5 / 145 on the tall phone; a
+  claimed tile lies turned, so its edge is 8–11 px under the river)
   instead of 39–75 px under the river and 13 above the hand; the frame
-  pins `block.near` plus the shelf's overrun (0.08) above the hand, so a
+  pins `block.near` plus the shelf's overrun above the hand, so a
   short phone's zoom is tighter than before. A discard landing in that
-  row grows the block and moves the shelf out with it.
+  row grows the block and moves the shelf out with it. The left seat's
+  river runs down beside that row (`ZoomShelfBlock.leftNear`): from its
+  fifth tile, one or two melds take the width right of it (two shrink from
+  1.3× to about 1.2×), and three or four, too wide for that at 1×, move down
+  past its end.
+- **The rivers' press area follows the settled discards** (`HudRects.riverTap`,
+  portrait only). A 20th discard lies past the ±7.6 square inside the walls,
+  which stays the lessons' `shared-discards` target; the button inside it grows
+  to the box around the discards' slots, between the header and the hand.
+- **The wall's draw target makes way for discards** (`picking.wallTargetRect`,
+  resting portrait view only). The tile is 10–20 px wide on small phones, and
+  a 44 px box centred on it lay over the next river: a hold or tap there drew
+  a tile. The box now sits where it covers least of the printed faces, with
+  the wall tile whole inside it. Where a face lies over the tile's side, the
+  box may stop at that face's edge, but always holds the tile's upper side and
+  middle. It is cut back only if it would still take the middle of a face.
+  Lessons keep the centred box.
+- **With three melds out the zoom takes the held hand's empty row**
+  (`zoomBlockForHand`, `RiverZoomBlock.oneHeldRow`). From then on the hand
+  is one row for good, so the frame's near limit drops by a row: river tiles
+  grow by a quarter to a third on short phones, nothing changes on tall ones,
+  where the width is the limit. The hand's own place, the resting view, the
+  toast check (`heldHandTopPx`, two rows) and replays do not follow it.
+- **A river can hold more than 19 tiles** (claims skip other seats' draws; 22
+  is reachable). On portrait an eighth tile in the last row would leave the
+  zoom's frame, so that row alone shrinks to the width of seven
+  (`layout.riverLastRowFit`). Desktop and landscape keep extending it.
 - **Lobby fold snaps to a row** (`hud/LobbyGlass.useFoldSnap`,
   `data-lobby-row` on seat cards and bot-skill rows): when the portrait
   panel overflows and a row straddles the scroll region's bottom edge at
@@ -593,3 +623,45 @@ before touching anything under `apps/client/src/three/`.
   (σ 0.24, 11 % at the edges) showed as two end pools whatever the
   opacity; the quad's extent is unchanged (tiles' back edge → rail
   foot), only its edges carry more of the light.
+- **Portrait's zoom has a ground behind the header and the tray**
+  (`header-ground`, `tray-ground`). It comes with the tap and stays on the
+  way back until the far rail is below the names (`tableUnderHud`). Only
+  the zoom sets it: a short phone's far rail rests exactly on the header's
+  edge (84 px), so a plain comparison there would blink.
+- **Portrait's lower band is 152 px under the hand on every phone**
+  (`portraitMetrics`): gap 8 (the rack's lip takes 6), tray 84, gap 4,
+  footer 44, pad 12. The tray's height is the tallest thing it ever holds,
+  kong buttons over the coach's line (44 + 4 + 36), so nothing in it may
+  grow and the hand never moves. At rest it is one row of two equal cells
+  (`tray-row`): the last discard and the turn, mirrored for a left thumb.
+  Data there is plain text. Solid gold means the next move, and there is
+  one such control at a time: Draw is in the tray, or with the one-thumb
+  controls when those are on.
+- **A tall phone looks down at 74°, not 70°** (`PORTRAIT_ELEV_TALL_DEG`).
+  Its table is as wide as the screen, so height the HUD gives up cannot
+  make the tiles wider. The steeper view turns some of it into taller
+  faces: a far discard is 5 % taller (21.6 × 26.5 px at 390×844), and
+  the rest is felt. The pitch eases in over the first
+  `PORTRAIT_ELEV_EASE_PX` of spare height, so no size sits on a step.
+  Large safe areas leave less (390×844 with 47 + 34 px stays at 70°), and
+  short phones are below 70° as before. Past 74° the far rail rises into
+  the toast slot. The frame grew from ±11.6 to ±11.75 with it, because
+  the nearest side meld was cut 1–3 px.
+- **Any discard reads in the tray without zooming** (`browseDiscards.ts`).
+  Hold or slide on the rivers, slide up from the tray's tile (14 px a
+  discard, newest first, and less only when the oldest would be out of
+  reach), or use the arrow keys on the river button. The
+  tray's tile, thrower and name change, and `browse-frame` goes round the
+  tile's face on the board. Letting go shows the newest again. A tap still
+  zooms: only a hold (400 ms) or a slide (over 12 px) swallows its click.
+  The choice is tied to the hand and its discards, so a bot's draw leaves
+  it alone and a new or claimed discard ends it in the same render. The
+  pointer is captured on the way down, and a child's bubbling
+  `lostpointercapture` is ignored. It is off whenever the tray
+  shows something else (a call, the coach, a lesson, a result, the deal).
+  A press picks from the tiles' faces, not their boxes: a box takes in the
+  tile's side, which on a short phone lies over the next tile's face, so
+  the tile shown would not let go. The faces are projected when a press
+  first asks and kept until `reproject` sees something move. Otherwise only
+  the framed tile's face is, when it is chosen and while the camera moves,
+  so the loop still sleeps at rest.

@@ -26,10 +26,12 @@ import {
   PORTRAIT_DICE_REGULAR_H,
   PORTRAIT_ELEV_DEG,
   PORTRAIT_ELEV_MIN_DEG,
+  PORTRAIT_ELEV_TALL_DEG,
   PORTRAIT_FAR_RAIL_GAP,
   PORTRAIT_FAR_RAIL_POINT,
   PORTRAIT_RIVER_SCALE,
   PORTRAIT_STRIP_H,
+  PORTRAIT_STRIP_PAD,
   PORTRAIT_STRIP_TOP,
   PORTRAIT_X_HALF,
   portraitCameraAnchored,
@@ -75,6 +77,8 @@ import {
   riverZ0,
   SHELF_GAP,
   SHELF_MARGIN,
+  SIDE_MELD_SCALE_PORTRAIT,
+  SIDE_SEAT_OUT_PORTRAIT,
   STAND_Y,
   WALL_D,
   ZOOM_BLOCK_PAD,
@@ -103,19 +107,27 @@ describe('classifyViewport', () => {
     expect(classifyViewport(834, 1194)).toBe('desktop');
     expect(cameraFor(1440, 900)).toBe(TABLE_CAMERA.desktop);
     expect(cameraFor(915, 412)).toBe(TABLE_CAMERA['phone-landscape']);
-    // Portrait keeps the centred fit's scale + elevation and only pans
-    // (toward +z: table up) to pin the far rail under the seat strip.
+    // Portrait keeps the centred fit's scale + elevation and only pans, to
+    // leave the far rail room for a toast and the hand its least apron.
     const fit = portraitCameraFor(
       360,
       800,
       PORTRAIT_BAND_TOP,
       heldHandTopPx(360, 800) - PORTRAIT_BAND_GAP,
+      undefined,
+      portraitElevationFor(360, 800),
     );
     const got = cameraFor(360, 800);
     expect(got.fov).toBe(fit.fov);
     expect(got.position[1]).toBeCloseTo(fit.position[1], 6);
     expect(got.position[2] - got.target[2]).toBeCloseTo(fit.position[2] - fit.target[2], 6);
-    expect(got.target[2]).toBeGreaterThanOrEqual(fit.target[2] - 1e-6);
+    expect(projectPreset(got, 360, 800, [0, 0, FELT_HALF + RAIL_WIDTH]).y).toBeCloseTo(
+      heldHandTopPx(360, 800) - PORTRAIT_BAND_GAP - PORTRAIT_APRON_MIN,
+      1,
+    );
+    expect(projectPreset(got, 360, 800, PORTRAIT_FAR_RAIL_POINT).y).toBeGreaterThan(
+      PORTRAIT_BAND_TOP + 30,
+    );
   });
 });
 
@@ -257,13 +269,14 @@ describe('heldHandFrameFor', () => {
       expect(px(0, 0, 0).y).toBeGreaterThan(bandTop);
       expect(px(0, 0, 0).y).toBeLessThan(centreY + 40);
       // The near rail's bottom edge stays clear of the held hand, and on
-      // the reference phone the apron between them is a deliberate
-      // 24–44 px (contact shadow + breathing room), not a void band.
+      // the reference phone the apron between them stays in proportion with
+      // the felt over the far rail: its table is as wide as the screen, so
+      // height the HUD gives up is shared between the two.
       expect(nearRailBottom).toBeLessThan(bandBottom);
       if (w === 412) {
         const apron = heldHandTopPx(w, h) - nearRailBottom;
         expect(apron).toBeGreaterThanOrEqual(24);
-        expect(apron).toBeLessThanOrEqual(44);
+        expect(apron).toBeLessThanOrEqual(48);
       }
       // Far row below the seat strip, near row above the held hand.
       expect(px(0, 0, -HAND_Z - 0.7).y).toBeGreaterThan(bandTop);
@@ -309,11 +322,12 @@ describe('heldHandFrameFor', () => {
         preset.position[2] - preset.target[2],
       );
       expect((elev * 180) / Math.PI).toBeCloseTo(ZOOM_ELEV_DEG, 4);
-      // The far river's last row sits just under the zoom header (its top
-      // face a px or two higher than its felt edge, never under the glass
-      // by more than the gap), the far seat's rack behind the glass.
+      // The faces of the far river's last row sit just under the zoom
+      // header, the far seat's rack behind it.
       expect(Math.abs(px(...ZOOM_FAR_RIVER_POINT).y - ZOOM_FAR_RIVER_Y)).toBeLessThan(1);
-      expect(px(0, TILE_D, -farEdge).y).toBeGreaterThan(ZOOM_HEADER_BOTTOM - 3);
+      expect(px(0, TILE_D * PORTRAIT_RIVER_SCALE, -farEdge).y).toBeGreaterThan(
+        ZOOM_HEADER_BOTTOM + 3,
+      );
       expect(px(0, TILE_H, -HAND_Z).y).toBeLessThan(ZOOM_HEADER_BOTTOM - 20);
       // The near river's last row clears the held hand's band.
       const bandBottom = heldHandTopPx(w, h) - PORTRAIT_BAND_GAP;
@@ -350,8 +364,11 @@ describe('heldHandFrameFor', () => {
       PORTRAIT_RIVER_SCALE;
     expect(tile(tall.preset)).toBeGreaterThanOrEqual(32);
     expect(tile(tall.preset) / tile(cameraFor(412, 915))).toBeGreaterThanOrEqual(1.4);
-    // Header geometry the solve assumes matches the shell's zoom bar.
-    expect(ZOOM_HEADER_BOTTOM).toBe(PORTRAIT_STRIP_TOP + PORTRAIT_STRIP_H + 6);
+    // Header geometry the solve assumes matches the shell's zoom bar: the
+    // whole 84 px chrome band and nothing of the table band.
+    expect(PORTRAIT_BAND_TOP).toBe(84);
+    expect(PORTRAIT_STRIP_TOP + PORTRAIT_STRIP_H + PORTRAIT_STRIP_PAD).toBe(PORTRAIT_BAND_TOP);
+    expect(ZOOM_HEADER_BOTTOM).toBe(PORTRAIT_BAND_TOP);
     expect(ZOOM_FAR_RIVER_Y).toBe(ZOOM_HEADER_BOTTOM + ZOOM_FAR_RIVER_GAP);
   });
   test('landscape: 44 px hand tiles above the footer, far side ≥ 8 px under the chrome row', () => {
@@ -504,26 +521,29 @@ describe('short phones (a phone in a browser)', () => {
       return { x: (p.x * 0.5 + 0.5) * w, y: (-p.y * 0.5 + 0.5) * h };
     };
   };
-  test('HUD metrics taper from the tall to the short values and stay whole px', () => {
+  test('the hand tapers from the tall to the short values over the same HUD', () => {
     const tall = portraitMetrics(915);
     expect(tall).toEqual({
-      trayH: 96,
-      trayGap: 10,
+      trayH: 84,
+      trayGap: 8,
+      footGap: 4,
       heldBottom: HELD_BOTTOM_PX,
       rowGap: 0.55,
       tileMax: 68,
     });
+    expect(tall.heldBottom).toBe(12 + 44 + 4 + 84 + 8);
     const short = portraitMetrics(700);
-    expect(short.trayH).toBe(84);
-    expect(short.trayGap).toBe(8);
-    expect(short.heldBottom).toBe(12 + 44 + 8 + 84 + 8);
+    expect(short).toMatchObject({ trayH: 84, trayGap: 8, footGap: 4, heldBottom: 152 });
     expect(short.rowGap).toBeCloseTo(0.3, 6);
     expect(short.tileMax).toBe(46);
     expect(portraitMetrics(640)).toEqual(short);
     const mid = portraitMetrics(780);
-    expect(mid.trayH).toBeGreaterThan(84);
-    expect(mid.trayH).toBeLessThan(96);
-    expect(Number.isInteger(mid.trayH)).toBe(true);
+    expect(mid.heldBottom).toBe(152);
+    expect(mid.rowGap).toBeGreaterThan(0.3);
+    expect(mid.rowGap).toBeLessThan(0.55);
+    expect(mid.tileMax).toBeGreaterThan(46);
+    expect(mid.tileMax).toBeLessThan(68);
+    expect(Number.isInteger(mid.tileMax)).toBe(true);
     expect(portraitMetrics(Number.NaN)).toEqual(tall);
   });
   test('bottomInset raises heldBottom, heldHandTopPx, and heldHandFrameFor strictly above the notched-phone action tray', () => {
@@ -542,8 +562,8 @@ describe('short phones (a phone in a browser)', () => {
       expect(notched.heldBottom).toBe(base.heldBottom + bottomInset);
 
       // Action tray top edge (measured from viewport top) in Table3DShell:
-      // bottom = 12 + insets.bottom + 44 + trayGap, height = trayH.
-      const trayTopY = h - (12 + bottomInset + 44 + notched.trayGap + notched.trayH);
+      // bottom = 12 + insets.bottom + 44 + footGap, height = trayH.
+      const trayTopY = h - (12 + bottomInset + 44 + notched.footGap + notched.trayH);
       const heldBaselineY = h - notched.heldBottom;
       expect(heldBaselineY).toBe(trayTopY - notched.trayGap);
       expect(heldBaselineY).toBeLessThan(trayTopY);
@@ -566,7 +586,7 @@ describe('short phones (a phone in a browser)', () => {
     for (const [w, h] of [
       [412, 700],
       [360, 640],
-      [412, 780],
+      [412, 740],
     ] as const) {
       const preset = cameraFor(w, h);
       const p = px(preset, w, h);
@@ -613,9 +633,49 @@ describe('short phones (a phone in a browser)', () => {
     const p = px(cameraFor(412, 700), 412, 700);
     expect((p(1, 0.3, 0).x - p(0, 0.3, 0).x) * PORTRAIT_RIVER_SCALE).toBeGreaterThanOrEqual(18);
   });
-  test('the tall phone keeps the 70° width-bound view unchanged', () => {
-    expect(portraitElevationFor(412, 915)).toBe(PORTRAIT_ELEV_DEG);
-    expect(portraitElevationFor(430, 932)).toBe(PORTRAIT_ELEV_DEG);
+  test('a tall phone spends its spare height on a steeper view, without a step', () => {
+    for (const [w, h] of [
+      [360, 800],
+      [390, 844],
+      [412, 915],
+      [430, 932],
+    ] as const)
+      expect(portraitElevationFor(w, h)).toBeCloseTo(PORTRAIT_ELEV_TALL_DEG, 6);
+    // Well short of the zoom's plan view, so the walls still show their fronts.
+    expect(PORTRAIT_ELEV_TALL_DEG).toBeLessThanOrEqual(ZOOM_ELEV_DEG - 10);
+    // Where the table fills the band nothing is spare.
+    expect(portraitElevationFor(412, 780)).toBeCloseTo(PORTRAIT_ELEV_DEG, 6);
+    // It eases in: a px of height is never more than a fraction of a degree.
+    let last = portraitElevationFor(412, 780);
+    for (let h = 781; h <= 915; h++) {
+      const elev = portraitElevationFor(412, h);
+      expect(elev, `412×${h}`).toBeGreaterThanOrEqual(last - 1e-6);
+      expect(elev - last, `412×${h}`).toBeLessThan(0.25);
+      last = elev;
+    }
+    // A far discard is larger than the resting 70° view drew it (26.7 px).
+    const p = px(cameraFor(412, 915), 412, 915);
+    const far = -(riverMetrics(PORTRAIT_RIVER_SCALE).farEdge - (TILE_H / 2) * PORTRAIT_RIVER_SCALE);
+    const half = (TILE_H / 2) * PORTRAIT_RIVER_SCALE;
+    expect(p(0, 0.95, far + half).y - p(0, 0.95, far - half).y).toBeGreaterThan(27.5);
+  });
+  test('a tall phone keeps a side seat’s flat melds on screen, corner and all', () => {
+    const outer = MELD_Z + SIDE_SEAT_OUT_PORTRAIT + (TILE_H / 2) * SIDE_MELD_SCALE_PORTRAIT;
+    for (const [w, h] of [
+      [360, 800],
+      [390, 844],
+      [412, 915],
+      [430, 932],
+    ] as const) {
+      const p = px(cameraFor(w, h), w, h);
+      const top = TILE_D * SIDE_MELD_SCALE_PORTRAIT;
+      // Four melds reach this far down the table's side. The tile's box may
+      // touch the edge; its corner is rounded inside that.
+      expect(p(outer, top, 9.3).x, `${w}×${h}`).toBeLessThanOrEqual(w + 0.5);
+      expect(p(-outer, top, 9.3).x, `${w}×${h}`).toBeGreaterThanOrEqual(-0.5);
+    }
+  });
+  test('the tall phone holds the hand at its full size', () => {
     expect(heldHandTilePx(412, 915)).toBeCloseTo(heldHandTilePx(412), 6);
     expect(heldHandTopPx(412, 915)).toBeCloseTo(
       915 - HELD_BOTTOM_PX - (2 * TILE_H + 0.55) * heldHandTilePx(412),
@@ -722,9 +782,15 @@ describe('river zoom block — the rows present (round-5: three empty rows frame
     expect(a.far).toBeCloseTo(b.far, 9);
     expect(a.near).toBeCloseTo(b.near, 9);
   };
-  test('full rivers are the reserved block; an overflow never grows past it', () => {
+  test('full rivers are the reserved block; only the right seat’s 19th tile reaches past it', () => {
     close(riverZoomBlock([18, 18, 18, 18], 0), ZOOM_BLOCK_RESERVED);
-    close(riverZoomBlock([21, 19, 20, 18], 1), ZOOM_BLOCK_RESERVED);
+    close(riverZoomBlock([21, 19, 18, 20], 1), ZOOM_BLOCK_RESERVED);
+    // Its row runs along the far edge: the frame takes in the seventh tile, and
+    // no more after that (`layout.riverLastRowFit`).
+    const far = m.rightEdge + m.pitchX;
+    for (const n of [19, 20, 24])
+      close(riverZoomBlock([21, 19, n, 18], 1), { ...ZOOM_BLOCK_RESERVED, far });
+    expect(far - ZOOM_BLOCK_RESERVED.far).toBeLessThan(0.15);
     expect(ZOOM_BLOCK_RESERVED.xHalf).toBe(ZOOM_X_HALF_MIN);
     expect(ZOOM_BLOCK_RESERVED.near).toBeCloseTo(m.farEdge, 9);
     expect(ZOOM_BLOCK_RESERVED.far).toBeCloseTo(m.farEdge, 9);
@@ -782,6 +848,39 @@ describe('river zoom block — the rows present (round-5: three empty rows frame
     const mixed = growZoomBlock(riverZoomBlock([7, 0, 0, 0], 0), riverZoomBlock([0, 0, 7, 0], 0));
     expect(mixed.near).toBeCloseTo(m.farEdge, 9);
     expect(mixed.far).toBeCloseTo(m.farEdge, 9);
+  });
+  test('a claim from the left river moves neither the meld shelf nor the frame', () => {
+    const three = 3 * 3.42 + 2 * 0.3;
+    const at = (counts: number[]) => fitZoomBlockToShelf(riverZoomBlock(counts, 0), three);
+    const before = growZoomBlock(null, at([5, 5, 5, 5]));
+    // The left seat's fifth discard is claimed, then its place is filled again.
+    const claimed = growZoomBlock(before, at([5, 5, 5, 4]));
+    expect(claimed).toBe(before);
+    expect(growZoomBlock(claimed, at([5, 5, 5, 5]))).toBe(before);
+    expect(zoomMeldShelf(S, three, claimed)).toEqual(zoomMeldShelf(S, three, before));
+    // A longer left river moves both outward only, whatever else changes.
+    let block = before;
+    let shelf = zoomMeldShelf(S, three, block);
+    for (const counts of [
+      [5, 5, 5, 6],
+      [6, 6, 6, 6],
+      [5, 6, 6, 7],
+      [7, 6, 7, 6],
+      [13, 12, 12, 12],
+    ]) {
+      const next = growZoomBlock(block, at(counts));
+      const moved = zoomMeldShelf(S, three, next);
+      expect(moved.z).toBeGreaterThanOrEqual(shelf.z - 1e-9);
+      for (const [w, h] of [
+        [412, 700],
+        [412, 915],
+      ] as const)
+        expect(riverZoomFrameFor(w, h, 0, moved.depth, next).xHalf).toBeGreaterThanOrEqual(
+          riverZoomFrameFor(w, h, 0, shelf.depth, block).xHalf - 1e-6,
+        );
+      block = next;
+      shelf = moved;
+    }
   });
   test('the frame anchors the fitted block: far edge under the header, tighter than the reserved frame', () => {
     const block = riverZoomBlock([6, 6, 6, 6], 0);
@@ -885,6 +984,43 @@ describe('river zoom block — the rows present (round-5: three empty rows frame
       expect(shelfTop - rowBottom).toBeLessThanOrEqual(8);
     }
   });
+  test('whole tiles on the meld shelf, turned ones too, stay close under the own river and clear of the hand', () => {
+    const width = 2 * 3.42 + 0.3;
+    const m = riverMetrics(S);
+    for (const [w, h, most] of [
+      [320, 568, 11],
+      [360, 640, 11],
+      [390, 664, 11],
+      [412, 700, 11],
+      [390, 844, 13],
+      [412, 915, 13],
+      [430, 932, 13],
+    ] as const) {
+      for (const own of [4, 12, 18]) {
+        const block = fitZoomBlockToShelf(riverZoomBlock([own, 4, 4, 4], 0), width);
+        const shelf = zoomMeldShelf(S, width, block);
+        const { preset } = riverZoomFrameFor(w, h, 0, shelf.depth, block);
+        const p = px(preset, w, h);
+        /** Screen top and bottom of a flat tile's whole box. */
+        const span = (x: number, z: number, halfX: number, halfZ: number, scale: number) => {
+          const ys = [-halfX, halfX].flatMap((dx) =>
+            [-halfZ, halfZ].flatMap((dz) =>
+              [0, TILE_D].map((y) => p(x + dx * scale, y * scale, z + dz * scale).y),
+            ),
+          );
+          return { top: Math.min(...ys), bottom: Math.max(...ys) };
+        };
+        const riverRow = Math.ceil(own / 6) - 1;
+        const river = span(m.shift, riverZ0(S) + riverRow * m.pitchZ, TILE_W / 2, TILE_H / 2, S);
+        const upright = span(shelf.right - 1, shelf.z, TILE_W / 2, TILE_H / 2, shelf.scale);
+        const turned = span(shelf.right - 1, shelf.z, TILE_H / 2, TILE_W / 2, shelf.scale);
+        const label = `${w}×${h}, ${own} own discards`;
+        expect(upright.top - river.bottom, label).toBeGreaterThan(1);
+        expect(turned.top - river.bottom, label).toBeLessThanOrEqual(most);
+        expect(heldHandTopPx(w, h) - upright.bottom, label).toBeGreaterThanOrEqual(8);
+      }
+    }
+  });
 });
 
 describe('short-phone opening-dice step', () => {
@@ -899,7 +1035,7 @@ describe('short-phone opening-dice step', () => {
     expect(portraitDiceBandShort(412, 915, 59, 34)).toBe(true);
     // entryHelpers.web forwards optional topInset to portraitDiceBandShort.
     expect(entryPortraitDiceBandShort?.(412, 915)).toBe(false);
-    expect(entryPortraitDiceBandShort?.(412, 915, 60)).toBe(true);
+    expect(entryPortraitDiceBandShort?.(412, 915, 80)).toBe(true);
     expect(entryPortraitDiceBandShort?.(1280, 720, 60)).toBeNull();
   });
   test('the dice card + lesson card pair is centred in the band under the strip', () => {
@@ -914,9 +1050,9 @@ describe('short-phone opening-dice step', () => {
     expect(Math.abs(above - below)).toBeLessThanOrEqual(1);
     // The measured card height replaces the estimate.
     expect(portraitDiceLessonTop(412, 700, 0, portraitDiceDenseH(412) + 20)).toBe(top - 10);
-    // A 360×640 phone's band is filled by the pair: the card stays 4 px
+    // A 320×568 phone's band is filled by the pair: the card stays 4 px
     // under the strip (the round-6 pinned-top layout).
-    expect(portraitDiceLessonTop(360, 640)).toBe(strip + 4);
+    expect(portraitDiceLessonTop(320, 568)).toBe(strip + 4);
     // The device inset moves the strip and the card with it.
     expect(portraitDiceLessonTop(412, 700, 24)).toBe(top + 12);
   });

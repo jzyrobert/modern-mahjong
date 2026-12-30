@@ -85,6 +85,8 @@ interface PortraitShellProps {
   onSelectTile?: ((id: number) => void) | undefined;
   /** Puts the player's controls under the hand, on this side. */
   thumbSide?: ThumbSide | null | undefined;
+  /** Draws from the turn badge as well, whenever the tile to draw can be tapped. */
+  onDraw?: (() => void) | undefined;
   /** Sends the coach's bar away; `null` while the coach has nothing to say. */
   dismissCoach: (() => void) | null;
   readyWaits: readonly MTile[];
@@ -140,6 +142,7 @@ export function PortraitShell({
   selectedTileId = null,
   onSelectTile,
   thumbSide = null,
+  onDraw,
   dismissCoach,
   readyWaits,
   sortMode,
@@ -475,7 +478,14 @@ export function PortraitShell({
                   shares the row with the slim SortPicker on a 393-px
                   portrait viewport without wrapping. */}
               {myTurn ? (
-                <YourTurnBadge needsDraw={needsDraw} compact stacked={stackedTurn} />
+                <YourTurnBadge
+                  needsDraw={needsDraw}
+                  compact
+                  stacked={stackedTurn}
+                  onDraw={onDraw}
+                  // The ready badge and the coach's bar stand 4 px above.
+                  tight={(readyWaits.length > 0 && !readyBySort) || dismissCoach !== null}
+                />
               ) : null}
             </View>
             <View style={{ marginLeft: 'auto' }}>

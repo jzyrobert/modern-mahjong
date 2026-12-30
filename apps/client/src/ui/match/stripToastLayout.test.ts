@@ -5,17 +5,17 @@ describe('stripToastLayout', () => {
   it('reserves wind-disc clearance on narrow <= 380px portrait phones when parked in strip', () => {
     const small = computeStripToastLayout(360, true);
     expect(small.compact).toBe(true);
-    // Left disc (12..35) + 4px gap + far disc (39..62) stays clear of insetLeft (66).
+    // Left marker (12..32) + 4px gap + far marker (36..56) stays clear of insetLeft (66).
     expect(small.insetLeft).toBeGreaterThanOrEqual(66);
-    // Right disc (325..348) stays clear of 360 - insetRight (320).
+    // Right marker (328..348) stays clear of 360 - insetRight (320).
     expect(360 - small.insetRight).toBeLessThanOrEqual(322);
     // Remaining span still comfortably holds the compact claim toast.
     expect(360 - small.insetLeft - small.insetRight).toBeGreaterThanOrEqual(240);
   });
 
-  it('keeps wider phones (412px) and non-strip toasts at full width / non-compact', () => {
+  it('gives wider phones (412px) no insets, and a toast outside the strip its full size', () => {
     expect(computeStripToastLayout(412, true)).toEqual({
-      compact: false,
+      compact: true,
       insetLeft: 0,
       insetRight: 0,
     });

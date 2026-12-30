@@ -11,6 +11,7 @@ import {
 } from '../../../ui/match/selfDrawChoices';
 import { GLASS, GlassButton, glassStyle } from '../../../ui/match/tableGlass';
 import type { ThumbSide } from '../../../ui/match/thumbHelpers';
+import { MENU } from '../../../ui/menu/palette';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
 
 const SORT_OPTIONS: readonly SortMode[] = ['suit', 'num', 'manual'];
@@ -21,22 +22,43 @@ interface SortSegmentProps {
   compact: boolean;
   /** Landscape footer: 30 px segments so the control stays ≤ 38 px tall. */
   dense?: boolean | undefined;
+  /** The upright phone's footer: 44 px segments on a plain fill, without gold. */
+  quiet?: boolean | undefined;
 }
 
 /** Glass segmented sort picker — same labels + a11y as `SortPicker`. */
-export function SortSegment({ mode, onChange, compact, dense = false }: SortSegmentProps) {
+export function SortSegment({
+  mode,
+  onChange,
+  compact,
+  dense = false,
+  quiet = false,
+}: SortSegmentProps) {
   const { m } = useI18n();
   return (
     <fieldset
       aria-label={m.sortMode}
-      style={glassStyle({
-        display: 'inline-flex',
-        padding: 3,
-        margin: 0,
-        borderRadius: 12,
-        gap: 2,
-        pointerEvents: 'auto',
-      })}
+      style={
+        quiet
+          ? {
+              display: 'inline-flex',
+              padding: 0,
+              margin: 0,
+              border: 0,
+              minWidth: 0,
+              borderRadius: 12,
+              background: MENU.fill,
+              pointerEvents: 'auto',
+            }
+          : glassStyle({
+              display: 'inline-flex',
+              padding: 3,
+              margin: 0,
+              borderRadius: 12,
+              gap: 2,
+              pointerEvents: 'auto',
+            })
+      }
     >
       {SORT_OPTIONS.map((o) => {
         const active = mode === o;
@@ -47,20 +69,26 @@ export function SortSegment({ mode, onChange, compact, dense = false }: SortSegm
             aria-label={m.sortBy(m.sort[o])}
             aria-pressed={active}
             onClick={() => onChange(o)}
-            className="mj-glass-btn"
+            className={quiet ? 'mj-quiet-btn' : 'mj-glass-btn'}
             style={{
               appearance: 'none',
               border: 0,
               cursor: 'pointer',
-              borderRadius: 9,
-              padding: compact ? '0 9px' : '0 13px',
-              minHeight: dense ? 30 : compact ? 32 : 38,
+              borderRadius: quiet ? 12 : 9,
+              padding: quiet ? '0 8px' : compact ? '0 9px' : '0 13px',
+              minWidth: quiet ? 44 : undefined,
+              minHeight: quiet ? 44 : dense ? 30 : compact ? 32 : 38,
               fontFamily: GLASS.font,
               fontSize: dense || compact ? 12 : 13,
               fontWeight: 650,
               letterSpacing: 0.1,
-              color: active ? GLASS.goldInk : GLASS.text2,
-              background: active ? GLASS.gold : 'transparent',
+              color: active ? (quiet ? GLASS.text : GLASS.goldInk) : GLASS.text2,
+              // The class of the quiet ones fills them under a finger.
+              ...(quiet
+                ? active
+                  ? { background: MENU.hairline }
+                  : null
+                : { background: active ? GLASS.gold : 'transparent' }),
               transition: 'background 160ms ease-out, color 160ms ease-out',
             }}
           >
@@ -101,6 +129,8 @@ interface ReadyBadgeCtaProps {
   dense?: boolean | undefined;
   /** Number of waits instead of their tiles. */
   countOnly?: boolean | undefined;
+  /** The upright phone's: 44 px tall, without a glow. */
+  quiet?: boolean | undefined;
 }
 
 /**
@@ -115,6 +145,7 @@ export function ReadyBadgeCta({
   compact,
   dense = false,
   countOnly = false,
+  quiet = false,
 }: ReadyBadgeCtaProps) {
   if (waits.length === 0) return null;
   return (
@@ -123,6 +154,7 @@ export function ReadyBadgeCta({
         <ReadyHandBadge
           waits={waits}
           countOnly={countOnly}
+          quiet={quiet}
           {...(dense
             ? { tileWidth: 18, tileHeight: 25, dense: true }
             : compact
@@ -161,7 +193,7 @@ export function ActionCtas(p: ActionCtasProps) {
     <GlassButton
       key={choice.key}
       kind="primary"
-      minHeight={compact && !low ? 40 : 44}
+      minHeight={compact && !tray ? 40 : 44}
       onClick={() => p.onAction(choice.action)}
       {...(low
         ? {
@@ -239,6 +271,8 @@ interface ActionRowProps extends ActionCtasProps {
   style?: CSSProperties | undefined;
   /** Landscape: 30 px sort segments (footer ≤ 40 px). */
   dense?: boolean | undefined;
+  /** Portrait: the plain 44 px sort segments. */
+  quiet?: boolean | undefined;
   /**
    * `'end'` pins the sort control to the row's right edge and reserves
    * a centred slot for `centre` (desktop's claim strip); `'auto'` keeps
@@ -288,6 +322,7 @@ export function ActionRow(props: ActionRowProps) {
     ctasExternal,
     style,
     dense = false,
+    quiet = false,
     sortAlign = 'auto',
     centre,
     centreFills = false,
@@ -297,7 +332,13 @@ export function ActionRow(props: ActionRowProps) {
     showSort = true,
   } = props;
   const sort = (
-    <SortSegment mode={sortMode} onChange={onSortModeChange} compact={compact} dense={dense} />
+    <SortSegment
+      mode={sortMode}
+      onChange={onSortModeChange}
+      compact={compact}
+      dense={dense}
+      quiet={quiet}
+    />
   );
   // Desktop: the CTAs take the footer's centred slot whenever the claim
   // strip is not in it, level with the sort control, instead of a row

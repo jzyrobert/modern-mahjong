@@ -2,6 +2,9 @@ import type { CSSProperties } from 'react';
 import { useI18n } from '../../../i18n';
 import { GLASS, glassStyle } from '../../../ui/match/tableGlass';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
+import { HIDDEN_TEXT } from './HitTargets';
+import { twoLines } from './TableChip';
+import { TRAY_DRAW_MAX_W, TrayDrawButton, trayTimeStyle } from './TrayDrawButton';
 
 export interface TurnChipProps {
   /** It is the user's turn (draw or discard). */
@@ -18,22 +21,48 @@ export interface TurnChipProps {
   claimsOpen: boolean;
   style?: CSSProperties | undefined;
   /**
-   * `default` — the portrait tray pill (40 px). `large` — the desktop
+   * `tray` — its half of portrait's action tray. `large` — the desktop
    * footer cue (48 px, 13 px label). `dense` — the phone-landscape
    * footer (34 px) beside the 30 px sort segments.
    */
-  size?: 'default' | 'large' | 'dense' | undefined;
+  size: 'tray' | 'large' | 'dense';
+  /** Tray: a ready-hand badge is over it, which leaves 36 px for the turn and its time. */
+  low?: boolean | undefined;
 }
 
 /**
- * The portrait action tray's idle occupant: one glass pill that says
- * whose move it is. The user's turn is gold (pulsing dot, `Your turn ·
- * draw / discard`, the countdown when a timer is armed — this is the
- * `turn-countdown` tutorial target on phones, where the status pill in
- * the chrome row carries only the wind and the wall count); an
- * opponent's turn shows their seat colour and name; a claim window says
- * so. The tray swaps this for the claim strip / declare CTAs when the
- * player has a call, so the slot under the hand is never empty.
+ * `Your turn · draw` in a cell that may be too narrow for it. The dot is
+ * painted on the space where the line breaks, and a browser drops the space at
+ * the end of a line, so the dot goes with it. As text it is always there.
+ */
+function TurnWords({ text }: { text: string }) {
+  const [turn, ...rest] = text.split(' · ');
+  if (rest.length === 0) return text;
+  return (
+    <>
+      {turn}
+      <span style={HIDDEN_TEXT}> ·</span>
+      <span
+        data-testid="turn-dot"
+        style={{
+          wordSpacing: 6,
+          background: 'radial-gradient(circle, currentColor 1.1px, transparent 1.6px)',
+        }}
+      >
+        {' '}
+      </span>
+      {rest.join(' · ')}
+    </>
+  );
+}
+
+/**
+ * Whose move it is: `Your turn · draw / discard` with the countdown when a
+ * timer is armed (the `turn-countdown` tutorial target), an opponent's name
+ * with their seat colour, or a claim window. It is the Draw button too while
+ * the player is to draw. In portrait's tray only that button is gold: a status
+ * there is plain text beside the last discard, without a ground or a rim. The
+ * tray swaps it for the claim strip / declare CTAs when the player has a call.
  */
 export function TurnChip({
   isMyTurn,
@@ -44,23 +73,100 @@ export function TurnChip({
   activeColour,
   claimsOpen,
   style,
-  size = 'default',
+  size,
+  low = false,
 }: TurnChipProps) {
   const { m } = useI18n();
-  const minHeight = size === 'large' ? 48 : size === 'dense' ? 34 : 40;
-  const fontSize = size === 'large' ? 14 : size === 'dense' ? 11.5 : 13;
-  const label = isMyTurn
-    ? [
-        needsDraw ? m.yourTurnDraw : m.yourTurnDiscard,
-        ...(turnCountdown === null ? [] : [m.countdown(turnCountdown)]),
-      ].join(' · ')
+  const minHeight = size === 'large' ? 48 : 34;
+  const fontSize = size === 'large' ? 14 : 11.5;
+  const time = isMyTurn && turnCountdown !== null ? m.countdown(turnCountdown) : null;
+  const text = isMyTurn
+    ? needsDraw
+      ? m.yourTurnDraw
+      : m.yourTurnDiscard
     : claimsOpen
       ? m.claimWindow
       : activeName
         ? m.turnOf(activeName)
         : m.between;
+  const label = time === null ? text : `${text} · ${time}`;
   const dot = isMyTurn ? GLASS.gold : claimsOpen ? '#f0a08e' : (activeColour ?? GLASS.text2);
   const draw = isMyTurn && needsDraw && !claimsOpen ? onDraw : undefined;
+  const spoken =
+    isMyTurn && !draw
+      ? turnCountdown !== null
+        ? m.yourTurnLeft(turnCountdown)
+        : m.yourTurn
+      : label;
+  if (size === 'tray') {
+    if (draw) {
+      return (
+        <TutorialTarget id="turn-countdown" style={{ width: '100%', maxWidth: TRAY_DRAW_MAX_W }}>
+          <TrayDrawButton
+            testID="turn-chip"
+            label={spoken}
+            title={m.drawNextTile}
+            text={<TurnWords text={text} />}
+            time={time}
+            onDraw={draw}
+          />
+        </TutorialTarget>
+      );
+    }
+    const status = (
+      <div
+        data-testid="turn-chip"
+        aria-label={spoken}
+        style={{
+          display: 'flex',
+          alignItems: 'flex-start',
+          gap: 8,
+          minHeight: 36,
+          maxWidth: '100%',
+          fontFamily: GLASS.font,
+          color: GLASS.text,
+          pointerEvents: 'none',
+          ...style,
+        }}
+      >
+        <span
+          aria-hidden="true"
+          style={{
+            width: 8,
+            height: 8,
+            marginTop: 5,
+            borderRadius: 4,
+            flexShrink: 0,
+            background: claimsOpen ? GLASS.text2 : (activeColour ?? GLASS.text2),
+          }}
+        />
+        <span style={{ minWidth: 0 }}>
+          <span style={{ ...twoLines, fontSize: 14, lineHeight: '18px', fontWeight: 600 }}>
+            {isMyTurn ? <TurnWords text={text} /> : text}
+            {low && time !== null ? (
+              <>
+                {' '}
+                <span style={trayTimeStyle}>{time}</span>
+              </>
+            ) : null}
+          </span>
+          {!low && time !== null ? (
+            <>
+              {' '}
+              <span style={{ ...trayTimeStyle, display: 'block' }}>{time}</span>
+            </>
+          ) : null}
+        </span>
+      </div>
+    );
+    return isMyTurn ? (
+      <TutorialTarget id="turn-countdown" style={{ maxWidth: '100%' }}>
+        {status}
+      </TutorialTarget>
+    ) : (
+      status
+    );
+  }
   const Chip = draw ? 'button' : 'div';
   const chip = (
     <Chip
@@ -69,19 +175,12 @@ export function TurnChip({
       onClick={draw}
       title={draw ? m.drawNextTile : undefined}
       data-testid="turn-chip"
-      aria-label={
-        isMyTurn && !draw
-          ? turnCountdown !== null
-            ? m.yourTurnLeft(turnCountdown)
-            : m.yourTurn
-          : label
-      }
+      aria-label={spoken}
       style={glassStyle({
         display: 'inline-flex',
         alignItems: 'center',
         gap: size === 'dense' ? 7 : 9,
-        padding:
-          size === 'large' ? '0 22px 0 16px' : size === 'dense' ? '0 12px 0 10px' : '0 16px 0 12px',
+        padding: size === 'large' ? '0 22px 0 16px' : '0 12px 0 10px',
         minHeight,
         borderRadius: 999,
         border: isMyTurn ? '1px solid rgba(216,168,90,0.75)' : GLASS.border,

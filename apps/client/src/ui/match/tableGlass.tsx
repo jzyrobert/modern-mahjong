@@ -120,6 +120,20 @@ export const glassStyle = (extra?: CSSProperties): CSSProperties => {
   };
 };
 
+/**
+ * A plain button for the class `mj-quiet-btn`. The class owns the ground, so
+ * that hover, press and an open menu can fill it: keep `background` out of here.
+ */
+export const quietButtonStyle = (extra?: CSSProperties): CSSProperties => ({
+  appearance: 'none',
+  border: 0,
+  borderRadius: 12,
+  color: GLASS.text,
+  fontFamily: GLASS.font,
+  boxSizing: 'border-box',
+  ...extra,
+});
+
 export const labelStyle: CSSProperties = {
   fontSize: 11,
   textTransform: 'uppercase',
@@ -237,6 +251,10 @@ export function GlassButton({
 export const HUD_CSS = `
 .mj-glass-btn:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.05)}
 .mj-glass-btn:active:not(:disabled){transform:scale(0.97)}
+.mj-quiet-btn{background:transparent;transition:background-color 160ms ease-out}
+@media (hover:hover){.mj-quiet-btn:hover{background:${MENU.fill}}}
+.mj-quiet-btn[aria-expanded="true"]{background:${MENU.fillHi}}
+.mj-quiet-btn:active{background:${MENU.hairline}}
 .mj-hand-hit::before{content:"";position:absolute;inset:var(--mj-hit-inset,0);pointer-events:auto}
 .mj-hit:focus-visible{outline:2px solid ${MENU.goldHi};outline-offset:2px}
 .mj-hud-fade{animation:mjFade 200ms cubic-bezier(.2,.7,.2,1)}
@@ -248,6 +266,6 @@ export const HUD_CSS = `
 @keyframes mjStamp{0%{transform:rotate(-8deg) scale(1.24)}60%{transform:rotate(-8deg) scale(.94)}100%{transform:rotate(-8deg) scale(1)}}
 @media (prefers-reduced-motion: reduce){.mj-hud-fade,.mj-pulse,.mj-win-stamp{animation:none;transition:none}}
 [data-reduced-motion="true"] .mj-hud-fade,[data-reduced-motion="true"] .mj-pulse,[data-reduced-motion="true"] .mj-win-stamp{animation:none;transition:none}
-@media (prefers-reduced-motion: reduce){.mj-glass-btn{transition:none !important;transform:none !important}}
-[data-reduced-motion="true"] .mj-glass-btn{transition:none !important;transform:none !important}
+@media (prefers-reduced-motion: reduce){.mj-glass-btn,.mj-quiet-btn{transition:none !important;transform:none !important}}
+[data-reduced-motion="true"] .mj-glass-btn,[data-reduced-motion="true"] .mj-quiet-btn{transition:none !important;transform:none !important}
 `;

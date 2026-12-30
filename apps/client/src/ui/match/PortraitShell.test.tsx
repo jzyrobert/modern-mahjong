@@ -363,6 +363,28 @@ describe('PortraitShell 320x568 edge states (4 exposed melds, long names, locale
     },
   );
 
+  it('draws from the turn badge only when it is given the draw', async () => {
+    const { render } = openShell();
+    const badge = () => host.querySelector<HTMLElement>('[data-testid="turn-badge-draw"]');
+    const turn = { myTurn: true, needsDraw: true, hasClaimOption: false };
+    const onDraw = vi.fn();
+    await render(turn);
+    expect(badge()).toBeNull();
+    expect(host.textContent).toMatch(/your turn\s*draw/i);
+
+    await render({ ...turn, onDraw });
+    await act(async () => badge()!.click());
+    expect(onDraw).toHaveBeenCalledTimes(1);
+    // The tile to draw is the one stop for the keyboard.
+    expect(badge()!.getAttribute('tabindex')).toBe('-1');
+    expect(badge()!.getAttribute('role')).toBeNull();
+
+    await render({ ...turn, needsDraw: false, onDraw });
+    expect(badge()).toBeNull();
+    await render({ ...turn, thumbSide: 'right', onDraw });
+    expect(badge()).toBeNull();
+  });
+
   it('has the ready badge in place of the sort control on a short screen only', async () => {
     const { state, render } = openShell();
     const count = (selector: string) => host.querySelectorAll(selector).length;

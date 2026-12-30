@@ -24,6 +24,8 @@ interface ReplayFileActionsProps extends Omit<ReplayPlayerActions, 'onBack'> {
   buttonSize: number;
   /** Phones have no room for one button each, so a sheet lists them by name. */
   collapsed: boolean;
+  /** The collapsed button has no ground or rim (upright phone). */
+  flat?: boolean;
 }
 
 interface FileAction {
@@ -43,6 +45,7 @@ export function ReplayFileActions({
   onDelete,
   buttonSize,
   collapsed,
+  flat = false,
 }: ReplayFileActionsProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -90,6 +93,7 @@ export function ReplayFileActions({
           icon={<MoreIcon size={18} color={MENU.text2} />}
           onPress={() => setOpen(true)}
           size={buttonSize}
+          flat={flat}
           testID="replay-more"
         />
         <GlassSheet

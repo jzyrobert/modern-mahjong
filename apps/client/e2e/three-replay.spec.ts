@@ -182,11 +182,11 @@ test('phone: the 3D table mounts within budget under glass chrome', async ({ pag
   expect(snap.tiles.filter((t) => t.zone === 'meld').length).toBeGreaterThan(0);
 
   // The dock sits under the held hand with air between them: the hand's
-  // baseline is `heldBottom` (156 px at these heights) above the bottom,
+  // baseline is `heldBottom` (152 px at these heights) above the bottom,
   // and no dock text may come within 8 px of it.
   const dock = (await page.getByTestId('replay-dock').boundingBox())!;
   const ticker = (await page.getByTestId('replay-ticker').boundingBox())!;
-  const handBaseline = 700 - 156;
+  const handBaseline = 700 - 152;
   expect(dock.y).toBeGreaterThanOrEqual(handBaseline + 8);
   expect(ticker.y).toBeGreaterThanOrEqual(dock.y);
   expect(ticker.y + ticker.height).toBeLessThanOrEqual(dock.y + dock.height);
@@ -203,7 +203,7 @@ test('small phone: the dock clears the held hand and names survive the strip', a
   await openPlayer(page, '?frame=end');
   const dock = (await page.getByTestId('replay-dock').boundingBox())!;
   const ticker = (await page.getByTestId('replay-ticker').boundingBox())!;
-  expect(dock.y).toBeGreaterThanOrEqual(640 - 156 + 8);
+  expect(dock.y).toBeGreaterThanOrEqual(640 - 152 + 8);
   expect(ticker.y).toBeGreaterThanOrEqual(dock.y);
   expect(ticker.y + ticker.height).toBeLessThanOrEqual(dock.y + dock.height);
   // Every strip badge shows its full name (the result frame adds 莊 + a

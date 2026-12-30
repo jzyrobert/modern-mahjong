@@ -136,7 +136,7 @@ export function collectChromeRects({
     // candidates is a layout slot (the portrait action tray around the
     // turn / table chips, the footer's claim-float row), not a control a
     // card could bisect — its chips are scanned in their own right. The
-    // tray's 96 px otherwise counted as chrome the card had to clear whole,
+    // tray's height otherwise counted as chrome the card had to clear whole,
     // which no strip in the 146 px band under the hand could.
     if (control && !group && isLayoutSlot(el)) continue;
     let text: string | null = null;

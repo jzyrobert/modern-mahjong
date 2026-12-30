@@ -1,5 +1,4 @@
 import type { Tile as MTile } from '@mahjong/game-logic';
-import { useEffect, useRef } from 'react';
 import { Animated, Dimensions, Pressable, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
@@ -10,19 +9,13 @@ import { DRAW_ANCHOR_Y_RATIO } from './DrawTileOverlay';
 
 const TILE_W = 64;
 const TILE_H = 88;
-/** Max time the tap latch holds before auto-clearing. Picks up after a
- *  partyserver drop / network blip so the draw button isn't dead for
- *  the rest of the turn — generous enough that a normal engine
- *  round-trip (sub-second) lands first and the latch is reset via the
- *  `visible` flip without this fallback ever firing. */
-const TAP_LATCH_TIMEOUT_MS = 5000;
 
 interface MobileDrawCueProps {
   /** Next tile off the wall, rendered face-down inside the cue. When
    *  `null` the cue doesn't render — caller signals "not the user's
    *  draw turn" or "wall exhausted" by passing `null`. */
   tile: MTile | null;
-  /** Fires `{ t: 'draw', seat }` on the engine. */
+  /** Draws. Guarded against a second tap by the shell (`useDrawOnce`). */
   onPress: () => void;
 }
 
@@ -58,31 +51,6 @@ export function MobileDrawCue({ tile, onPress }: MobileDrawCueProps) {
   // `enabled` makes `usePulse`'s effect tear down the loop on hide
   // and start a fresh one on show.
   const pulse = usePulse({ enabled: visible, durationMs: PULSE_TEMPO.urgent });
-
-  // Latch the tap so a fast double-tap during the engine round-trip
-  // (between the user's first tap and the `drawAnimation` becoming
-  // non-null) doesn't submit a second `draw` action — solo's engine
-  // would reject it with a PHASE error and other transports vary.
-  // The cue is unmounted (`!visible`) once the round-trip lands, so
-  // the local ref is reset by the effect below whenever the cue
-  // becomes visible again for the next user turn.
-  //
-  // Safety valve: if the round-trip never lands (LAN server drop,
-  // partyserver restart mid-draw), the cue would stay visible
-  // indefinitely with the latch held — silently dead button, no
-  // recovery short of leaving the match. Clear the latch after a
-  // generous timeout so the user can retry if the server ever comes
-  // back. Solo's engine is synchronous so the timeout never fires there.
-  const tapInFlight = useRef(false);
-  const tapResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    if (visible) tapInFlight.current = false;
-  }, [visible]);
-  useEffect(() => {
-    return () => {
-      if (tapResetTimer.current !== null) clearTimeout(tapResetTimer.current);
-    };
-  }, []);
 
   if (!visible) return null;
 
@@ -125,16 +93,7 @@ export function MobileDrawCue({ tile, onPress }: MobileDrawCueProps) {
           equivalent wrap in `WallEdge.tsx` (DesktopShell). */}
       <TutorialTarget id="wall-draw">
         <Pressable
-          onPress={() => {
-            if (tapInFlight.current) return;
-            tapInFlight.current = true;
-            if (tapResetTimer.current !== null) clearTimeout(tapResetTimer.current);
-            tapResetTimer.current = setTimeout(() => {
-              tapInFlight.current = false;
-              tapResetTimer.current = null;
-            }, TAP_LATCH_TIMEOUT_MS);
-            onPress();
-          }}
+          onPress={onPress}
           testID="wall-draw-next"
           accessibilityLabel={m.drawNextTile}
           accessibilityRole="button"

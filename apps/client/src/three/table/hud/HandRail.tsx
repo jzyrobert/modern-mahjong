@@ -4,6 +4,7 @@ import { tileName } from '../../../i18n/tiles';
 import { GLASS, glassStyle } from '../../../ui/match/tableGlass';
 import { TileGlyph } from '../../../ui/TileGlyph';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
+import { TRAY_DRAW_MAX_W, TrayDrawButton } from './TrayDrawButton';
 
 /** Thumbnail size, CSS px (a 36 : 50 face). */
 export const RAIL_TILE_W = 24;
@@ -102,13 +103,36 @@ export function HandRail({ hand, drawnTileId, needsDraw, onShowHand, onDraw }: H
 /**
  * The gold Draw control the river zoom hosts in HUD while the wall's
  * next stack is off-frame (landscape: in the hand rail) or not laid out
- * (portrait: in the action tray beside the turn chip). Carries the
+ * (portrait: in the action tray, in the turn's place and at its size). Carries the
  * classic `wall-draw-next` id and the `wall-draw` tutorial anchor, so
  * the tutorial and the e2e suite keep their hook; `HitTargets` skips its
  * projected target (`wallHidden`) while one of these is mounted.
  */
-export function DrawPill({ onDraw }: { onDraw: React.MouseEventHandler<HTMLElement> }) {
+export function DrawPill({
+  onDraw,
+  tray = false,
+  turnCountdown = null,
+}: {
+  onDraw: React.MouseEventHandler<HTMLElement>;
+  tray?: boolean | undefined;
+  /** Tray: the time left, which nothing else there tells. */
+  turnCountdown?: number | null | undefined;
+}) {
   const { m } = useI18n();
+  if (tray) {
+    const time = turnCountdown === null ? null : m.countdown(turnCountdown);
+    return (
+      <TutorialTarget id="wall-draw" style={{ width: '100%', maxWidth: TRAY_DRAW_MAX_W }}>
+        <TrayDrawButton
+          testID="wall-draw-next"
+          label={time === null ? m.drawNextTile : `${m.drawNextTile} · ${time}`}
+          text={m.draw}
+          time={time}
+          onDraw={onDraw}
+        />
+      </TutorialTarget>
+    );
+  }
   return (
     <TutorialTarget id="wall-draw">
       <button

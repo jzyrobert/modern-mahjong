@@ -12,11 +12,13 @@ import {
   HELD_ROW_UNITS,
   type HeldHandFrame,
   type HeldRowFit,
+  heldRowSplit,
   OWN_HAND_Z,
   ownRowSpan,
   RAIL_H,
   RAIL_WIDTH,
   RIVER_COLS,
+  RIVER_LAST_ROW_MAX,
   RIVER_NEAR_EDGE,
   RIVER_ROWS,
   ROW_OVERHANG_FELT,
@@ -83,17 +85,20 @@ export const TABLE_CAMERA: Record<Exclude<ViewportClass, 'phone-portrait'>, Came
 
 // ─── Portrait (computed) ───────────────────────────────────────────
 /**
- * Half-width of the world the portrait camera frames edge to edge at
- * the *target* depth. The side seats' rows stand at |x| = HAND_Z and
- * their flat melds (in the rack line at MELD_Z) reach |x| ≈ 11.2; the
- * near half of the table projects ~4 % larger than the target plane at
- * this elevation, so 11.6 keeps a side meld's nearest corner a few px
- * inside the viewport while the wood rails still crop off-screen. Any
- * tighter and the left seat's melds clip (round-3 critique at 11.2);
- * the remaining band under the table is closed by the HUD tray instead
- * (see `PORTRAIT_TRAY_H`).
+ * Half-width of the table with its side seats: their rows stand at
+ * |x| = HAND_Z and their flat melds reach |x| ≈ 11.53. Every upright
+ * screen shows at least this much to each side.
  */
 export const PORTRAIT_X_HALF = 11.6;
+/**
+ * Half-width of the world the portrait camera frames edge to edge at the
+ * *target* depth. The near half of the table projects larger than that
+ * plane, so a frame of `PORTRAIT_X_HALF` cut 1–3 px off a side seat's
+ * nearest meld tile. This one keeps its box within half a px of the edge,
+ * and the tile's rounded corner inside it. The wood rails still crop
+ * off-screen.
+ */
+export const PORTRAIT_FRAME_X_HALF = 11.75;
 /**
  * Camera elevation, degrees. 70° (round-2: down from 76°) shows the
  * walls' front faces, the rail bevels and the side rows' tops-vs-sides
@@ -102,10 +107,24 @@ export const PORTRAIT_X_HALF = 11.6;
  * fit at both ends and river glyphs stay near face-on. The frame is
  * width-bound: the side seats' rows (|x| ≈ 11.6 at their near end) must
  * fit, which fixes the scale at ≈ 17 CSS px per unit on a 412 px phone
- * regardless of elevation — so the band above and below the table is
- * structural (toast slot above, lit apron + action tray below), not slack.
+ * regardless of elevation. `PORTRAIT_ELEV_TALL_DEG` takes over where that
+ * leaves height to spare.
  */
 export const PORTRAIT_ELEV_DEG = 70;
+/**
+ * Elevation on a phone whose band is taller than the table. The table is
+ * width-bound there, so a steeper view is the one way to spend that height
+ * on the tiles: a far discard gains 5 % of its height. The walls keep four
+ * fifths of the front face they show at 70°, and past this the far rail
+ * would rise into the toast slot at 390×844.
+ */
+export const PORTRAIT_ELEV_TALL_DEG = 74;
+/**
+ * Spare height, CSS px, at which the tall elevation is reached. It eases in
+ * from `PORTRAIT_ELEV_DEG`, so no phone size sits on a step; the 4° use up
+ * about a third of this.
+ */
+const PORTRAIT_ELEV_EASE_PX = 40;
 /**
  * Lowest elevation the portrait camera drops to on short phones. A phone
  * *in a browser* (1080×1830 device px once the address bar and system
@@ -144,32 +163,40 @@ export const PORTRAIT_RIVER_SCALE = 1.36;
  * (apron) instead of ~100 / ~80 px.
  */
 export const PORTRAIT_BAND_BIAS = 0.485;
+/** Top of the chrome row on portrait, CSS px under the device inset. */
+export const PORTRAIT_CHROME_TOP = 4;
+/** Height of the chrome row on portrait: one full touch target. */
+export const PORTRAIT_CHROME_H = 44;
 /**
- * Top of the table band on portrait: safe pad + chrome row + gap +
- * dense seat strip + gap (mirrors `Table3DShell`'s layout constants).
+ * Top of the score strip on portrait. It follows the chrome row without a
+ * gap: the row's marks are drawn well inside their touch targets, and the
+ * strip itself takes no taps.
  */
-export const PORTRAIT_BAND_TOP = 12 + 44 + 8 + 34 + 8;
-/** Top of the dense seat strip on portrait (safe pad + chrome row + gap). */
-export const PORTRAIT_STRIP_TOP = 12 + 44 + 8;
-/** Height of the dense seat strip, CSS px. */
-export const PORTRAIT_STRIP_H = 34;
+export const PORTRAIT_STRIP_TOP = PORTRAIT_CHROME_TOP + PORTRAIT_CHROME_H;
+/** Height of the score strip, CSS px. */
+export const PORTRAIT_STRIP_H = 32;
+/** Space under the score strip, CSS px; the zoom header's bottom padding. */
+export const PORTRAIT_STRIP_PAD = 4;
+/** Top of the table band on portrait: everything above it is chrome. */
+export const PORTRAIT_BAND_TOP = PORTRAIT_STRIP_TOP + PORTRAIT_STRIP_H + PORTRAIT_STRIP_PAD;
 /** Gap kept between the table band and the held hand's top edge. */
 export const PORTRAIT_BAND_GAP = 8;
 /**
  * Portrait full table: the width-bound table is shorter than the band
  * between the seat strip and the held hand, so instead of centring it
  * (≈ 90 px of void above *and* below — round-2 #3) the far rail's top
- * edge is pinned this far under the seat strip. 38 px (round-4: down
- * from 66, which left the largest void in the default phone view) is
- * the least that keeps a 52 px toast — anchored so its bottom clears
- * the far rack's tops by 6 px — from touching the strip: the rack's
- * top edge projects 27 px below the rail's, so rail = strip + 6 + 52
- * − 21 − 1. The slack that used to sit here is spent below the table:
+ * edge is pinned this far under the seat strip. A 52 px toast, its
+ * bottom 6 px above the far rack's tops, needs at least 38 px here: the
+ * rack's top edge projects 27 px below the rail's, so rail = strip + 6 +
+ * 52 − 21 − 1. The other 18 px are what the chrome band gave back when it
+ * went from 106 to 84 px: tall phones keep their table where it was, with
+ * the apron below at its 24–44 px, and short ones get a larger table. The
+ * rest of the slack that used to sit here is spent below the table:
  * a lit ~38 px apron, a taller held-hand row gap and a 96 px action tray
  * (`HELD_ROW_GAP`, `PORTRAIT_TRAY_H`). Falls back to the centred fit
  * when the table fills the band (short phones).
  */
-export const PORTRAIT_FAR_RAIL_GAP = 38;
+export const PORTRAIT_FAR_RAIL_GAP = 56;
 /** Least apron (near rail bottom → hand top) the pinned view may leave. */
 export const PORTRAIT_APRON_MIN = 12;
 /** The far rail's top-back edge (world). */
@@ -207,13 +234,14 @@ export const ZOOM_ELEV_DEG = 84;
  */
 export const ZOOM_X_HALF_MIN = riverMetrics(PORTRAIT_RIVER_SCALE).farEdge + ZOOM_BLOCK_PAD;
 /**
- * World points the zoom frames between: the far river's last row's far
- * edge (its bottom, on the felt — the top face projects ~1 px higher)
- * and the near river's last row's far edge, on the camera's centre line.
+ * World points the zoom frames between, on the camera's centre line: the
+ * far edge of the far river's last row, on the tiles' raised faces, and
+ * the near river's last row's far edge, on the felt. A face there projects
+ * 6–11 px above its foot, so a pin on the felt left it under the header.
  */
 export const ZOOM_FAR_RIVER_POINT: [number, number, number] = [
   0,
-  0,
+  TILE_D * PORTRAIT_RIVER_SCALE,
   -riverMetrics(PORTRAIT_RIVER_SCALE).farEdge,
 ];
 export const ZOOM_NEAR_RIVER_POINT: [number, number, number] = [
@@ -234,9 +262,12 @@ export function zoomNearPoint(
 ): [number, number, number] {
   return [0, 0, near + shelfDepth];
 }
-/** The far point the zoom pins under the header: the block's far edge (default the reserved line). */
+/**
+ * The far point the zoom pins under the header: the raised faces' edge at the
+ * block's far edge (default the reserved line).
+ */
 export function zoomFarPoint(far = -ZOOM_FAR_RIVER_POINT[2]): [number, number, number] {
-  return [0, 0, -far];
+  return [0, ZOOM_FAR_RIVER_POINT[1], -far];
 }
 
 /**
@@ -248,6 +279,8 @@ export function zoomFarPoint(far = -ZOOM_FAR_RIVER_POINT[2]): [number, number, n
  */
 export interface RiverZoomBlock extends ZoomShelfBlock {
   far: number;
+  /** The held hand stays in one row: the frame takes the empty row's room (`zoomBlockForHand`). */
+  oneHeldRow?: true | undefined;
 }
 export const ZOOM_BLOCK_RESERVED: RiverZoomBlock = {
   xHalf: ZOOM_X_HALF_MIN,
@@ -258,7 +291,8 @@ export const ZOOM_BLOCK_RESERVED: RiverZoomBlock = {
 
 /**
  * The block the four rivers occupy *now*, one step of growth reserved,
- * capped at the reserved block. Round-5 critic: early in the hand the
+ * capped at the reserved block (but for the right seat's 19th tile, 0.14
+ * past its far edge). Round-5 critic: early in the hand the
  * zoom framed three empty river rows (1.3× over the resting view on
  * 412×700 for a table with one row per river). Each river with `n`
  * discards is taken as its rows present plus one (a discard landing in
@@ -268,7 +302,8 @@ export const ZOOM_BLOCK_RESERVED: RiverZoomBlock = {
  * the far / near edges once they fill, and the near / far rivers' rows
  * bound the width. No discards at all reads as the first row coming.
  * `ownNear` is the user's own river's last row *present* (no reserved
- * row) — the line the zoom's meld shelf lies past (`layout.zoomMeldShelf`).
+ * row) — the line the zoom's meld shelf lies past (`layout.zoomMeldShelf`);
+ * `leftNear` is how far the left seat's rows present run beside it.
  * `growZoomBlock` gives the frame its grow-only hysteresis: a claim
  * takes a tile back out of a river, and the frame must not zoom back
  * in. Pure.
@@ -286,19 +321,33 @@ export function riverZoomBlock(
   let far = 0;
   let near = 0;
   let ownNear = 0;
+  let leftNear: number[] = [];
   for (let seat = 0; seat < 4; seat++) {
     const n = discardCounts[seat] ?? 0;
     const rowsNow = n <= 0 ? 0 : Math.min(RIVER_ROWS, Math.ceil(n / RIVER_COLS));
     const colsNow = n >= RIVER_COLS ? RIVER_COLS : n;
     const rows = Math.min(RIVER_ROWS, Math.max(1, rowsNow) + 1);
     if (seat === me) ownNear = z0 + (Math.max(1, rowsNow) - 1) * m.pitchZ + halfH;
-    const cols = Math.min(RIVER_COLS, Math.max(1, colsNow) + 1);
+    // Past the regular rows the last one runs on, to `RIVER_LAST_ROW_MAX` at most.
+    const cols =
+      n > RIVER_COLS * RIVER_ROWS
+        ? RIVER_LAST_ROW_MAX
+        : Math.min(RIVER_COLS, Math.max(1, colsNow) + 1);
     // Owner's frame: the rows march toward the owner (+lz), the columns
     // run to the owner's right (+lx), every row shifted by `m.shift`.
     const lz1 = z0 + (rows - 1) * m.pitchZ + halfH;
     const lx0 = -((RIVER_COLS - 1) / 2) * m.pitchX + m.shift - halfW;
     const lx1 = (cols - 1 - (RIVER_COLS - 1) / 2) * m.pitchX + m.shift + halfW;
     const rel = relOf(seat as Seat, me);
+    if (rel === 3) {
+      // The last row also takes every tile past the regular rows, in the
+      // width of `RIVER_LAST_ROW_MAX` (`layout.riverLastRowFit`).
+      leftNear = Array.from({ length: RIVER_ROWS }, (_, row) => {
+        const left = n - row * RIVER_COLS;
+        const inRow = Math.min(row === RIVER_ROWS - 1 ? RIVER_LAST_ROW_MAX : RIVER_COLS, left);
+        return inRow > 0 ? (inRow - 1 - (RIVER_COLS - 1) / 2) * m.pitchX + m.shift + halfW : 0;
+      });
+    }
     for (const [lx, lz] of [
       [lx0, RIVER_NEAR_EDGE],
       [lx1, RIVER_NEAR_EDGE],
@@ -313,9 +362,11 @@ export function riverZoomBlock(
   }
   return {
     xHalf: Math.min(ZOOM_X_HALF_MIN, maxX + ZOOM_BLOCK_PAD),
-    far: Math.min(m.farEdge, far),
+    // Not capped: the right seat's 19th tile lies past the reserved line.
+    far,
     near: Math.min(m.farEdge, near),
     ownNear: Math.min(m.farEdge, ownNear),
+    leftNear,
   };
 }
 
@@ -329,16 +380,32 @@ export function fitZoomBlockToShelf(block: RiverZoomBlock, meldsWidthAt1: number
   return xHalf === block.xHalf ? block : { ...block, xHalf };
 }
 
+/**
+ * The block for a hand with `meldCount` melds out. From three on, the tiles
+ * left are held in one row for the rest of the hand, drawn tile and all
+ * (`heldRowSplit`), so the zoom may come down to that row. Same object with
+ * fewer. Pure.
+ */
+export function zoomBlockForHand(block: RiverZoomBlock, meldCount: number): RiverZoomBlock {
+  const oneRow = heldRowSplit(13 - 3 * meldCount, false).length === 1;
+  return oneRow ? { ...block, oneHeldRow: true } : block;
+}
+
 /** Grow-only hysteresis for the zoom block: `prev` grown to cover `next` (same object when nothing grew). */
 export function growZoomBlock(prev: RiverZoomBlock | null, next: RiverZoomBlock): RiverZoomBlock {
   if (!prev) return next;
   const prevOwn = prev.ownNear ?? prev.near;
   const nextOwn = next.ownNear ?? next.near;
+  const prevLeft = prev.leftNear ?? [];
+  const nextLeft = next.leftNear ?? [];
+  const oneHeldRow = prev.oneHeldRow ?? next.oneHeldRow;
   if (
+    oneHeldRow === prev.oneHeldRow &&
     next.xHalf <= prev.xHalf &&
     next.far <= prev.far &&
     next.near <= prev.near &&
-    nextOwn <= prevOwn
+    nextOwn <= prevOwn &&
+    nextLeft.every((near, row) => near <= (prevLeft[row] ?? 0))
   )
     return prev;
   return {
@@ -346,16 +413,20 @@ export function growZoomBlock(prev: RiverZoomBlock | null, next: RiverZoomBlock)
     far: Math.max(prev.far, next.far),
     near: Math.max(prev.near, next.near),
     ownNear: Math.max(prevOwn, nextOwn),
+    leftNear: Array.from({ length: Math.max(prevLeft.length, nextLeft.length) }, (_, row) =>
+      Math.max(prevLeft[row] ?? 0, nextLeft[row] ?? 0),
+    ),
+    ...(oneHeldRow ? { oneHeldRow } : null),
   };
 }
 /**
  * Bottom edge of the zoom header — the seat strip grown into a
- * full-bleed glass band from y = 0 through the strip plus a 6 px pad
- * (mirrors `Table3DShell`'s zoom bar). Everything the plan view puts
- * above it — the far seat's rack — sits behind glass.
+ * full-bleed solid band from y = 0 to the top of the table band (see
+ * `Table3DShell`'s zoom bar). Everything the plan view puts above it —
+ * the far seat's rack — sits behind it.
  */
-export const ZOOM_HEADER_BOTTOM = PORTRAIT_STRIP_TOP + PORTRAIT_STRIP_H + 6;
-/** Felt the far river's last row keeps under the zoom header, CSS px. */
+export const ZOOM_HEADER_BOTTOM = PORTRAIT_BAND_TOP;
+/** Felt that shows between the zoom header and the far river's faces, CSS px. */
 export const ZOOM_FAR_RIVER_GAP = 4;
 /** Felt the near river's last row keeps above the held hand's band, CSS px. */
 export const ZOOM_NEAR_RIVER_GAP = 4;
@@ -376,7 +447,7 @@ export function heldHandTopPx(width: number, height: number, bottomInset = 0): n
 }
 
 /**
- * Portrait camera fitted to the viewport: frames x ∈ ±PORTRAIT_X_HALF
+ * Portrait camera fitted to the viewport: frames x ∈ ±PORTRAIT_FRAME_X_HALF
  * across the full width and centres the table (biased by
  * `PORTRAIT_BAND_BIAS`) in the band between `bandTop` and
  * `bandBottom`. Pure — a function of the viewport + band only.
@@ -393,7 +464,7 @@ export function portraitCameraFor(
   height: number,
   bandTop: number,
   bandBottom: number,
-  xHalf: number = PORTRAIT_X_HALF,
+  xHalf: number = PORTRAIT_FRAME_X_HALF,
   elevDeg: number = PORTRAIT_ELEV_DEG,
 ): CameraPreset {
   const ppu = Math.max(1, width) / (2 * xHalf);
@@ -612,10 +683,11 @@ export function portraitBandFor(
 }
 
 /**
- * Smallest half-width ≥ `PORTRAIT_X_HALF` at which the table (far rail's
+ * Smallest half-width ≥ `PORTRAIT_FRAME_X_HALF` at which the table (far rail's
  * top-back edge to near rail's bottom) fits the band at `elevDeg`, near
  * rail anchored `PORTRAIT_APRON_MIN` above the band's bottom. Wider
  * frames span fewer px per unit, so the rail span shrinks monotonically.
+ * `spare` is the band's height that the narrowest frame leaves over.
  */
 function portraitXHalfFor(
   width: number,
@@ -623,7 +695,7 @@ function portraitXHalfFor(
   bandTop: number,
   bandBottom: number,
   elevDeg: number,
-): number {
+): { xHalf: number; spare: number } {
   const anchorY = bandBottom - PORTRAIT_APRON_MIN;
   // Rail-to-rail room once the apron is spent: far rail top at or below
   // the band's top.
@@ -639,22 +711,24 @@ function portraitXHalfFor(
     );
     return anchorY - projectPreset(p, width, height, PORTRAIT_FAR_RAIL_POINT).y;
   };
-  if (span(PORTRAIT_X_HALF) <= bandH) return PORTRAIT_X_HALF;
-  let lo = PORTRAIT_X_HALF;
+  const spare = bandH - span(PORTRAIT_FRAME_X_HALF);
+  if (spare >= 0) return { xHalf: PORTRAIT_FRAME_X_HALF, spare };
+  let lo = PORTRAIT_FRAME_X_HALF;
   let hi = 60;
   for (let i = 0; i < 40; i++) {
     const mid = (lo + hi) / 2;
     if (span(mid) > bandH) lo = mid;
     else hi = mid;
   }
-  return hi;
+  return { xHalf: hi, spare: 0 };
 }
 
 /**
  * Portrait fit: the elevation and half-width for a viewport. At
- * `PORTRAIT_ELEV_DEG` the width-bound table (`PORTRAIT_X_HALF`, rails
- * cropping off-screen) either fits the band — tall phones, done — or
- * the camera pitches down (never below `PORTRAIT_ELEV_MIN_DEG`) to the
+ * `PORTRAIT_ELEV_DEG` the width-bound table (`PORTRAIT_FRAME_X_HALF`,
+ * rails cropping off-screen) either fits the band — tall phones, which
+ * pitch up toward `PORTRAIT_ELEV_TALL_DEG` as far as it has height to
+ * spare — or the camera pitches down (never below `PORTRAIT_ELEV_MIN_DEG`) to the
  * steepest angle at which the fitted frame still keeps the near rail's
  * corners within `RAIL_FLUSH_PX` of the viewport edges: the table
  * shortens on screen without shrinking, so no void column opens beside
@@ -669,7 +743,7 @@ export function portraitFitFor(
 ): PortraitFit {
   const fitAt = (elevDeg: number): PortraitFit => ({
     elevDeg,
-    xHalf: portraitXHalfFor(width, height, bandTop, bandBottom, elevDeg),
+    xHalf: portraitXHalfFor(width, height, bandTop, bandBottom, elevDeg).xHalf,
   });
   // Rail corner's screen x for a fit: inside the viewport when ≤ width.
   const cornerX = (fit: PortraitFit) => {
@@ -683,9 +757,14 @@ export function portraitFitFor(
     );
     return projectPreset(p, width, height, NEAR_RAIL_CORNER).x;
   };
-  const top = fitAt(PORTRAIT_ELEV_DEG);
+  const { xHalf, spare } = portraitXHalfFor(width, height, bandTop, bandBottom, PORTRAIT_ELEV_DEG);
   // Width-bound at the default elevation (rails crop): the tall-phone view.
-  if (top.xHalf <= PORTRAIT_X_HALF + 1e-6 || cornerX(top) >= width + RAIL_FLUSH_PX) return top;
+  if (spare > 0) {
+    const t = Math.min(1, spare / PORTRAIT_ELEV_EASE_PX);
+    return fitAt(PORTRAIT_ELEV_DEG + (PORTRAIT_ELEV_TALL_DEG - PORTRAIT_ELEV_DEG) * t);
+  }
+  const top: PortraitFit = { elevDeg: PORTRAIT_ELEV_DEG, xHalf };
+  if (cornerX(top) >= width + RAIL_FLUSH_PX) return top;
   const floor = fitAt(PORTRAIT_ELEV_MIN_DEG);
   if (cornerX(floor) <= width + RAIL_FLUSH_PX) return floor;
   // Lower elevation → the fitted frame narrows → the corner moves out.
@@ -853,8 +932,8 @@ export interface RiverZoomFrame {
 
 /**
  * Portrait river-zoom frame: a `ZOOM_ELEV_DEG` plan view over the four
- * rivers, panned so the far river's last row sits `ZOOM_FAR_RIVER_GAP`
- * under the zoom header, and as near as the viewport allows — the
+ * rivers, panned so the faces of the far river's last row sit
+ * `ZOOM_FAR_RIVER_GAP` under the zoom header, and as near as the viewport allows — the
  * tight `ZOOM_X_HALF_MIN` frame (a river tile ≈ 34 CSS px on a 412 px
  * phone, 1.46× the resting view) wherever the block then also clears
  * the held hand, else backed off until the near river's last row sits
@@ -878,7 +957,8 @@ export interface RiverZoomFrame {
  * the shell passes the rows present (`riverZoomBlock`), whose tighter
  * half-width and nearer edges are the tight frame and the header /
  * hand anchors instead, so an early-hand zoom is not a plan view of
- * empty rows. Pure.
+ * empty rows. With `block.oneHeldRow` the hand's band starts one row lower:
+ * the block grows into the room of the row that is not there. Pure.
  */
 export function riverZoomFrameFor(
   width: number,
@@ -895,17 +975,29 @@ export function riverZoomFrameFor(
   const make = (xHalf: number) =>
     portraitCameraAnchored(width, height, xHalf, farPoint, farY, ZOOM_ELEV_DEG);
   const nearY = (xHalf: number) => projectPreset(make(xHalf), width, height, nearPoint).y;
+  /** The tightest half-width from `tight` up whose near point clears `limit`. */
+  const fit = (tight: number, limit: number) => {
+    if (nearY(tight) <= limit) return tight;
+    // A wider frame spans fewer px per unit: the near edge rises (monotonic).
+    let lo = tight;
+    let hi = 40;
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2;
+      if (nearY(mid) > limit) lo = mid;
+      else hi = mid;
+    }
+    return hi;
+  };
   const limit = bandBottom - ZOOM_NEAR_RIVER_GAP;
-  if (nearY(block.xHalf) <= limit) return { preset: make(block.xHalf), xHalf: block.xHalf };
-  // A wider frame spans fewer px per unit: the near edge rises (monotonic).
-  let lo = block.xHalf;
-  let hi = 40;
-  for (let i = 0; i < 40; i++) {
-    const mid = (lo + hi) / 2;
-    if (nearY(mid) > limit) lo = mid;
-    else hi = mid;
+  let xHalf = fit(block.xHalf, limit);
+  if (block.oneHeldRow && xHalf > block.xHalf) {
+    const emptyRow =
+      (TILE_H + portraitMetrics(height, bottomInset).rowGap) * heldHandTilePx(width, height);
+    // A short phone's camera is close, so tiles at the sides lean out further:
+    // 1 % more width keeps a kong's top tile 2 px inside the screen.
+    xHalf = fit(Math.min(xHalf, block.xHalf * 1.01), limit + emptyRow);
   }
-  return { preset: make(hi), xHalf: hi };
+  return { preset: make(xHalf), xHalf };
 }
 
 /** Portrait river-zoom preset — see `riverZoomFrameFor`. */
@@ -986,37 +1078,35 @@ export function rowOverhangFeltFor(preset: CameraPreset, width: number, height: 
 // ─── Held hand (phone portrait) ────────────────────────────────────
 /**
  * Height reserved for the portrait *action tray* between the held hand
- * and the footer row: the turn chip while the table is quiet, the
- * claim strip / declare CTAs when the player has a call. A fixed
- * reservation keeps the hand from jumping when the strip appears, and
- * the two HUD rows under the hand are what closes the band between the
- * near rail and the hand (round-3 critique: 140 px of void there).
- * Tall-phone value; see `portraitMetrics` for the short-phone taper.
+ * and the footer row: the last discard and the turn side by side while
+ * the table is quiet, the claim strip, kongs or coach when the player has
+ * a call. A fixed reservation keeps the hand from jumping when the strip
+ * appears. The tallest of them needs it all: kong buttons (44), a gap of
+ * 4 and the coach's line (36).
  */
-export const PORTRAIT_TRAY_H = 96;
-/** Gap between the hand's baseline and the tray, and the tray and the footer (tall phones). */
-export const PORTRAIT_TRAY_GAP = 10;
-/** Safe-area inset + footer row + tray + gaps, CSS px (tall phones; matches the shell). */
-export const HELD_BOTTOM_PX = 12 + 44 + PORTRAIT_TRAY_GAP + PORTRAIT_TRAY_H + PORTRAIT_TRAY_GAP;
+export const PORTRAIT_TRAY_H = 84;
+/** Between the hand's baseline and the tray. The rack's lip under the tiles takes 6 of it. */
+export const PORTRAIT_TRAY_GAP = 8;
+/** Between the tray and the footer row. */
+export const PORTRAIT_FOOT_GAP = 4;
+/** Safe pad + footer row + tray + gaps, CSS px (matches the shell). */
+export const HELD_BOTTOM_PX = 12 + 44 + PORTRAIT_FOOT_GAP + PORTRAIT_TRAY_H + PORTRAIT_TRAY_GAP;
 
 /**
- * Portrait HUD metrics that give ground on short phones. Everything
- * under the table competes with it for height: at 412×915 the tray
- * (96), its gaps (10 + 10) and a two-row hand at 49.5 px per tile with
- * a 0.55-tile row gap leave a 467 px band; at 412×700 the same stack
- * would leave 254. The metrics taper linearly from the tall values
- * (≥ `PORTRAIT_TALL_H`) to the short ones (≤ `PORTRAIT_SHORT_H`): the
- * tray shrinks to the 84 px its content needs (turn chip + table chip,
- * or the 78 px claim strip), the gaps to 8, the row gap to 0.3 tiles
- * and the tile width caps at 46 px (still ≥ 44 wide, 62 tall) — which
- * buys the table ~40 px, the rest coming from the lower camera
- * (`portraitFitFor`). Pure, rounded to whole px.
+ * Portrait HUD metrics. The tray and its gaps are the same on every phone.
+ * The hand gives ground on short ones, where it competes with the table for
+ * height: it tapers linearly from the tall values (≥ `PORTRAIT_TALL_H`) to
+ * the short ones (≤ `PORTRAIT_SHORT_H`), a row gap of 0.3 tiles and a tile
+ * width cap of 46 px (still ≥ 44 wide, 62 tall). The rest comes from the
+ * lower camera (`portraitFitFor`). Pure, whole px.
  */
 export interface PortraitMetrics {
   /** Action tray height, CSS px. */
   trayH: number;
-  /** Gap above and below the tray, CSS px. */
+  /** Gap between the hand's baseline and the tray, CSS px. */
   trayGap: number;
+  /** Gap between the tray and the footer row, CSS px. */
+  footGap: number;
   /** Safe pad + footer row + tray + gaps: the held hand's baseline offset from the bottom. */
   heldBottom: number;
   /** Gap between the held hand's two rows, tile widths. */
@@ -1028,8 +1118,6 @@ export interface PortraitMetrics {
 export const PORTRAIT_TALL_H = 860;
 /** Viewport height at (and below) which the short-phone metrics apply. */
 export const PORTRAIT_SHORT_H = 700;
-const PORTRAIT_TRAY_H_SHORT = 84;
-const PORTRAIT_TRAY_GAP_SHORT = 8;
 const HELD_ROW_GAP_SHORT = 0.3;
 const HELD_TILE_MAX_PX_SHORT = 46;
 
@@ -1038,12 +1126,11 @@ export function portraitMetrics(height: number, bottomInset = 0): PortraitMetric
   const inset = Number.isFinite(bottomInset) ? Math.max(0, bottomInset) : 0;
   const t = Math.min(1, Math.max(0, (h - PORTRAIT_SHORT_H) / (PORTRAIT_TALL_H - PORTRAIT_SHORT_H)));
   const lerp = (a: number, b: number) => a + (b - a) * t;
-  const trayH = Math.round(lerp(PORTRAIT_TRAY_H_SHORT, PORTRAIT_TRAY_H));
-  const trayGap = Math.round(lerp(PORTRAIT_TRAY_GAP_SHORT, PORTRAIT_TRAY_GAP));
   return {
-    trayH,
-    trayGap,
-    heldBottom: 12 + inset + 44 + trayGap + trayH + trayGap,
+    trayH: PORTRAIT_TRAY_H,
+    trayGap: PORTRAIT_TRAY_GAP,
+    footGap: PORTRAIT_FOOT_GAP,
+    heldBottom: HELD_BOTTOM_PX + inset,
     rowGap: lerp(HELD_ROW_GAP_SHORT, HELD_ROW_GAP),
     tileMax: Math.round(lerp(HELD_TILE_MAX_PX_SHORT, HELD_TILE_MAX_PX)),
   };

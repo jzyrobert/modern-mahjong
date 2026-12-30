@@ -14,6 +14,7 @@ import {
   SHEET_FADE_PX,
   sheetCueAlphaAt,
   sheetCueGradient,
+  sheetOverflowBelow,
   sheetShowsCue,
 } from './sheetLayout';
 import { GLASS_SHEET } from './sheetTheme';
@@ -29,6 +30,11 @@ interface SheetBodyProps {
   footer?: ReactNode;
   /** Forwarded to the ScrollView (recipes / specs scroll it). */
   testID?: string;
+  /**
+   * For a body with nothing in it to focus: names the scroll region, which on
+   * web then takes keyboard focus itself while there is more than fits.
+   */
+  scrollLabel?: string;
 }
 
 /** Sheet ground the fade blends into (matches `Modal`'s glass card fill). */
@@ -50,11 +56,20 @@ const GLASS_FILL = MENU.voidMid;
  * sizes the scroll region and the footer directly — a wrapper View
  * would need its own shrink rules to let the region give up height.
  */
-export function SheetBody({ children, contentContainerStyle, footer, testID }: SheetBodyProps) {
+export function SheetBody({
+  children,
+  contentContainerStyle,
+  footer,
+  testID,
+  scrollLabel,
+}: SheetBodyProps) {
   const [layoutH, setLayoutH] = useState(0);
   const [contentH, setContentH] = useState(0);
   const [scrollY, setScrollY] = useState(0);
   const cue = sheetShowsCue(layoutH, contentH, scrollY);
+  // The role stays when the size changes: with another one it would be another element.
+  const region = Platform.OS === 'web' && scrollLabel !== undefined;
+  const takesFocus = region && sheetOverflowBelow(layoutH, contentH, 0) >= 1;
   const onLayout = (e: LayoutChangeEvent) => setLayoutH(e.nativeEvent.layout.height);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) =>
     setScrollY(e.nativeEvent.contentOffset.y);
@@ -64,7 +79,14 @@ export function SheetBody({ children, contentContainerStyle, footer, testID }: S
         <ScrollView
           testID={testID}
           // Keep the focused row and its outline clear of the scroll cue.
-          style={webStyle({ scrollPaddingTop: 6, scrollPaddingBottom: SHEET_FADE_PX + 6 })}
+          style={webStyle({
+            scrollPaddingTop: 6,
+            scrollPaddingBottom: SHEET_FADE_PX + 6,
+            // The browser's focus ring, inside: the card would cut it off.
+            ...(region ? { outlineColor: MENU.goldHi, outlineOffset: -2 } : null),
+          })}
+          {...(region ? { role: 'region' as const, accessibilityLabel: scrollLabel } : null)}
+          {...(takesFocus ? { tabIndex: 0 as const } : null)}
           onLayout={onLayout}
           onContentSizeChange={(_w, h) => setContentH(h)}
           onScroll={onScroll}
