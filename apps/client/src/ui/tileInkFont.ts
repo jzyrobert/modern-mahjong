@@ -16,6 +16,19 @@ const MIN_INK = 12;
 /** Pixels two drawings of one shape may differ by. */
 const SAME_WITHIN = 8;
 
+const WINDS = [...'東南西北'];
+/**
+ * Share of the em square the four winds fill on average. A font at `THIN_INK`
+ * or under gets all of the tiles' extra wind weight, one at `FULL_INK` or over
+ * gets none, and the weight tapers in between. WenQuanYi Zen Hei reads about
+ * 0.27, and Noto Serif TC 0.32 in Chromium and 0.33 in WebKit. The full weight
+ * closes the gaps inside 南 in the serif, and about 0.3 of it keeps them open at
+ * every atlas scale. The serif with synthetic bold reads 0.36 and has no room
+ * for more.
+ */
+const THIN_INK = 0.27;
+const FULL_INK = 0.35;
+
 /** The mark drawn beside the characters to tell whether a read is honest. */
 const MARK = { from: 8, size: 16 };
 
@@ -77,13 +90,21 @@ export function readsAsTileInk(masks: ReadonlyMap<string, InkMask>): boolean {
   return true;
 }
 
-function drawsTileInk(fontStack: string): boolean {
+/** What one look at a font tells. */
+export interface TileFontInk {
+  /** It has the tile characters. */
+  draws: boolean;
+  /** How much of the tiles' extra wind weight it needs, from 0 to 1. */
+  windBoost: number;
+}
+
+function lookAt(fontStack: string): TileFontInk {
   const chars = Object.keys(TILE_INK);
   const canvas = document.createElement('canvas');
   canvas.width = INK_CELL * (chars.length + 1);
   canvas.height = INK_CELL;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return true;
+  if (!ctx) return UNSEEN;
   ctx.fillRect(MARK.from, MARK.from, MARK.size, MARK.size);
   ctx.font = `700 ${FONT_PX}px ${fontStack}`;
   ctx.textAlign = 'center';
@@ -104,11 +125,39 @@ function drawsTileInk(fontStack: string): boolean {
     { length: INK_CELL * INK_CELL },
     (_, i) => inMark(i % INK_CELL) && inMark(Math.floor(i / INK_CELL)),
   );
-  if (differences(cell(0), mark) > SAME_WITHIN) return false;
-  return readsAsTileInk(new Map(chars.map((char, i) => [char, cell(i + 1)])));
+  if (differences(cell(0), mark) > SAME_WITHIN) return MISSING;
+  if (!readsAsTileInk(new Map(chars.map((char, i) => [char, cell(i + 1)])))) return MISSING;
+  let windInk = 0;
+  for (const wind of WINDS) {
+    const left = INK_CELL * (chars.indexOf(wind) + 1);
+    for (let y = 0; y < INK_CELL; y++)
+      for (let x = left; x < left + INK_CELL; x++)
+        windInk += (data[(y * canvas.width + x) * 4 + 3] ?? 0) / 255;
+  }
+  const coverage = windInk / (WINDS.length * FONT_PX * FONT_PX);
+  const boost = (FULL_INK - coverage) / (FULL_INK - THIN_INK);
+  return { draws: true, windBoost: Math.min(1, Math.max(0, boost)) };
 }
 
-const checked = new Map<string, boolean>();
+/** With nothing to look with, the font stays as it is. */
+const UNSEEN: TileFontInk = { draws: true, windBoost: 0 };
+const MISSING: TileFontInk = { draws: false, windBoost: 0 };
+const checked = new Map<string, TileFontInk>();
+
+function look(fontStack: string): TileFontInk {
+  if (typeof document === 'undefined' || typeof CanvasRenderingContext2D === 'undefined')
+    return UNSEEN;
+  const known = checked.get(fontStack);
+  if (known) return known;
+  let seen = MISSING;
+  try {
+    seen = lookAt(fontStack);
+  } catch {
+    // The read was refused.
+  }
+  checked.set(fontStack, seen);
+  return seen;
+}
 
 /**
  * Whether this system can draw the tile characters in `fontStack` (a CSS
@@ -118,28 +167,30 @@ const checked = new Map<string, boolean>();
  * be read on every system, and the font may be missing.
  */
 export function fontDrawsTileInk(fontStack: string): boolean {
-  if (typeof document === 'undefined' || typeof CanvasRenderingContext2D === 'undefined')
-    return true;
-  const known = checked.get(fontStack);
-  if (known !== undefined) return known;
-  let draws = false;
-  try {
-    draws = drawsTileInk(fontStack);
-  } catch {
-    // The read was refused.
-  }
-  checked.set(fontStack, draws);
-  return draws;
+  return look(fontStack).draws;
+}
+
+/**
+ * How much of the tiles' extra wind weight `fontStack` needs, from 0 to 1.
+ * It comes from the same look as `fontDrawsTileInk`, and is 0 without one.
+ */
+export function windInkBoost(fontStack: string): number {
+  return look(fontStack).windBoost;
 }
 
 const never = () => () => {};
 
-/** `fontDrawsTileInk` for a component: the exported page is drawn with the
- *  font, so the first render in the browser has to match it. */
-export function useFontDrawsTileInk(fontStack: string): boolean {
+/** The look at a font, for a component. The exported page is drawn with the
+ *  font at its own weight, so the first render in the browser has to match it. */
+export function useTileFontInk(fontStack: string): TileFontInk {
   return useSyncExternalStore(
     never,
-    () => fontDrawsTileInk(fontStack),
-    () => true,
+    () => look(fontStack),
+    () => UNSEEN,
   );
+}
+
+/** `fontDrawsTileInk` for a component. */
+export function useFontDrawsTileInk(fontStack: string): boolean {
+  return useTileFontInk(fontStack).draws;
 }

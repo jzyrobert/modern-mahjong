@@ -2,7 +2,7 @@ import { HONORS, type Tile, tileId } from '@mahjong/game-logic';
 import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace, type Texture } from 'three';
 import { CORNER_TONE_HEX, tileCornerIndexForCell } from '../../ui/tileAssist';
 import { INK_BOX, TILE_INK } from '../../ui/tileInk';
-import { fontDrawsTileInk } from '../../ui/tileInkFont';
+import { fontDrawsTileInk, windInkBoost } from '../../ui/tileInkFont';
 
 /**
  * 136-tile face atlas drawn on a canvas at mount. 34 distinct faces +
@@ -268,10 +268,10 @@ function text(
  * ~24 CSS px across, so the atlas cell is minified ~10×: Noto Serif
  * TC's 700 hairlines (≈ 0.5 units) vanish into the mip chain and 六 /
  * 八 / 九 were told apart by silhouette, not read (round-4 #1). Stroking
- * the glyph 0.8 units (numeral) / 0.55 (萬) lifts the thinnest stems to
- * ≈ 1.3 / 1.05 units — a black-weight cut that still survives at ~1 CSS
- * px after minification. Dots, bamboo and the honours already read at
- * that size and keep the 700 cut.
+ * the glyph 1.0 units (numeral) / 0.55 (萬) lifts the thinnest stems to
+ * ≈ 1.5 / 1.05 units — a black-weight cut that still survives at ~1 CSS
+ * px after minification. Dots, bamboo and the dragons already read at
+ * that size and keep the 700 cut. The winds have `WIND_STROKE`.
  */
 export const MAN_NUMERAL_STROKE = 1.0;
 export const MAN_SUIT_STROKE = 0.55;
@@ -654,6 +654,11 @@ function drawSou(ctx: CanvasRenderingContext2D, rank: number): void {
 }
 
 // ─── Honors ────────────────────────────────────────────────────────
+/**
+ * Most extra stem weight the winds get, in the lightest fonts. `windInkBoost`
+ * tapers it to none in a bold one, where the gaps inside 東 and 南 would close.
+ */
+export const WIND_STROKE = 0.56;
 function drawHonor(ctx: CanvasRenderingContext2D, honor: string): void {
   if (honor === 'B') {
     // White dragon — empty rectangular frame (TileGlyph `WhiteDragonFrame`).
@@ -675,5 +680,6 @@ function drawHonor(ctx: CanvasRenderingContext2D, honor: string): void {
     text(ctx, '發', CX, CY + 0.5, 24, INK_GREEN, 700);
     return;
   }
-  text(ctx, WIND_GLYPH[honor] ?? honor, CX, CY + 0.5, 24, INK_BLACK, 700);
+  const stroke = WIND_STROKE * windInkBoost(SERIF);
+  text(ctx, WIND_GLYPH[honor] ?? honor, CX, CY + 0.5, 24, INK_BLACK, 700, stroke);
 }

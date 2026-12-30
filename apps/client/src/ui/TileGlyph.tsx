@@ -1,8 +1,8 @@
 import type { Honor, Tile as MTile } from '@mahjong/game-logic';
-import { Text, View } from 'react-native';
+import { Text, type TextStyle, View } from 'react-native';
 import Svg, { Circle, Ellipse, G, Line, Path, Rect } from 'react-native-svg';
 import { INK_BOX, TILE_INK } from './tileInk';
-import { TILE_FONT, useFontDrawsTileInk } from './tileInkFont';
+import { TILE_FONT, useTileFontInk } from './tileInkFont';
 import { WIND_GLYPH } from './winds';
 
 /**
@@ -404,6 +404,10 @@ function WhiteDragonFrame() {
   );
 }
 
+const WINDS: ReadonlySet<string> = new Set(Object.values(WIND_GLYPH));
+/** Most extra weight a wind gets in a light font on the web, as a share of its size. */
+const WIND_STROKE = 0.35 / 24;
+
 /** One tile character, in the font or, where that can't draw it, our strokes. */
 export function TileCharacter({
   char,
@@ -416,9 +420,9 @@ export function TileCharacter({
   lineHeight: number;
   color: string;
 }) {
-  const inFont = useFontDrawsTileInk(TILE_FONT);
+  const { draws, windBoost } = useTileFontInk(TILE_FONT);
   const ink = TILE_INK[char];
-  if (!inFont && ink)
+  if (!draws && ink)
     return (
       <View style={{ height: lineHeight, justifyContent: 'center' }}>
         <Svg width={size} height={size} viewBox={`0 0 ${INK_BOX} ${INK_BOX}`}>
@@ -443,6 +447,9 @@ export function TileCharacter({
         color,
         lineHeight,
         textAlign: 'center',
+        ...(windBoost > 0 && WINDS.has(char)
+          ? ({ WebkitTextStrokeWidth: `${size * WIND_STROKE * windBoost}px` } as TextStyle)
+          : null),
       }}
     >
       {char}

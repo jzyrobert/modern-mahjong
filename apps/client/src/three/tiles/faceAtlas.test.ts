@@ -1,9 +1,21 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TILE_INK } from '../../ui/tileInk';
-import { drawFaceCell, FACE_COUNT, INK_BLACK, INK_GREEN, INK_RED } from './faceAtlas';
+import {
+  drawFaceCell,
+  FACE_COUNT,
+  INK_BLACK,
+  INK_GREEN,
+  INK_RED,
+  MAN_NUMERAL_STROKE,
+  MAN_SUIT_STROKE,
+  WIND_STROKE,
+} from './faceAtlas';
 
-const font = vi.hoisted(() => ({ draws: true }));
-vi.mock('../../ui/tileInkFont', () => ({ fontDrawsTileInk: () => font.draws }));
+const font = vi.hoisted(() => ({ draws: true, boost: 0 }));
+vi.mock('../../ui/tileInkFont', () => ({
+  fontDrawsTileInk: () => font.draws,
+  windInkBoost: () => font.boost,
+}));
 
 const CHARS = [...'一二三四五六七八九萬東南西北中發'];
 
@@ -14,6 +26,8 @@ class FakePath {
 /** What one cell writes with the font, and which of our strokes it draws. */
 function draw(cell: number) {
   const written: string[] = [];
+  const outlined: Array<{ char: string; width: number; color: string; join: string; at: string }> =
+    [];
   const stroked: Array<{ d: string; color: string; left: number; top: number; size: number }> = [];
   let depth = 0;
   let [left, top, scale] = [0, 0, 1];
@@ -22,6 +36,15 @@ function draw(cell: number) {
       if (prop in target) return target[prop];
       if (prop === 'createRadialGradient') return () => ({ addColorStop: () => {} });
       if (prop === 'fillText') return (s: string) => written.push(s);
+      if (prop === 'strokeText')
+        return (char: string, x: number, y: number) =>
+          outlined.push({
+            char,
+            width: Number(target.lineWidth),
+            color: String(target.strokeStyle),
+            join: String(target.lineJoin),
+            at: `${x},${y} ${String(target.font).split('px')[0]}`,
+          });
       if (prop === 'save') return () => depth++;
       if (prop === 'restore') return () => depth--;
       if (prop === 'translate')
@@ -48,10 +71,14 @@ function draw(cell: number) {
   });
   drawFaceCell(ctx as unknown as CanvasRenderingContext2D, cell);
   expect(depth).toBe(0);
-  return { written, stroked };
+  return { written, outlined, stroked };
 }
 
-beforeEach(() => vi.stubGlobal('Path2D', FakePath));
+beforeEach(() => {
+  font.draws = true;
+  font.boost = 0;
+  vi.stubGlobal('Path2D', FakePath);
+});
 afterEach(() => vi.unstubAllGlobals());
 
 it('writes the characters with a font that has them', () => {
@@ -59,6 +86,34 @@ it('writes the characters with a font that has them', () => {
   const cells = Array.from({ length: FACE_COUNT }, (_, cell) => draw(cell));
   expect(new Set(cells.flatMap((c) => c.written))).toEqual(new Set(CHARS));
   expect(cells.flatMap((c) => c.stroked)).toEqual([]);
+});
+
+it('thickens the four winds by what the font needs, and no other honour', () => {
+  font.draws = true;
+  const outlines = (boost: number) => {
+    font.boost = boost;
+    return Array.from({ length: FACE_COUNT }, (_, cell) => draw(cell).outlined);
+  };
+  const light = outlines(1);
+  const bold = outlines(0);
+  for (const [faces, width] of [
+    [light, WIND_STROKE],
+    [outlines(0.5), WIND_STROKE / 2],
+  ] as const)
+    expect(faces.slice(27)).toEqual([
+      ...[...'東南西北'].map((char) => [
+        { char, width, color: INK_BLACK, join: 'round', at: '18,25.5 700 24' },
+      ]),
+      [],
+      [],
+      [],
+    ]);
+  expect(bold.slice(27).flat()).toEqual([]);
+  // The suits do not look at the font's weight.
+  expect(light.slice(0, 27)).toEqual(bold.slice(0, 27));
+  for (const man of light.slice(0, 9))
+    expect(man.map((o) => o.width)).toEqual([MAN_NUMERAL_STROKE, MAN_SUIT_STROKE]);
+  expect(light.slice(9, 27).flat()).toEqual([]);
 });
 
 it('draws our strokes in the same ink and place without one', () => {
