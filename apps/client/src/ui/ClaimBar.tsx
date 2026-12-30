@@ -18,6 +18,7 @@ import type { ThumbSide } from './match/thumbHelpers';
 import { MENU } from './menu/theme';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from './Tile';
 import { type TouchSlop, TouchTarget } from './TouchTarget';
+import { useChineseFont } from './tableMarks';
 import { isDialogOpen } from './useDismissLayer';
 
 interface ClaimBarProps {
@@ -571,6 +572,7 @@ function ClaimAction({
   onPress,
 }: ClaimActionProps) {
   const { claims, m, locale } = useI18n();
+  const chineseFont = useChineseFont();
   const term = claims[kind];
   // In Chinese the glyph is already the word.
   const label = [locale === 'en' && term.label, faan !== null && m.faanCount(faan)]
@@ -617,16 +619,18 @@ function ClaimAction({
           boxShadow: !ghost && primary ? '0px 8px 24px rgba(216,168,90,0.28)' : 'none',
         })}
       >
-        <Text
-          style={{
-            fontFamily: 'Noto Serif TC',
-            fontSize: sizing.glyphSize,
-            fontWeight: '700',
-            color: fg,
-          }}
-        >
-          {term.glyph}
-        </Text>
+        {chineseFont || locale !== 'en' ? (
+          <Text
+            style={{
+              fontFamily: 'Noto Serif TC',
+              fontSize: sizing.glyphSize,
+              fontWeight: '700',
+              color: fg,
+            }}
+          >
+            {term.glyph}
+          </Text>
+        ) : null}
         {label ? (
           <Text
             style={{
@@ -692,6 +696,7 @@ function ChiChipGroup({
   onPick,
 }: ChiChipGroupProps) {
   const { claims, locale } = useI18n();
+  const chineseFont = useChineseFont();
   // Chi chip tiles ride a hair smaller than the main meld preview so
   // the chip itself stays compact even at desktop sizing — the chip
   // is already showing 3 tiles + a numeric label inside a Pressable.
@@ -773,16 +778,18 @@ function ChiChipGroup({
           <View
             style={{ flex: 1, height: 1, backgroundColor: CLAIM_GLASS.divider, opacity: 0.6 }}
           />
-          <Text
-            style={{
-              fontFamily: 'Noto Serif TC',
-              fontSize: 11,
-              fontWeight: '700',
-              color: G.gold,
-            }}
-          >
-            {claims.chi.glyph}
-          </Text>
+          {chineseFont || locale !== 'en' ? (
+            <Text
+              style={{
+                fontFamily: 'Noto Serif TC',
+                fontSize: 11,
+                fontWeight: '700',
+                color: G.gold,
+              }}
+            >
+              {claims.chi.glyph}
+            </Text>
+          ) : null}
           {locale === 'en' ? (
             <Text
               style={{

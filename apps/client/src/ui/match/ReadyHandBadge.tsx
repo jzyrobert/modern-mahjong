@@ -6,6 +6,7 @@ import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
 import { MENU } from '../menu/theme';
 import { Tile } from '../Tile';
+import { useChineseFont } from '../tableMarks';
 import { GLASS_SHEET } from './sheetTheme';
 import { TenpaiPreview } from './TenpaiPreview';
 
@@ -54,12 +55,15 @@ export function ReadyHandBadge({
   large = false,
 }: ReadyHandBadgeProps) {
   const { m, locale } = useI18n();
+  const chineseFont = useChineseFont();
   const [previewOpen, setPreviewOpen] = useState(false);
   const state = useGame((s) => s.state);
   const you = useGame((s) => s.you);
   if (waits.length === 0) return null;
   const canPreview = state !== null && typeof you === 'number';
   const tight = dense;
+  // English has the word for a system that can't show the character.
+  const showGlyph = chineseFont || locale !== 'en';
   const big = large && !dense;
   const tw = tileWidth ?? DEFAULT_TILE_W;
   const th = tileHeight ?? DEFAULT_TILE_H;
@@ -91,18 +95,20 @@ export function ReadyHandBadge({
         })}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-          <Text
-            style={{
-              fontFamily: 'Noto Serif TC',
-              fontSize: tight ? 18 : big ? 28 : 22,
-              lineHeight: tight ? 22 : big ? 32 : 26,
-              fontWeight: '900',
-              color: G.gold,
-            }}
-          >
-            {locale === 'en' || tight ? m.readyGlyph : m.readyHand}
-          </Text>
-          {tight || locale !== 'en' ? null : (
+          {showGlyph ? (
+            <Text
+              style={{
+                fontFamily: 'Noto Serif TC',
+                fontSize: tight ? 18 : big ? 28 : 22,
+                lineHeight: tight ? 22 : big ? 32 : 26,
+                fontWeight: '900',
+                color: G.gold,
+              }}
+            >
+              {locale === 'en' || tight ? m.readyGlyph : m.readyHand}
+            </Text>
+          ) : null}
+          {showGlyph && (tight || locale !== 'en') ? null : (
             <Text
               style={{
                 fontSize: big ? 13 : 11,

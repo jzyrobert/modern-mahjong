@@ -136,6 +136,7 @@ const EMPTY_HUD_RECTS: HudRects = {
   nearRailBottom: null,
   riverBlockBottom: null,
   feltNearRight: null,
+  ownBadgeRight: null,
 };
 
 const HAND_4: Tile[] = [

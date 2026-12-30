@@ -16,11 +16,11 @@ import { useRenderer } from '../three/renderer';
 import { useFadeInOut } from './animations';
 import { glass, MENU, webStyle } from './menu/theme';
 import { ShufflePill, useShuffle } from './ShuffleOverlay';
+import { useTableMarks } from './tableMarks';
 import { DISMISS_MS } from './timing';
 import { IGNORE_TUTORIAL_CHROME } from './tutorial/chromeRects';
 import { useTargetRegistry } from './tutorial/TargetRegistry';
 import { useReducedMotion } from './tutorial/useReducedMotion';
-import { WIND_GLYPH } from './winds';
 
 const PIPS: Record<number, [number, number][]> = {
   1: [[2, 2]],
@@ -100,6 +100,7 @@ export function DiceCeremony() {
   const shuffle = useShuffle();
   const seed = useGame((s) => s.state?.seed);
   const { m } = useI18n();
+  const marks = useTableMarks();
   const rolls = useGame((s) => s.state?.openingRolls);
   const dealer = useGame((s) => s.state?.dealer);
   const lobby = useGame((s) => s.lobby);
@@ -333,7 +334,7 @@ export function DiceCeremony() {
   const rolling = SEATS.filter((s) => rolls.dice[s]);
   const title = rolls.fullRoll ? m.openingRolls : m.dealerRolls;
   const labelFor = (seat: Seat) =>
-    `${WIND_GLYPH[seatWindFor(dealer, seat)]} ${nameForSeat(lobby, seat, m.seat)}`;
+    `${marks.wind[seatWindFor(dealer, seat)]} ${nameForSeat(lobby, seat, m.seat)}`;
 
   return (
     <Pressable

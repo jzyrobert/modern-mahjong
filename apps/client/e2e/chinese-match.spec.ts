@@ -102,7 +102,8 @@ for (const [renderer, width, height] of [
 
     for (const name of ['設定', '牌局記錄', '牌面圖鑑', '計番表']) {
       await page.getByLabel('開啟選單').click();
-      const row = page.getByRole('button', { name }).last();
+      const menu = page.getByRole('dialog', { name: '選單', exact: true });
+      const row = menu.getByRole('button', { name });
       await expect(row).toBeVisible();
       await check('menu');
       await row.click();

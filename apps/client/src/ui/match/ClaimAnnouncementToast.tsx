@@ -3,6 +3,7 @@ import { Animated, Easing, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { nameForSeat, useGame } from '../../state/game';
 import { MENU } from '../menu/theme';
+import { useChineseFont } from '../tableMarks';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { GLASS_SHEET } from './sheetTheme';
 
@@ -72,6 +73,7 @@ export function ClaimAnnouncementToast({
   insetRight = 0,
 }: ClaimAnnouncementToastProps) {
   const { m, locale, claims } = useI18n();
+  const chineseFont = useChineseFont();
   const reducedMotion = useReducedMotion();
   const reducedMotionRef = useRef(reducedMotion);
   reducedMotionRef.current = reducedMotion;
@@ -198,18 +200,20 @@ export function ClaimAnnouncementToast({
           boxShadow: TOAST_GLASS.shadow,
         }}
       >
-        <Text
-          testID="claim-toast-glyph"
-          style={{
-            fontFamily: 'Noto Serif TC',
-            fontSize: compact ? 24 : 30,
-            fontWeight: '800',
-            color: TOAST_GLASS.glyph,
-            lineHeight: compact ? 26 : 32,
-          }}
-        >
-          {label.glyph}
-        </Text>
+        {chineseFont || locale !== 'en' ? (
+          <Text
+            testID="claim-toast-glyph"
+            style={{
+              fontFamily: 'Noto Serif TC',
+              fontSize: compact ? 24 : 30,
+              fontWeight: '800',
+              color: TOAST_GLASS.glyph,
+              lineHeight: compact ? 26 : 32,
+            }}
+          >
+            {label.glyph}
+          </Text>
+        ) : null}
         <View style={{ flexDirection: 'column' }}>
           {locale === 'en' ? (
             <Text

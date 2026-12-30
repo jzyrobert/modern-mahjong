@@ -83,6 +83,8 @@ export interface ActionCtasProps extends SelfDrawOptions {
    * holds one row of controls.
    */
   readyBadge?: boolean | undefined;
+  /** The ready-hand badge has no room for its tiles, only for how many there are. */
+  countOnly?: boolean | undefined;
   /** The low ready-hand badge, for the landscape footer. */
   dense?: boolean | undefined;
   /**
@@ -201,7 +203,14 @@ export function ActionCtas(p: ActionCtasProps) {
         pointerEvents: 'none',
       }}
     >
-      {readyBadge ? <ReadyBadgeCta waits={readyWaits} compact={compact} dense={p.dense} /> : null}
+      {readyBadge ? (
+        <ReadyBadgeCta
+          waits={readyWaits}
+          compact={compact}
+          dense={p.dense}
+          countOnly={p.countOnly}
+        />
+      ) : null}
       {choices.length > 0 ? (
         <TutorialTarget id="tsumo-button">
           <div style={{ display: 'inline-flex', flexWrap: 'wrap', gap, pointerEvents: 'auto' }}>
@@ -248,6 +257,13 @@ interface ActionRowProps extends ActionCtasProps {
    */
   sortInset?: number | undefined;
   /**
+   * `sortAlign: 'end'`: px kept free at the row's left, where desktop's
+   * footer passes under the user's own badge.
+   */
+  leadingRoom?: number | undefined;
+  /** `sortAlign: 'end'`: false where the centre needs the sort control's room. */
+  showSort?: boolean | undefined;
+  /**
    * Phone layout (`sortAlign: 'auto'`): rendered in the sort control's
    * place. Portrait swaps the compact ready-hand badge in while the
    * claim strip owns the action tray (the sort mode is moot mid-call).
@@ -277,6 +293,8 @@ export function ActionRow(props: ActionRowProps) {
     centreFills = false,
     sortReplacement,
     sortInset = 0,
+    leadingRoom = 0,
+    showSort = true,
   } = props;
   const sort = (
     <SortSegment mode={sortMode} onChange={onSortModeChange} compact={compact} dense={dense} />
@@ -351,13 +369,17 @@ export function ActionRow(props: ActionRowProps) {
             gap: 12,
           }}
         >
-          <div style={{ minWidth: 0, display: 'flex', alignItems: 'center' }}>{leading}</div>
+          <div style={{ minWidth: leadingRoom, display: 'flex', alignItems: 'center' }}>
+            {leading}
+          </div>
           <div style={{ minWidth: 0, display: 'flex', justifyContent: 'center' }}>
             {ctasInFooter ? <ActionCtas {...props} /> : centre}
           </div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', paddingRight: sortInset }}>
-            {sort}
-          </div>
+          {showSort ? (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingRight: sortInset }}>
+              {sort}
+            </div>
+          ) : null}
         </div>
       ) : (
         <div

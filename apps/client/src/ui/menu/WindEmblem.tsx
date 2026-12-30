@@ -1,11 +1,11 @@
-import { useId } from 'react';
+import { type ReactNode, useId } from 'react';
 import { Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { MENU } from './palette';
 
 interface WindEmblemProps {
   /** Wind glyph to show on the emblem face — defaults to 東. */
-  wind?: string;
+  wind?: ReactNode;
   /** Width in px; height auto-derives from the tile aspect. */
   size?: number;
 }

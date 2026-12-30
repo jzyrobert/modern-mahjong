@@ -12,7 +12,7 @@ import { FullscreenPrompt } from '../FullscreenPrompt';
 import { glass, MENU } from '../menu/theme';
 import { Scoreboard } from '../Scoreboard';
 import { TouchTarget } from '../TouchTarget';
-import { WIND_GLYPH } from '../winds';
+import { useTableMarks } from '../tableMarks';
 import { ConnectionBanner } from './ConnectionBanner';
 import { GameStatusBar } from './GameStatusBar';
 import { OppHandStrip } from './OppHandStrip';
@@ -70,6 +70,7 @@ export function SpectatorView({
   const renderer = useRenderer();
   const recentFrames = useGame((s) => s.spectatorRecentFrames);
   const { t, m } = useI18n();
+  const marks = useTableMarks();
   const felt = FELT_SKINS[feltSkin];
   const { width, height } = useWindowDimensions();
   const [playersOpen, setPlayersOpen] = useState(false);
@@ -158,7 +159,7 @@ export function SpectatorView({
     >
       <View style={stackHeader ? undefined : { flex: 1, minWidth: 0 }}>
         <GameStatusBar
-          windGlyph={WIND_GLYPH[viewState.prevailingWind]}
+          windGlyph={marks.wind[viewState.prevailingWind]}
           windBg={SPECTATOR_WIND_BG}
           windFg={SPECTATOR_WIND_FG}
           name={dealerName}

@@ -1,6 +1,8 @@
 import type { Honor, Tile as MTile } from '@mahjong/game-logic';
 import { Text, View } from 'react-native';
 import Svg, { Circle, Ellipse, G, Line, Path, Rect } from 'react-native-svg';
+import { INK_BOX, TILE_INK } from './tileInk';
+import { TILE_FONT, useFontDrawsTileInk } from './tileInkFont';
 import { WIND_GLYPH } from './winds';
 
 /**
@@ -10,7 +12,8 @@ import { WIND_GLYPH } from './winds';
  * winds, red/green dragons) render as RN `<Text>` overlays absolutely-
  * positioned over the SVG — `react-native-svg`'s `SvgText` baseline
  * alignment is inconsistent across iOS / Android / web and the design
- * needs precise centring to read cleanly. The white dragon is drawn
+ * needs precise centring to read cleanly. A system with no Chinese font
+ * gets our own strokes for them (`tileInk.ts`). The white dragon is drawn
  * as an empty rectangular frame (the canonical physical treatment) so
  * it stays in the SVG layer.
  *
@@ -401,6 +404,52 @@ function WhiteDragonFrame() {
   );
 }
 
+/** One tile character, in the font or, where that can't draw it, our strokes. */
+export function TileCharacter({
+  char,
+  size,
+  lineHeight,
+  color,
+}: {
+  char: string;
+  size: number;
+  lineHeight: number;
+  color: string;
+}) {
+  const inFont = useFontDrawsTileInk(TILE_FONT);
+  const ink = TILE_INK[char];
+  if (!inFont && ink)
+    return (
+      <View style={{ height: lineHeight, justifyContent: 'center' }}>
+        <Svg width={size} height={size} viewBox={`0 0 ${INK_BOX} ${INK_BOX}`}>
+          <Path
+            d={ink.d}
+            fill="none"
+            stroke={color}
+            strokeWidth={ink.width}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </Svg>
+      </View>
+    );
+  return (
+    <Text
+      allowFontScaling={false}
+      style={{
+        fontFamily: SERIF_FAMILY,
+        fontSize: size,
+        fontWeight: '700',
+        color,
+        lineHeight,
+        textAlign: 'center',
+      }}
+    >
+      {char}
+    </Text>
+  );
+}
+
 // ─── Man numeral + 萬 ──────────────────────────────────────────────
 function ManText({ rank, scale }: { rank: number; scale: number }) {
   // Chinese numeral ((`一` … `九`)) sits in the upper third in INK_BLACK,
@@ -423,32 +472,13 @@ function ManText({ rank, scale }: { rank: number; scale: number }) {
         pointerEvents: 'none',
       }}
     >
-      <Text
-        allowFontScaling={false}
-        style={{
-          fontFamily: SERIF_FAMILY,
-          fontSize: 18 * scale,
-          fontWeight: '700',
-          color: INK_BLACK,
-          lineHeight: 18 * scale,
-          textAlign: 'center',
-        }}
-      >
-        {CHINESE_NUM[rank]}
-      </Text>
-      <Text
-        allowFontScaling={false}
-        style={{
-          fontFamily: SERIF_FAMILY,
-          fontSize: 12 * scale,
-          fontWeight: '700',
-          color: INK_RED,
-          lineHeight: 12 * scale,
-          textAlign: 'center',
-        }}
-      >
-        萬
-      </Text>
+      <TileCharacter
+        char={CHINESE_NUM[rank] ?? ''}
+        size={18 * scale}
+        lineHeight={18 * scale}
+        color={INK_BLACK}
+      />
+      <TileCharacter char="萬" size={12 * scale} lineHeight={12 * scale} color={INK_RED} />
     </View>
   );
 }
@@ -480,18 +510,7 @@ function HonorText({ honor, scale }: { honor: Exclude<Honor, 'B'>; scale: number
         pointerEvents: 'none',
       }}
     >
-      <Text
-        allowFontScaling={false}
-        style={{
-          fontFamily: SERIF_FAMILY,
-          fontSize: 24 * scale,
-          fontWeight: '700',
-          color,
-          lineHeight: 26 * scale,
-        }}
-      >
-        {glyph}
-      </Text>
+      <TileCharacter char={glyph} size={24 * scale} lineHeight={26 * scale} color={color} />
     </View>
   );
 }

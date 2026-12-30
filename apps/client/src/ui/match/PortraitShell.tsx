@@ -18,18 +18,21 @@ import { Hand } from '../Hand';
 import { portraitHandFit } from '../handFit';
 import { displayHand } from '../handSort';
 import { MENU } from '../menu/theme';
+import { useChineseFont, WindMark } from '../tableMarks';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
-import { WIND_GLYPH } from '../winds';
 import { CoachingHintBar } from './CoachingHintBar';
 import { GameStatusBar } from './GameStatusBar';
 import { MeldStrip } from './MeldStrip';
 import {
   DenseOppRow,
   OPP_PLAYING_ORDER,
+  YOUR_TURN_BADGE_WIDTH_COMPACT,
+  YOUR_TURN_BADGE_WIDTH_STACKED,
   YourHandActiveHalo,
   YourTurnBadge,
 } from './MobileShellShared';
 import { ReadyHandBadge } from './ReadyHandBadge';
+import { denseReadySize, readyTilesFit, THUMB_READY_MOST } from './readyFit';
 import { SelfDrawActions } from './SelfDrawActions';
 import { SharedDiscardPool } from './SharedDiscardPool';
 import { type SortMode, SortPicker } from './SortPicker';
@@ -48,6 +51,11 @@ const HALO_PAD = 4;
  * under a finger that has just claimed.
  */
 const THUMB_TRAY_H = 88;
+/**
+ * On shorter screens the tile to draw hangs down to a row above the sort
+ * control, so a ready hand is told in the sort control's own row.
+ */
+const READY_ROW_MIN_H = 720;
 
 interface PortraitShellProps {
   state: GameState;
@@ -144,12 +152,20 @@ export function PortraitShell({
   menuOpen = false,
   setMenuOpen,
 }: PortraitShellProps): ReactNode {
-  const { m } = useI18n();
+  const { m, locale } = useI18n();
+  const denseReady = denseReadySize(locale, useChineseFont());
   const { width, height } = useWindowDimensions();
   const { left, right } = useSafeAreaInsets();
   const availableWidth = width - left - right - 2 * (ACTION_PAD + HALO_PAD);
   const stackedTurn = width - left - right < 360;
   const short = height < 640;
+  const waitsCountOnly = !readyTilesFit(
+    readyWaits.length,
+    width - left - right - 2 * ACTION_PAD,
+    'full',
+  );
+  const readyBySort = !thumbSide && readyWaits.length > 0 && height < READY_ROW_MIN_H;
+  const turnBadgeW = stackedTurn ? YOUR_TURN_BADGE_WIDTH_STACKED : YOUR_TURN_BADGE_WIDTH_COMPACT;
   const handFit = portraitHandFit(
     availableWidth,
     Math.max(state.hands[seat].length, 14 - 3 * state.melds[seat].length),
@@ -368,7 +384,7 @@ export function PortraitShell({
           borderTopWidth: 1,
         }}
       >
-        {state.melds[seat].length > 0 || (readyWaits.length > 0 && !thumbSide) ? (
+        {state.melds[seat].length > 0 || (readyWaits.length > 0 && !thumbSide && !readyBySort) ? (
           <View
             style={{
               flexDirection: 'row',
@@ -408,9 +424,9 @@ export function PortraitShell({
                 so passing the array unconditionally is fine — the
                 outer `||` keeps the whole row from rendering when
                 both inputs are empty. */}
-            {thumbSide ? null : (
+            {thumbSide || readyBySort ? null : (
               <TutorialTarget id="ready-hand-badge">
-                <ReadyHandBadge waits={readyWaits} />
+                <ReadyHandBadge waits={readyWaits} countOnly={waitsCountOnly} />
               </TutorialTarget>
             )}
           </View>
@@ -434,11 +450,10 @@ export function PortraitShell({
         {/* SortPicker sits flush-right above the hand so the user can
             switch sort order mid-hand without taking their eyes off
             the tiles. YOUR TURN pill sits flush-left on the same
-            row when active. The ReadyHandBadge no longer lives on
-            this row — it's pinned to the right of the YOUR MELDS
-            strip so it stays visible regardless of whose turn it
-            is, and so it doesn't have to compete with the YOUR TURN
-            pill for the same flush-left slot. */}
+            row when active. On a tall screen the ReadyHandBadge is
+            pinned to the right of the YOUR MELDS strip; on a short
+            one it stands here in place of the SortPicker, clear of
+            the tile to draw (`READY_ROW_MIN_H`). */}
         {thumbSide ? null : (
           <View
             style={{
@@ -468,7 +483,25 @@ export function PortraitShell({
                   vs. the desktop variant; keeps the three-way affordance
                   (suit / num / manual) without collapsing to the
                   landscape's single cycle button. */}
-              <SortPicker mode={sortMode} onChange={onSortModeChange} slim />
+              {readyBySort ? (
+                <TutorialTarget id="ready-hand-badge">
+                  <ReadyHandBadge
+                    waits={readyWaits}
+                    dense
+                    tileWidth={18}
+                    tileHeight={25}
+                    countOnly={
+                      !readyTilesFit(
+                        readyWaits.length,
+                        width - left - right - 2 * ACTION_PAD - turnBadgeW - 4,
+                        denseReady,
+                      )
+                    }
+                  />
+                </TutorialTarget>
+              ) : (
+                <SortPicker mode={sortMode} onChange={onSortModeChange} slim />
+              )}
             </View>
           </View>
         )}
@@ -523,7 +556,7 @@ export function PortraitShell({
                   {myTurn ? <YourTurnBadge needsDraw={needsDraw} compact /> : null}
                   {readyWaits.length > 0 ? (
                     <View style={{ maxWidth: '100%' }}>
-                      <ReadyHandBadge waits={readyWaits} />
+                      <ReadyHandBadge waits={readyWaits} countOnly={waitsCountOnly} />
                     </View>
                   ) : null}
                   {selfDrawActions}
@@ -549,7 +582,11 @@ export function PortraitShell({
               idle={
                 hasClaimOption ? (
                   <View>
-                    <ReadyHandBadge waits={readyWaits} dense countOnly={readyWaits.length > 3} />
+                    <ReadyHandBadge
+                      waits={readyWaits}
+                      dense
+                      countOnly={readyWaits.length > THUMB_READY_MOST[denseReady]}
+                    />
                   </View>
                 ) : null
               }
@@ -651,7 +688,7 @@ function InlineScores() {
                 color: isDealer ? MENU.gold : MENU.text2,
               }}
             >
-              {WIND_GLYPH[seatWind]}
+              <WindMark wind={seatWind} />
             </Text>
             <Text
               style={{

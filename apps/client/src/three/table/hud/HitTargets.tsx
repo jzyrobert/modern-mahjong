@@ -45,6 +45,8 @@ export interface HudRects {
   riverBlockBottom: number | null;
   /** Screen x of the felt's near-right corner (the rail's inner mitre) — the desktop sort control stops left of it. */
   feltNearRight: number | null;
+  /** Screen x where the user's desktop badge ends, or 0 when it stands above the footer. */
+  ownBadgeRight: number | null;
 }
 
 export interface HitTargetsHandle {

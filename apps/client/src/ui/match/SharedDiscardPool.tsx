@@ -7,7 +7,7 @@ import { type LobbyState, nameForSeat, useGame } from '../../state/game';
 import { MENU } from '../menu/palette';
 import { Tile } from '../Tile';
 import { TouchTarget } from '../TouchTarget';
-import { WIND_GLYPH } from '../winds';
+import { WindMark } from '../tableMarks';
 import { discardHaloStyle } from './SeatDiscardPile';
 import { type Position, SEAT_COLOR } from './seatColor';
 
@@ -200,7 +200,7 @@ function PlayerView({
                 color: MENU.captionOnFelt,
               }}
             >
-              {WIND_GLYPH[wind]}
+              <WindMark wind={wind} />
             </Text>
             <View
               style={{

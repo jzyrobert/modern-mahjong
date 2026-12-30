@@ -7,7 +7,7 @@ import { nameForSeat } from '../../state/game';
 import { computeInitials } from '../../util';
 import { PULSE_TEMPO, usePulse } from '../animations';
 import { glass, MENU } from '../menu/theme';
-import { WIND_GLYPH } from '../winds';
+import { WindMark } from '../tableMarks';
 import { type Position, SEAT_COLOR } from './seatColor';
 
 interface PlayerBadgeProps {
@@ -127,7 +127,7 @@ export function PlayerBadge({
               fontWeight: '700',
             }}
           >
-            {WIND_GLYPH[seatWind]}
+            <WindMark wind={seatWind} />
           </Text>
         </View>
         <Text

@@ -10,7 +10,7 @@ import {
 import { useI18n } from '../../i18n';
 import { type PlaybackPov, usePlayback } from '../../replay/playback';
 import { glass, HOVER_TRANSITION, MENU, TYPE } from '../menu/theme';
-import { SEAT_WIND_GLYPH } from '../winds';
+import { SeatMark } from '../tableMarks';
 import { MISTAKE_TEXT } from './analysisHelpers';
 import { type ReplayChapter, shortChapterResult, splitChapterResult } from './chapters';
 import { MICRO } from './glassParts';
@@ -668,7 +668,7 @@ function PovPicker({
                     ]
               }
             >
-              {p === 'all' ? r.povAll : SEAT_WIND_GLYPH[p]}
+              {p === 'all' ? r.povAll : <SeatMark seat={p} />}
             </Text>
           </Segment>
         );

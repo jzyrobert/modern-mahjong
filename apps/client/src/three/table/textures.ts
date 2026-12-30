@@ -7,7 +7,8 @@ import {
   SRGBColorSpace,
   type Texture,
 } from 'three';
-import { WIND_GLYPH } from '../../ui/winds';
+import { tableMarks } from '../../ui/tableMarks';
+import { fontDrawsTileInk } from '../../ui/tileInkFont';
 
 /**
  * Procedural canvas textures for the table (asset policy §5: nothing
@@ -16,6 +17,8 @@ import { WIND_GLYPH } from '../../ui/winds';
  */
 const SERIF = "'Noto Serif TC', 'Noto Serif CJK TC', 'Songti TC', 'WenQuanYi Zen Hei', serif";
 const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+const marks = () => tableMarks(fontDrawsTileInk(SERIF));
 
 function lcg(seed: number): () => number {
   let s = seed >>> 0;
@@ -311,7 +314,7 @@ export function drawPlate(ctx: CanvasRenderingContext2D, size: number, info: Pla
   ctx.font = `700 ${size * (showCounts ? 0.34 : 0.42)}px ${SERIF}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(WIND_GLYPH[info.prevailingWind], r, r * (showCounts ? 0.94 : 1.02));
+  ctx.fillText(marks().wind[info.prevailingWind], r, r * (showCounts ? 0.94 : 1.02));
   if (showCounts && info.wallCount !== null) {
     ctx.fillStyle = '#efd496';
     ctx.font = `800 ${size * 0.145}px ${SANS}`;
@@ -370,7 +373,7 @@ export function buildDealerMarkerTexture(): Texture {
   ctx.font = `700 ${size * 0.52}px ${SERIF}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('莊', r, r * 1.04);
+  ctx.fillText(marks().dealer, r, r * 1.04);
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   tex.minFilter = LinearMipmapLinearFilter;
