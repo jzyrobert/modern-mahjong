@@ -20,6 +20,11 @@ export function classifyAspect(aspect: number): ViewportClass {
  *  (`MobileLobby.useIsPhoneViewport`). */
 export const PHONE_SHORT_EDGE_MAX = 480;
 
+/** An upright phone, the only place where one-handed play changes the layout. */
+export function isPortraitPhone(width: number, height: number): boolean {
+  return height > width && width <= PHONE_SHORT_EDGE_MAX;
+}
+
 /**
  * Class of a viewport by its size, not its aspect alone: a phone turned
  * on its side is a landscape phone however wide it is. The 412×700

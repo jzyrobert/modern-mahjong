@@ -5,6 +5,7 @@ import {
   SEATS,
   type Seat,
   seatWindFor,
+  tileId,
 } from '@mahjong/game-logic';
 import type { ReactNode } from 'react';
 import { Text, useWindowDimensions, View } from 'react-native';
@@ -15,6 +16,7 @@ import { useGame } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
 import { Hand } from '../Hand';
 import { portraitHandFit } from '../handFit';
+import { displayHand } from '../handSort';
 import { MENU } from '../menu/theme';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { WIND_GLYPH } from '../winds';
@@ -34,10 +36,18 @@ import { type SortMode, SortPicker } from './SortPicker';
 import type { Position } from './seatColor';
 import type { SeatPlacement } from './seatPlacement';
 import type { FELT_SKINS } from './skins';
+import { ThumbControls } from './ThumbControls';
 import { MatchMenuButton, ViewerCount } from './TopBar';
+import type { ThumbSide } from './thumbHelpers';
 
 const ACTION_PAD = 8;
 const HALO_PAD = 4;
+/**
+ * Height kept under the hand for claims and the win and kong buttons when they
+ * are placed for one thumb. Were it not always there, the hand would come down
+ * under a finger that has just claimed.
+ */
+const THUMB_TRAY_H = 88;
 
 interface PortraitShellProps {
   state: GameState;
@@ -64,6 +74,9 @@ interface PortraitShellProps {
   drawnTileId: number | null;
   hintTileId: number | null;
   selectedTileId?: number | null | undefined;
+  onSelectTile?: ((id: number) => void) | undefined;
+  /** Puts the player's controls under the hand, on this side. */
+  thumbSide?: ThumbSide | null | undefined;
   /** Sends the coach's bar away; `null` while the coach has nothing to say. */
   dismissCoach: (() => void) | null;
   readyWaits: readonly MTile[];
@@ -74,6 +87,7 @@ interface PortraitShellProps {
   byPosition: Record<Position, SeatPlacement> | null;
   seatToPosition: Record<Seat, Position>;
   setPlayersOpen: (open: boolean) => void;
+  menuOpen?: boolean | undefined;
   setMenuOpen: (open: boolean) => void;
 }
 
@@ -116,6 +130,8 @@ export function PortraitShell({
   drawnTileId,
   hintTileId,
   selectedTileId = null,
+  onSelectTile,
+  thumbSide = null,
   dismissCoach,
   readyWaits,
   sortMode,
@@ -125,6 +141,7 @@ export function PortraitShell({
   byPosition,
   seatToPosition,
   setPlayersOpen,
+  menuOpen = false,
   setMenuOpen,
 }: PortraitShellProps): ReactNode {
   const { m } = useI18n();
@@ -140,6 +157,28 @@ export function PortraitShell({
     // this space with the controls and the discard pool.
     short ? { min: 30, max: 36, wrapped: 38 } : undefined,
   );
+  const manualOrder = useGame((s) => s.manualOrder);
+  // A tile still on its way into the hand can't be chosen yet, as in `Hand`.
+  const arriving = useGame((s) =>
+    s.drawAnimation?.phase === 'hold' ? tileId(s.drawAnimation.tile) : null,
+  );
+  // Not after a kong with that very tile, which takes it out of the hand.
+  const drawArriving = state.hands[seat].some((t) => tileId(t) === arriving);
+  const shownHand = thumbSide
+    ? displayHand(state.hands[seat], sortMode, manualOrder).filter((t) => tileId(t) !== arriving)
+    : [];
+  const canDeclare = canTsumo || concealedGangTiles.length > 0 || promotedGangTiles.length > 0;
+  const selfDrawActions = canDeclare ? (
+    <SelfDrawActions
+      seat={seat}
+      canTsumo={canTsumo}
+      tsumoFaan={tsumoFaan}
+      concealedGangTiles={concealedGangTiles}
+      promotedGangTiles={promotedGangTiles}
+      onAction={onAction}
+      thumbSide={thumbSide}
+    />
+  ) : null;
   // Solo's matchCode is the placeholder `'SOLO'`; the trailing chrome
   // renders a `SOLO` badge in its place so the user still knows what
   // kind of match they're in. Online / LAN matches keep the real
@@ -191,7 +230,7 @@ export function PortraitShell({
             }
           />
         </View>
-        <MatchMenuButton onPress={() => setMenuOpen(true)} />
+        {thumbSide ? null : <MatchMenuButton onPress={() => setMenuOpen(true)} />}
       </View>
       <View
         style={{
@@ -286,7 +325,7 @@ export function PortraitShell({
             />
           </TutorialTarget>
         </View>
-        {canTsumo || concealedGangTiles.length > 0 || promotedGangTiles.length > 0 ? (
+        {selfDrawActions && !thumbSide ? (
           <TutorialTarget
             id="tsumo-button"
             style={{
@@ -301,14 +340,7 @@ export function PortraitShell({
               pointerEvents: 'box-none',
             }}
           >
-            <SelfDrawActions
-              seat={seat}
-              canTsumo={canTsumo}
-              tsumoFaan={tsumoFaan}
-              concealedGangTiles={concealedGangTiles}
-              promotedGangTiles={promotedGangTiles}
-              onAction={onAction}
-            />
+            {selfDrawActions}
           </TutorialTarget>
         ) : null}
       </View>
@@ -336,7 +368,7 @@ export function PortraitShell({
           borderTopWidth: 1,
         }}
       >
-        {state.melds[seat].length > 0 || readyWaits.length > 0 ? (
+        {state.melds[seat].length > 0 || (readyWaits.length > 0 && !thumbSide) ? (
           <View
             style={{
               flexDirection: 'row',
@@ -376,13 +408,15 @@ export function PortraitShell({
                 so passing the array unconditionally is fine — the
                 outer `||` keeps the whole row from rendering when
                 both inputs are empty. */}
-            <TutorialTarget id="ready-hand-badge">
-              <ReadyHandBadge waits={readyWaits} />
-            </TutorialTarget>
+            {thumbSide ? null : (
+              <TutorialTarget id="ready-hand-badge">
+                <ReadyHandBadge waits={readyWaits} />
+              </TutorialTarget>
+            )}
           </View>
         ) : null}
 
-        {hasClaimOption ? (
+        {hasClaimOption && !thumbSide ? (
           <TutorialTarget id="claim-bar">
             <ClaimBar onAction={onAction} seat={seat} />
           </TutorialTarget>
@@ -392,7 +426,7 @@ export function PortraitShell({
           <CoachingHintBar
             state={state}
             seat={seat}
-            size={short ? 'line' : 'card'}
+            size={short || thumbSide ? 'line' : 'card'}
             onDismiss={dismissCoach}
           />
         ) : null}
@@ -405,31 +439,39 @@ export function PortraitShell({
             strip so it stays visible regardless of whose turn it
             is, and so it doesn't have to compete with the YOUR TURN
             pill for the same flush-left slot. */}
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 4,
-            flexWrap: 'wrap',
-          }}
-        >
+        {thumbSide ? null : (
           <View
-            style={{ flexDirection: 'row', alignItems: 'center', minHeight: stackedTurn ? 38 : 26 }}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 4,
+              flexWrap: 'wrap',
+            }}
           >
-            {/* Compact YOUR TURN pill (smaller font + width) so it
-                shares the row with the slim SortPicker on a 393-px
-                portrait viewport without wrapping. */}
-            {myTurn ? <YourTurnBadge needsDraw={needsDraw} compact stacked={stackedTurn} /> : null}
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                minHeight: stackedTurn ? 38 : 26,
+              }}
+            >
+              {/* Compact YOUR TURN pill (smaller font + width) so it
+                  shares the row with the slim SortPicker on a 393-px
+                  portrait viewport without wrapping. */}
+              {myTurn ? (
+                <YourTurnBadge needsDraw={needsDraw} compact stacked={stackedTurn} />
+              ) : null}
+            </View>
+            <View style={{ marginLeft: 'auto' }}>
+              {/* Slim segmented picker — shrunk padding + smaller font
+                  vs. the desktop variant; keeps the three-way affordance
+                  (suit / num / manual) without collapsing to the
+                  landscape's single cycle button. */}
+              <SortPicker mode={sortMode} onChange={onSortModeChange} slim />
+            </View>
           </View>
-          <View style={{ marginLeft: 'auto' }}>
-            {/* Slim segmented picker — shrunk padding + smaller font
-                vs. the desktop variant; keeps the three-way affordance
-                (suit / num / manual) without collapsing to the
-                landscape's single cycle button. */}
-            <SortPicker mode={sortMode} onChange={onSortModeChange} slim />
-          </View>
-        </View>
+        )}
         <TutorialTarget id="own-hand">
           {/* `position: 'relative'` + 4 px padding give the absolute
               halo room to breathe outward by GROWTH_PX without
@@ -461,6 +503,59 @@ export function PortraitShell({
             />
           </View>
         </TutorialTarget>
+        {thumbSide ? (
+          <>
+            <View
+              testID="thumb-tray"
+              style={{
+                minHeight: THUMB_TRAY_H,
+                justifyContent: 'center',
+                alignItems: thumbSide === 'left' ? 'flex-start' : 'flex-end',
+                gap: 4,
+              }}
+            >
+              {hasClaimOption ? (
+                <TutorialTarget id="claim-bar" style={{ width: '100%' }}>
+                  <ClaimBar onAction={onAction} seat={seat} size="tray" thumbSide={thumbSide} />
+                </TutorialTarget>
+              ) : (
+                <>
+                  {myTurn ? <YourTurnBadge needsDraw={needsDraw} compact /> : null}
+                  {readyWaits.length > 0 ? (
+                    <View style={{ maxWidth: '100%' }}>
+                      <ReadyHandBadge waits={readyWaits} />
+                    </View>
+                  ) : null}
+                  {selfDrawActions}
+                </>
+              )}
+            </View>
+            <ThumbControls
+              side={thumbSide}
+              tiles={shownHand}
+              drawnTileId={drawnTileId}
+              drawArriving={drawArriving}
+              selectedTileId={selectedTileId}
+              turnKey={state}
+              canDraw={needsDraw && state.wall.length > 0}
+              canDiscard={myTurn && state.hasDrawn}
+              onDraw={() => onAction({ t: 'draw', seat })}
+              onSelect={(id) => onSelectTile?.(id)}
+              onDiscard={onTileTap}
+              sortMode={sortMode}
+              onSortModeChange={onSortModeChange}
+              menuOpen={menuOpen}
+              onOpenMenu={() => setMenuOpen(true)}
+              idle={
+                hasClaimOption ? (
+                  <View>
+                    <ReadyHandBadge waits={readyWaits} dense countOnly={readyWaits.length > 3} />
+                  </View>
+                ) : null
+              }
+            />
+          </>
+        ) : null}
       </View>
     </>
   );

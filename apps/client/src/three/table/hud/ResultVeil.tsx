@@ -1,12 +1,14 @@
 import type { Action, Seat } from '@mahjong/game-logic';
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useGame } from '../../../state/game';
 import { useTutorial } from '../../../state/tutorial';
 import { compactResultTileWidth, desktopResultTileWidth } from '../../../ui/handFit';
 import { GLASS, glassStyle } from '../../../ui/match/tableGlass';
+import { useSheetThumbSide } from '../../../ui/match/useSheetThumbSide';
 import { MENU } from '../../../ui/menu/palette';
-import { ResultPanel } from '../../../ui/ResultPanel';
+import { ResultPanel, THUMB_ACTIONS_H } from '../../../ui/ResultPanel';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
 import { resultPanelPinsTop, type ViewportClass } from '../cameraPresets';
 
@@ -32,11 +34,15 @@ interface ResultVeilProps {
  * the caption docks below the spotlit score header + winning hand,
  * over the dimmed rules / buttons; landscape pins it to the left so
  * the caption side-docks on the right; desktop centres it (the caption
- * top-docks with only a few px of overlap).
+ * top-docks with only a few px of overlap). One-handed play, which has no
+ * lesson, pins it to the bottom.
  */
 export function ResultVeil({ onAction, seat, isHost, onLeave, vpClass }: ResultVeilProps) {
   const portrait = vpClass === 'phone-portrait';
   const inLesson = useTutorial((s) => s.active !== null);
+  const sheetSide = useSheetThumbSide(true);
+  const insets = useSafeAreaInsets();
+  const thumbSide = portrait && !inLesson ? sheetSide : null;
   const win = useGame((s) => s.state?.lastResult?.kind === 'win');
   const landscape = vpClass === 'phone-landscape';
   const compact = vpClass !== 'desktop';
@@ -61,6 +67,7 @@ export function ResultVeil({ onAction, seat, isHost, onLeave, vpClass }: ResultV
     return () => ro?.disconnect();
   }, []);
   const pinTop = portrait && resultPanelPinsTop(width, height, panelH);
+  const lessonAlign = pinTop ? 'flex-start' : 'flex-end';
   const veil: CSSProperties = {
     position: 'absolute',
     inset: 0,
@@ -69,9 +76,9 @@ export function ResultVeil({ onAction, seat, isHost, onLeave, vpClass }: ResultV
     backdropFilter: 'blur(3px)',
     WebkitBackdropFilter: 'blur(3px)',
     display: 'flex',
-    alignItems: portrait && inLesson ? (pinTop ? 'flex-start' : 'flex-end') : 'center',
+    alignItems: portrait && inLesson ? lessonAlign : thumbSide ? 'flex-end' : 'center',
     justifyContent: landscape && inLesson ? 'flex-start' : 'center',
-    padding: compact ? 12 : 24,
+    padding: thumbSide ? `12px 12px ${12 + insets.bottom}px` : compact ? 12 : 24,
     pointerEvents: 'auto',
     boxSizing: 'border-box',
   };
@@ -89,7 +96,9 @@ export function ResultVeil({ onAction, seat, isHost, onLeave, vpClass }: ResultV
         style={glassStyle({
           ...card,
           overflowY: 'auto',
-          padding: compact ? 6 : 12,
+          // Keeps a focused button clear of the actions.
+          ...(thumbSide ? { scrollPaddingBottom: THUMB_ACTIONS_H } : null),
+          padding: thumbSide ? '6px 6px 0' : compact ? 6 : 12,
           borderRadius: 20,
           background: MENU.glassSolid,
           border: win ? '1px solid rgba(216,168,90,0.6)' : '1px solid rgba(216,168,90,0.35)',
@@ -106,6 +115,7 @@ export function ResultVeil({ onAction, seat, isHost, onLeave, vpClass }: ResultV
             isHost={isHost}
             onLeave={onLeave}
             card={false}
+            thumbSide={thumbSide}
             compact={compact}
             handTileWidth={
               compact

@@ -24,20 +24,39 @@ async function expectFanClearOfTitle(page: import('@playwright/test').Page): Pro
 // Phone-width lobby uses `MobileLobby`'s app-bar + collapsed-row
 // layout (see `apps/client/src/ui/menu/MobileLobby.tsx`). At this
 // width Online + Practice are full-width primary cards and
-// Tutorial / LAN / Replays render as tappable secondary rows. The
-// regression here is just "no overlap, every row gets the full
-// content width" — the old #85 column-direction overlap bug stays
-// covered, the new app-bar-led structure is what we're asserting.
+// Tutorial / LAN / Replays share one line below them. The regression
+// here is "no overlap, and the cards fill the content width" — the old
+// #85 column-direction overlap bug stays covered.
 test.describe('Lobby mode cards', () => {
-  test('phone-width lobby stacks every row without overlap', async ({ page }) => {
+  test('phone-width lobby stacks the primary cards above one line of three choices', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 412, height: 900 });
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
     await expect(page.getByRole('contentinfo')).toBeVisible();
     await expect(page.getByRole('main').getByRole('contentinfo')).toHaveCount(0);
 
-    // Every visible row in the mobile lobby (two primary cards +
-    // three secondary rows). `Practice vs bots` is a primary card
+    // The cards rise into place one after another (`Reveal`), so on the way
+    // they are not in line yet.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const cards = Array.from(document.querySelectorAll('[data-reveal]'));
+          return (
+            cards.length > 0 &&
+            cards.every(
+              (el) =>
+                getComputedStyle(el).opacity === '1' &&
+                el.getAnimations().every((a) => a.playState === 'finished'),
+            )
+          );
+        }),
+      )
+      .toBe(true);
+
+    // Every choice in the mobile lobby (two primary cards + three
+    // secondary ones). `Practice vs bots` is a primary card
     // even though the subtitle is shorter than its desktop sibling.
     // Exact strings normalize the space between the visible row title
     // and its subtitle, which the spoken label also includes.
@@ -67,28 +86,65 @@ test.describe('Lobby mode cards', () => {
       }),
     );
 
-    // Stack order: each row begins at-or-below the previous row's
-    // bottom edge. A column-direction overlap bug would surface as
-    // a strict negative gap here.
-    for (let i = 1; i < rows.length; i++) {
-      const prev = rows[i - 1];
-      const curr = rows[i];
-      if (!prev || !curr) throw new Error('rows array unexpectedly sparse');
-      expect(
-        curr.y,
-        `Row "${curr.name}" (y=${curr.y}) overlaps row "${prev.name}" (bottom=${prev.y + prev.height})`,
-      ).toBeGreaterThanOrEqual(prev.y + prev.height - 1);
+    const [practice, online, tutorial, lan, replays] = rows;
+    if (!practice || !online || !tutorial || !lan || !replays) {
+      throw new Error('rows array unexpectedly sparse');
     }
 
-    // Each row spans (close to) the full content column. The mobile
-    // page padding is 12 px on each side, leaving 388 px of content
-    // width at viewport 412. A column-direction overlap bug would
-    // shrink rows well below this.
-    for (const row of rows) {
-      expect(row.width, `Row "${row.name}" too narrow (${row.width}px)`).toBeGreaterThan(320);
+    // The primary cards are stacked, each as wide as the content column: 388 px
+    // at this viewport, with 12 px of page padding on each side.
+    expect(online.y, 'Online overlaps Practice').toBeGreaterThanOrEqual(
+      practice.y + practice.height - 1,
+    );
+    for (const card of [practice, online]) {
+      expect(card.width, `"${card.name}" too narrow (${card.width}px)`).toBeGreaterThan(320);
     }
+
+    // The other three share one line below them, equally wide, and fill it.
+    const line = [tutorial, lan, replays];
+    for (const cell of line) {
+      expect(cell.y, `"${cell.name}" overlaps Online`).toBeGreaterThanOrEqual(
+        online.y + online.height - 1,
+      );
+      expect(Math.abs(cell.y - tutorial.y), `"${cell.name}" off the line`).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(cell.width - tutorial.width),
+        `"${cell.name}" has another width`,
+      ).toBeLessThanOrEqual(1);
+      expect(cell.height, `"${cell.name}" too low to tap`).toBeGreaterThanOrEqual(44);
+    }
+    expect(lan.x, 'LAN overlaps Tutorial').toBeGreaterThanOrEqual(tutorial.x + tutorial.width);
+    expect(replays.x, 'Replays overlaps LAN').toBeGreaterThanOrEqual(lan.x + lan.width);
+    expect(replays.x + replays.width - tutorial.x).toBeGreaterThan(370);
 
     await expectFanClearOfTitle(page);
+  });
+
+  test('the title stays on one line between the usual phone widths', async ({ page }) => {
+    const title = page.getByRole('heading', { name: 'Modern Mahjong' });
+    await page.setViewportSize({ width: 412, height: 700 });
+    await page.goto('/');
+    await expect(title).toBeVisible();
+    // Each is just short of a larger title, where a wide serif has least room.
+    for (const [width, size] of [
+      [328, 28],
+      [338, 29],
+      [357, 31],
+    ] as const) {
+      await page.setViewportSize({ width, height: 700 });
+      // The size changes every time, so it shows that the page has caught up.
+      await expect
+        .poll(
+          () =>
+            title.evaluate((el) => {
+              const { fontSize, lineHeight } = getComputedStyle(el);
+              const lines = el.getBoundingClientRect().height / Number.parseFloat(lineHeight);
+              return { size: Number.parseFloat(fontSize), lines: Math.round(lines) };
+            }),
+          { message: `${width} px` },
+        )
+        .toEqual({ size, lines: 1 });
+    }
   });
 
   test('a phone held sideways has room for the label of every practice button', async ({

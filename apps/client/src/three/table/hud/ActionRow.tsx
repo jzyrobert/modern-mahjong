@@ -1,11 +1,16 @@
-import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { tileId } from '@mahjong/game-logic';
+import type { Action, Tile as MTile } from '@mahjong/game-logic';
 import type { CSSProperties, ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
-import { tileCode } from '../../../i18n/tiles';
 import { ReadyHandBadge } from '../../../ui/match/ReadyHandBadge';
 import type { SortMode } from '../../../ui/match/SortPicker';
+import {
+  LOW_CHOICE,
+  type SelfDrawChoice,
+  type SelfDrawOptions,
+  useSelfDrawChoices,
+} from '../../../ui/match/selfDrawChoices';
 import { GLASS, GlassButton, glassStyle } from '../../../ui/match/tableGlass';
+import type { ThumbSide } from '../../../ui/match/thumbHelpers';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
 
 const SORT_OPTIONS: readonly SortMode[] = ['suit', 'num', 'manual'];
@@ -67,12 +72,7 @@ export function SortSegment({ mode, onChange, compact, dense = false }: SortSegm
   );
 }
 
-export interface ActionCtasProps {
-  seat: Seat;
-  canTsumo: boolean;
-  tsumoFaan: number | null;
-  concealedGangTiles: readonly MTile[];
-  promotedGangTiles: readonly MTile[];
+export interface ActionCtasProps extends SelfDrawOptions {
   readyWaits: readonly MTile[];
   onAction: (a: Action) => void;
   compact: boolean;
@@ -85,6 +85,11 @@ export interface ActionCtasProps {
   readyBadge?: boolean | undefined;
   /** The low ready-hand badge, for the landscape footer. */
   dense?: boolean | undefined;
+  /**
+   * In portrait's action tray, and which side of it: several buttons, or any
+   * for one thumb, are low two-line ones that fit on one row.
+   */
+  tray?: ThumbSide | 'center' | undefined;
 }
 
 interface ReadyBadgeCtaProps {
@@ -143,12 +148,47 @@ export function hasActionCtas(p: ActionCtasProps): boolean {
  * slot above the hand on phones (where the bottom row is full).
  */
 export function ActionCtas(p: ActionCtasProps) {
-  const { m, locale, claims } = useI18n();
-  const { seat, canTsumo, tsumoFaan, concealedGangTiles, promotedGangTiles, readyWaits, compact } =
-    p;
+  const choices = useSelfDrawChoices(p);
+  const { readyWaits, compact, tray } = p;
   const readyBadge = p.readyBadge ?? true;
-  const hasCta = canTsumo || concealedGangTiles.length > 0 || promotedGangTiles.length > 0;
-  if (!hasCta && !(readyBadge && readyWaits.length > 0)) return null;
+  if (choices.length === 0 && !(readyBadge && readyWaits.length > 0)) return null;
+  // Full-size buttons side by side are wider than a phone.
+  const low = tray !== undefined && (tray !== 'center' || choices.length > 1);
+  const gap = low ? LOW_CHOICE.gap : 8;
+  const button = (choice: SelfDrawChoice) => (
+    <GlassButton
+      key={choice.key}
+      kind="primary"
+      minHeight={compact && !low ? 40 : 44}
+      onClick={() => p.onAction(choice.action)}
+      {...(low
+        ? {
+            ariaLabel: choice.spoken,
+            style: {
+              flexDirection: 'column',
+              gap: 0,
+              height: LOW_CHOICE.height,
+              minWidth: LOW_CHOICE.minWidth,
+              padding: `0 ${LOW_CHOICE.padH}px`,
+              fontSize: LOW_CHOICE.font,
+              lineHeight: '15px',
+            },
+          }
+        : {})}
+    >
+      {low ? (
+        <>
+          <span>{choice.short}</span>
+          {choice.detail ? (
+            <span style={{ fontSize: LOW_CHOICE.detailFont }}>{choice.detail}</span>
+          ) : null}
+        </>
+      ) : (
+        choice.label
+      )}
+    </GlassButton>
+  );
+  const promoted = choices.filter((choice) => choice.kind === 'promote');
   return (
     <div
       className="mj-hud-fade"
@@ -162,45 +202,14 @@ export function ActionCtas(p: ActionCtasProps) {
       }}
     >
       {readyBadge ? <ReadyBadgeCta waits={readyWaits} compact={compact} dense={p.dense} /> : null}
-      {hasCta ? (
+      {choices.length > 0 ? (
         <TutorialTarget id="tsumo-button">
-          <div style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8, pointerEvents: 'auto' }}>
-            {canTsumo ? (
-              <GlassButton
-                kind="primary"
-                minHeight={compact ? 40 : 44}
-                onClick={() => p.onAction({ t: 'declareWin', seat, selfDraw: true })}
-              >
-                {tsumoFaan !== null ? m.declareWinFaan(tsumoFaan) : m.declareWin}
-              </GlassButton>
-            ) : null}
-            {concealedGangTiles.map((tile) => (
-              <GlassButton
-                key={`cg-${tileId(tile)}`}
-                kind="primary"
-                minHeight={compact ? 40 : 44}
-                onClick={() => p.onAction({ t: 'declareGangConcealed', seat, tile })}
-              >
-                {concealedGangTiles.length > 1
-                  ? m.withTile(m.declareGang(claims.gang), tileCode(tile, locale))
-                  : m.declareGang(claims.gang)}
-              </GlassButton>
-            ))}
-            {promotedGangTiles.length > 0 ? (
+          <div style={{ display: 'inline-flex', flexWrap: 'wrap', gap, pointerEvents: 'auto' }}>
+            {choices.filter((choice) => choice.kind !== 'promote').map(button)}
+            {promoted.length > 0 ? (
               <TutorialTarget id="promote-gang">
-                <div style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8 }}>
-                  {promotedGangTiles.map((tile) => (
-                    <GlassButton
-                      key={`pg-${tileId(tile)}`}
-                      kind="primary"
-                      minHeight={compact ? 40 : 44}
-                      onClick={() => p.onAction({ t: 'declareGangPromoted', seat, tile })}
-                    >
-                      {promotedGangTiles.length > 1
-                        ? m.withTile(m.promoteGang(claims.gang), tileCode(tile, locale))
-                        : m.promoteGang(claims.gang)}
-                    </GlassButton>
-                  ))}
+                <div style={{ display: 'inline-flex', flexWrap: 'wrap', gap }}>
+                  {promoted.map(button)}
                 </div>
               </TutorialTarget>
             ) : null}

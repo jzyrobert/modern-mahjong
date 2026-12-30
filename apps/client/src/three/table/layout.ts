@@ -74,6 +74,18 @@ export interface HeldHandFrame {
   pxPerUnit: number;
   /** Distance between the two rows' centre lines, world units. */
   rowPitch: number;
+  /** Only where a full row would run off the screen (`cameraPresets.heldRowFit`). */
+  fit?: HeldRowFit;
+}
+
+/** How a held row is drawn together to fit a very narrow phone, world units. */
+export interface HeldRowFit {
+  /** Size of the tiles, 1 = full. */
+  scale: number;
+  /** Space between two tiles of the front row, which may hold the drawn one. */
+  gap: number;
+  /** Space before the drawn tile, on top of `gap`. */
+  drawnGap: number;
 }
 
 export type Layout = (TileSlot | null)[];
@@ -1098,6 +1110,8 @@ export function heldHandSlots(
   const rows = heldRowSplit(hand.length, drawnIdx >= 0);
   const out: TileSlot[] = [];
   const { right, up, forward, origin, lean } = frame;
+  const { scale, drawnGap } = frame.fit ?? { scale: 1, drawnGap: DRAWN_GAP };
+  const tileW = TILE_W * scale;
   // Tile axes: the face tips up toward the sky by `lean`, so the
   // printed side catches the key light and reads as a 3D object.
   const c = Math.cos(lean);
@@ -1118,15 +1132,19 @@ export function heldHandSlots(
     // Row 0 of `rows` is the back (top) row; the last row is the front.
     const rowFromFront = rows.length - 1 - r;
     const rowHasDrawn = drawnIdx >= start && drawnIdx < start + len;
-    const width = len * HAND_PITCH - (HAND_PITCH - TILE_W) + (rowHasDrawn ? DRAWN_GAP : 0);
+    // The back row never holds the drawn tile, so it has room for the usual gaps.
+    const usualGap = HAND_PITCH - TILE_W;
+    const gap = rowFromFront === 0 ? (frame.fit?.gap ?? usualGap) : usualGap;
+    const width = len * (tileW + gap) - gap + (rowHasDrawn ? drawnGap : 0);
     let cursor = -width / 2;
-    const v = TILE_H / 2 + rowFromFront * frame.rowPitch;
+    // Smaller tiles still stand on the same line.
+    const v = (TILE_H * scale) / 2 + rowFromFront * frame.rowPitch;
     const depth = -rowFromFront * HELD_ROW_DEPTH;
     for (let i = 0; i < len; i++) {
       const idx = start + i;
-      if (idx === drawnIdx) cursor += DRAWN_GAP;
-      const u = cursor + TILE_W / 2;
-      cursor += HAND_PITCH;
+      if (idx === drawnIdx) cursor += drawnGap;
+      const u = cursor + tileW / 2;
+      cursor += tileW + gap;
       out.push({
         id: tileId(hand[idx]!),
         zone: 'hand',
@@ -1141,6 +1159,7 @@ export function heldHandSlots(
         back: false,
         index: idx,
         quat,
+        ...(scale === 1 ? null : { scale }),
       });
     }
     start += len;

@@ -41,6 +41,8 @@ export type RendererChoice = 'auto' | '3d' | 'classic';
  *  frame time (`src/three/core/quality.ts`). */
 export type QualityChoice = 'auto' | 'low' | 'mid' | 'high';
 
+export type ThumbSide = 'off' | 'left' | 'right';
+
 export interface UserSettings {
   renderer: RendererChoice;
   quality: QualityChoice;
@@ -63,6 +65,9 @@ export interface UserSettings {
    *  tile, second tap on the same tile discards it. Off by default so
    *  single-tap discard remains the fast default. */
   confirmDiscard: boolean;
+  /** The hand that holds an upright phone, whose thumb the controls move towards.
+   *  Off leaves every control where it is. */
+  thumbSide: ThumbSide;
   /** High-contrast / Western corner-index tile faces (`1M`–`9S`, `E/S/W/N`, `C/F/B`). */
   tileAssist: boolean;
   /** UI display language (`en` default so existing English selectors stay intact). */
@@ -130,6 +135,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   discardHint: false,
   practiceHints: false,
   confirmDiscard: false,
+  thumbSide: 'off',
   tileAssist: false,
   locale: 'en',
   terminology: 'mandarin',
@@ -158,6 +164,10 @@ function sanitizeLocale(value: unknown): Locale {
   return typeof value === 'string' && (VALID_LOCALES as readonly string[]).includes(value)
     ? (value as Locale)
     : DEFAULT_SETTINGS.locale;
+}
+
+function sanitizeThumbSide(value: unknown): ThumbSide {
+  return value === 'left' || value === 'right' ? value : 'off';
 }
 
 /** Default claim terminology for a UI locale when the user hasn't explicitly overridden it. */
@@ -215,6 +225,7 @@ export function loadSettings(): UserSettings {
       ...parsed,
       felt: parsed.felt ?? skins.felt,
       tileBack: parsed.tileBack ?? skins.tileBack,
+      thumbSide: sanitizeThumbSide(parsed.thumbSide),
       locale,
       terminology,
       lobbyRulePrefs: {

@@ -84,4 +84,80 @@ describe('ResultPanel mobile touch targets', () => {
       ).toBeGreaterThanOrEqual(44);
     }
   });
+
+  it.each([
+    [null, 'row', 'wrap'],
+    ['left', 'row', 'wrap-reverse'],
+    ['right', 'row-reverse', 'wrap-reverse'],
+  ] as const)('thumb on %s: lays out the actions for it', async (thumbSide, direction, wrap) => {
+    const onAction = vi.fn();
+    const onLeave = vi.fn();
+    await act(async () => {
+      root.render(
+        <ResultPanel
+          compact
+          onAction={onAction}
+          mySeat={0}
+          isHost
+          onLeave={onLeave}
+          thumbSide={thumbSide}
+        />,
+      );
+    });
+    const actions = host.querySelector<HTMLElement>('[data-testid="result-actions"]')!;
+    const style = getComputedStyle(actions);
+    expect([style.flexDirection, style.flexWrap]).toEqual([direction, wrap]);
+    expect(style.position === 'sticky').toBe(thumbSide !== null);
+    // They end the panel, in the same order for the keyboard.
+    expect(actions.nextElementSibling).toBeNull();
+    const [next, leave] = Array.from(actions.querySelectorAll<HTMLElement>('[role="button"]'));
+    expect([next?.textContent, leave?.textContent]).toEqual(['Start next hand', 'Leave match']);
+    // The next hand has the lowest line to itself.
+    expect(getComputedStyle(next!).flexBasis === '100%').toBe(thumbSide !== null);
+    await act(async () => next!.click());
+    expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ t: 'startHand' }));
+    await act(async () => leave!.click());
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])('has nothing under the pinned actions (card: %s)', async (card) => {
+    await act(async () => {
+      root.render(
+        <ResultPanel
+          compact
+          card={card}
+          onAction={vi.fn()}
+          mySeat={0}
+          isHost
+          onLeave={vi.fn()}
+          thumbSide="right"
+        />,
+      );
+    });
+    const actions = host.querySelector<HTMLElement>('[data-testid="result-actions"]')!;
+    const panel = getComputedStyle(actions.parentElement!);
+    expect(panel.paddingBottom).toBe('0px');
+    if (card) expect(panel.borderBottomWidth).toBe('0px');
+    expect(getComputedStyle(actions).bottom).toBe('0px');
+  });
+
+  it('leaves the next hand to the host in one-handed play too', async () => {
+    const onAction = vi.fn();
+    await act(async () => {
+      root.render(
+        <ResultPanel
+          compact
+          onAction={onAction}
+          mySeat={0}
+          isHost={false}
+          onLeave={vi.fn()}
+          thumbSide="left"
+        />,
+      );
+    });
+    const next = host.querySelector<HTMLElement>('[data-testid="result-actions"] [role="button"]')!;
+    expect(next.getAttribute('aria-disabled')).toBe('true');
+    await act(async () => next.click());
+    expect(onAction).not.toHaveBeenCalled();
+  });
 });

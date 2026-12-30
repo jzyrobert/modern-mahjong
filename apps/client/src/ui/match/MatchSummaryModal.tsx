@@ -8,6 +8,7 @@ import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { MENU, TYPE } from '../menu/theme';
 import { SheetBody } from './SheetBody';
 import { GLASS_SHEET } from './sheetTheme';
+import type { ThumbSide } from './thumbHelpers';
 
 interface MatchSummaryModalProps {
   open: boolean;
@@ -17,6 +18,8 @@ interface MatchSummaryModalProps {
   onLeave: () => void;
   /** Host-only rematch callback sending `startHand` with `resetMatch: true`. */
   onRematch?: (() => void) | undefined;
+  /** One-handed play: a bottom sheet whose actions stay in view, Rematch lowest. */
+  thumbSide?: ThumbSide | null;
 }
 
 const G = GLASS_SHEET;
@@ -33,6 +36,7 @@ export function MatchSummaryModal({
   onClose,
   onLeave,
   onRematch,
+  thumbSide = null,
 }: MatchSummaryModalProps) {
   const { t, m } = useI18n();
   if (!summary) return null;
@@ -44,16 +48,58 @@ export function MatchSummaryModal({
         ? t.podiumEastMatchComplete
         : t.podiumMatchSummary;
 
+  const back = (
+    <GlassButton size="md" onPress={onClose}>
+      {t.podiumBackToTable}
+    </GlassButton>
+  );
+  const rematch = onRematch ? (
+    <GoldButton
+      size="md"
+      testID="rematch-button"
+      onPress={onRematch}
+      {...(thumbSide && { style: { flexBasis: '100%' as const } })}
+    >
+      {t.podiumRematch}
+    </GoldButton>
+  ) : null;
+  const actions = (
+    <View
+      style={
+        thumbSide
+          ? {
+              flexDirection: thumbSide === 'right' ? 'row-reverse' : 'row',
+              // Reversed, the first line is the lowest.
+              flexWrap: 'wrap-reverse',
+              gap: 8,
+              paddingHorizontal: 14,
+              paddingVertical: 8,
+              borderTopWidth: 1,
+              borderColor: G.hairline,
+            }
+          : { flexDirection: 'row', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }
+      }
+    >
+      {thumbSide ? rematch : back}
+      {thumbSide ? back : rematch}
+      <GlassButton size="md" onPress={onLeave}>
+        {t.menuLeaveMatch}
+      </GlassButton>
+    </View>
+  );
+
   return (
     <Modal
       open={open}
       title={t.matchSummaryTitle}
       onClose={onClose}
-      placement="center"
+      placement={thumbSide ? 'bottom' : 'center'}
+      thumbSide={thumbSide}
       maxWidth={480}
     >
       <SheetBody
         testID="match-summary-modal"
+        footer={thumbSide ? actions : null}
         contentContainerStyle={{
           padding: 18,
           paddingBottom: 24,
@@ -149,21 +195,7 @@ export function MatchSummaryModal({
           })}
         </View>
 
-        <View
-          style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}
-        >
-          <GlassButton size="md" onPress={onClose}>
-            {t.podiumBackToTable}
-          </GlassButton>
-          {onRematch ? (
-            <GoldButton size="md" testID="rematch-button" onPress={onRematch}>
-              {t.podiumRematch}
-            </GoldButton>
-          ) : null}
-          <GlassButton size="md" onPress={onLeave}>
-            {t.menuLeaveMatch}
-          </GlassButton>
-        </View>
+        {thumbSide ? null : actions}
       </SheetBody>
     </Modal>
   );

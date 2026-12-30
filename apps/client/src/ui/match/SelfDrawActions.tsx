@@ -1,63 +1,72 @@
-import { type Action, type Tile as MTile, type Seat, tileId } from '@mahjong/game-logic';
-import { View } from 'react-native';
-import { useI18n } from '../../i18n';
-import { tileCode } from '../../i18n/tiles';
+import type { Action } from '@mahjong/game-logic';
+import { Text, View } from 'react-native';
 import { GoldButton } from '../menu/MenuButtons';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
+import {
+  LOW_CHOICE,
+  type SelfDrawChoice,
+  type SelfDrawOptions,
+  useSelfDrawChoices,
+} from './selfDrawChoices';
+import type { ThumbSide } from './thumbHelpers';
 
-interface SelfDrawActionsProps {
-  seat: Seat;
-  canTsumo: boolean;
-  tsumoFaan: number | null;
-  concealedGangTiles: readonly MTile[];
-  promotedGangTiles: readonly MTile[];
+interface SelfDrawActionsProps extends SelfDrawOptions {
   onAction: (action: Action) => void;
+  /** Low two-line buttons against this side, for one thumb. */
+  thumbSide?: ThumbSide | null | undefined;
 }
 
 /** The win and kong buttons of the player's own turn, shared by the classic shells. */
-export function SelfDrawActions({
-  seat,
-  canTsumo,
-  tsumoFaan,
-  concealedGangTiles,
-  promotedGangTiles,
-  onAction,
-}: SelfDrawActionsProps) {
-  const { m, locale, claims } = useI18n();
-  const gangLabel = (action: string, tile: MTile, choices: readonly MTile[]) =>
-    choices.length > 1 ? m.withTile(action, tileCode(tile, locale)) : action;
+export function SelfDrawActions({ onAction, thumbSide = null, ...options }: SelfDrawActionsProps) {
+  const choices = useSelfDrawChoices(options);
+  const button = (choice: SelfDrawChoice) => (
+    <GoldButton
+      size="sm"
+      key={choice.key}
+      onPress={() => onAction(choice.action)}
+      {...(thumbSide
+        ? {
+            accessibilityLabel: choice.spoken,
+            style: {
+              height: LOW_CHOICE.height,
+              minWidth: LOW_CHOICE.minWidth,
+              paddingVertical: 0,
+              paddingHorizontal: LOW_CHOICE.padH,
+            },
+          }
+        : {})}
+    >
+      {thumbSide ? (
+        <Text style={{ fontSize: LOW_CHOICE.font, lineHeight: 15 }}>
+          {choice.short}
+          {choice.detail ? (
+            <Text style={{ fontSize: LOW_CHOICE.detailFont }}>{`\n${choice.detail}`}</Text>
+          ) : null}
+        </Text>
+      ) : (
+        choice.label
+      )}
+    </GoldButton>
+  );
+  const promoted = choices.filter((choice) => choice.kind === 'promote');
+  const gap = thumbSide ? LOW_CHOICE.gap : 8;
   return (
     <View
       // Taps beside the buttons reach the table underneath.
       pointerEvents="box-none"
-      style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}
+      style={{
+        flexDirection: 'row',
+        gap,
+        flexWrap: 'wrap',
+        justifyContent:
+          thumbSide === 'left' ? 'flex-start' : thumbSide === 'right' ? 'flex-end' : 'center',
+      }}
     >
-      {canTsumo ? (
-        <GoldButton size="sm" onPress={() => onAction({ t: 'declareWin', seat, selfDraw: true })}>
-          {tsumoFaan !== null ? m.declareWinFaan(tsumoFaan) : m.declareWin}
-        </GoldButton>
-      ) : null}
-      {concealedGangTiles.map((tile) => (
-        <GoldButton
-          size="sm"
-          key={`cg-${tileId(tile)}`}
-          onPress={() => onAction({ t: 'declareGangConcealed', seat, tile })}
-        >
-          {gangLabel(m.declareGang(claims.gang), tile, concealedGangTiles)}
-        </GoldButton>
-      ))}
-      {promotedGangTiles.length > 0 ? (
+      {choices.filter((choice) => choice.kind !== 'promote').map(button)}
+      {promoted.length > 0 ? (
         <TutorialTarget id="promote-gang">
-          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-            {promotedGangTiles.map((tile) => (
-              <GoldButton
-                size="sm"
-                key={`pg-${tileId(tile)}`}
-                onPress={() => onAction({ t: 'declareGangPromoted', seat, tile })}
-              >
-                {gangLabel(m.promoteGang(claims.gang), tile, promotedGangTiles)}
-              </GoldButton>
-            ))}
+          <View style={{ flexDirection: 'row', gap, flexWrap: 'wrap' }}>
+            {promoted.map(button)}
           </View>
         </TutorialTarget>
       ) : null}

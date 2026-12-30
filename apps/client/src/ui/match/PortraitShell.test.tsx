@@ -6,8 +6,9 @@ import {
   type Meld,
   type Seat,
   type Tile,
+  tileId,
 } from '@mahjong/game-logic';
-import { act, type ReactNode } from 'react';
+import { act, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Locale } from '../../i18n';
 import { type LobbyState, useGame } from '../../state/game';
@@ -213,4 +214,158 @@ describe('PortraitShell 320x568 edge states (4 exposed melds, long names, locale
       expect(host.querySelector('[data-testid="portrait-pool"]')).not.toBeNull();
     },
   );
+
+  /** The shell of an English player at seat 0, for a test to change. */
+  const openShell = () => {
+    const { state, lobby } = makeFourMeldState();
+    useGame.setState({ state, lobby, you: 0 });
+    useGame.getState().setSettings({ locale: 'en' });
+    const render = (change: Partial<ComponentProps<typeof PortraitShell>>) =>
+      act(async () =>
+        root.render(
+          <PortraitShell
+            state={state}
+            seat={0}
+            lobby={lobby}
+            matchCode="SOLO"
+            felt={FELT_SKINS.sage}
+            myTurn={false}
+            needsDraw={false}
+            canTsumo={false}
+            tsumoFaan={null}
+            concealedGangTiles={[]}
+            promotedGangTiles={[]}
+            hasClaimOption
+            nextDrawerSeat={null}
+            aboutToDraw={false}
+            drawCountdown={null}
+            turnCountdown={null}
+            latestDiscardId={null}
+            userName="Player"
+            userWindGlyph="東"
+            userWindBg="#fff"
+            userWindFg="#000"
+            drawnTileId={null}
+            hintTileId={null}
+            dismissCoach={null}
+            readyWaits={[]}
+            // Tiles that can be moved are there to be found between turns too.
+            sortMode="manual"
+            onSortModeChange={vi.fn()}
+            onAction={vi.fn()}
+            onTileTap={vi.fn()}
+            byPosition={byPosition}
+            seatToPosition={seatToPosition}
+            setPlayersOpen={vi.fn()}
+            setMenuOpen={vi.fn()}
+            {...change}
+          />,
+        ),
+      );
+    return { state, render };
+  };
+
+  it('puts the claim and the controls under the hand for one thumb, each of them once', async () => {
+    const { render } = openShell();
+    const all = (selector: string) => Array.from(host.querySelectorAll(selector));
+    /** The parts from the top down. */
+    const parts = () =>
+      all(
+        ['own-hand-tile', 'claim-bar', 'thumb-controls']
+          .map((id) => `[data-testid="${id}"]`)
+          .join(),
+      )
+        .map((el) => el.getAttribute('data-testid'))
+        .filter((id, i, ids) => id !== ids[i - 1]);
+    const menus = () => all('[aria-label="Open menu"]');
+
+    await render({});
+    expect(parts()).toEqual(['claim-bar', 'own-hand-tile']);
+    expect(menus()).toHaveLength(1);
+
+    await render({ thumbSide: 'right' });
+    expect(parts()).toEqual(['own-hand-tile', 'claim-bar', 'thumb-controls']);
+    expect(menus().map((el) => el.getAttribute('data-testid'))).toEqual(['thumb-menu']);
+
+    const onAction = vi.fn();
+    await render({
+      thumbSide: 'right',
+      hasClaimOption: false,
+      myTurn: true,
+      needsDraw: true,
+      onAction,
+    });
+    await act(async () => host.querySelector<HTMLElement>('[data-testid="thumb-draw"]')!.click());
+    expect(onAction.mock.calls).toEqual([[{ t: 'draw', seat: 0 }]]);
+
+    // Low buttons under the hand, that name the tile in the player's language.
+    const man = (rank: number) => ({ kind: 'suit', suit: 'man', rank, copy: 0 }) as Tile;
+    for (const [locale, names, lines] of [
+      [
+        'en',
+        ['Declare win (3 faan)', 'Declare gang (1m)', 'Promote gang (2m)'],
+        ['Win\n3 faan', 'Gang\n1m', 'Promote\n2m'],
+      ],
+      [
+        'zh-HK',
+        ['自摸食糊（3 番）', '暗槓 一萬', '加槓 二萬'],
+        ['自摸\n3 番', '暗槓\n一萬', '加槓\n二萬'],
+      ],
+      [
+        'zh-Hans',
+        ['自摸和牌（3 番）', '暗杠 一万', '加杠 二万'],
+        ['自摸\n3 番', '暗杠\n一万', '加杠\n二万'],
+      ],
+    ] as const) {
+      await act(async () => useGame.getState().setSettings({ locale }));
+      await render({
+        thumbSide: 'right',
+        hasClaimOption: false,
+        myTurn: true,
+        canTsumo: true,
+        tsumoFaan: 3,
+        concealedGangTiles: [man(1)],
+        promotedGangTiles: [man(2)],
+      });
+      const tray = host.querySelector('[data-testid="thumb-tray"]')!;
+      const buttons = Array.from(tray.querySelectorAll('[role="button"], button'));
+      expect(buttons.map((el) => el.getAttribute('aria-label'))).toEqual(names);
+      expect(buttons.map((el) => el.textContent)).toEqual(lines);
+    }
+  });
+
+  it('lets the arrows choose only once the drawn tile is in the hand', async () => {
+    const { state, render } = openShell();
+    const drawn = state.hands[0][4]!;
+    const onSelectTile = vi.fn();
+    const turn: Partial<ComponentProps<typeof PortraitShell>> = {
+      state: { ...state, turn: 0, hasDrawn: true },
+      thumbSide: 'right',
+      hasClaimOption: false,
+      myTurn: true,
+      drawnTileId: tileId(drawn),
+      sortMode: 'suit',
+      onSelectTile,
+    };
+    const next = () => host.querySelector<HTMLElement>('[data-testid="thumb-next"]')!;
+    await act(async () => useGame.getState().flashDrawAnimation(drawn));
+    await render(turn);
+    expect(next().getAttribute('aria-disabled')).toBe('true');
+    await act(async () => next().click());
+    expect(onSelectTile).not.toHaveBeenCalled();
+
+    await act(async () => useGame.getState().setDrawAnimationPhase('fly'));
+    expect(next().getAttribute('aria-disabled')).not.toBe('true');
+    await act(async () => next().click());
+    expect(onSelectTile.mock.calls).toEqual([[tileId(drawn)]]);
+
+    // A kong with the drawn tile, declared while that was still on its way.
+    const hands = { ...state.hands, 0: state.hands[0].filter((t) => t !== drawn) };
+    await act(async () => useGame.getState().flashDrawAnimation(drawn));
+    await render({ ...turn, state: { ...state, turn: 0, hasDrawn: true, hands } });
+    expect(next().getAttribute('aria-disabled')).not.toBe('true');
+    await act(async () => next().click());
+    expect(onSelectTile).toHaveBeenCalledTimes(2);
+    expect(hands[0].map(tileId)).toContain(onSelectTile.mock.lastCall![0]);
+  });
 });

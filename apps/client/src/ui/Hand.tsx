@@ -4,7 +4,7 @@ import { type LayoutChangeEvent, View } from 'react-native';
 import { useGame } from '../state/game';
 import { HandTile } from './HandTile';
 import { computeHandFit } from './handFit';
-import { manualOrderHand, orderHand } from './handSort';
+import { displayHand } from './handSort';
 import type { SortMode } from './match/SortPicker';
 
 interface HandProps {
@@ -71,11 +71,7 @@ export function Hand({
   }, []);
 
   const ordered = useMemo(() => {
-    let base: MTile[];
-    if (faceDown) base = [...tiles];
-    else if (sortMode === 'manual' && manualOrder.length > 0)
-      base = manualOrderHand(tiles, manualOrder);
-    else base = orderHand(tiles, sortMode);
+    const base = faceDown ? [...tiles] : displayHand(tiles, sortMode, manualOrder);
     if (holdingTileId !== null) {
       return base.filter((t) => tileId(t) !== holdingTileId);
     }

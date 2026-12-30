@@ -99,6 +99,11 @@ class FakeSocket {
   open(): void {
     this.fire('open');
   }
+  /** The server closes the connection. */
+  closeFromServer(): void {
+    this.closed = true;
+    this.fire('close');
+  }
   receive(...messages: ServerMessage[]): void {
     for (const m of messages) this.fire('message', { data: JSON.stringify(m) });
   }
@@ -1252,6 +1257,102 @@ describe('TransportProvider', () => {
       expect(net.refusal).toBe('ROOM_FULL');
       expect(net.matchCode).toBe('ABCDE');
       expect(searches).toHaveLength(0);
+    });
+  });
+
+  // Each answer comes in the same `act` as the join, so before the effects that listen.
+  describe('a server that answers before the app listens', () => {
+    const PAST_FIRST_STATE_TIMEOUT = 15_500;
+
+    it('reports a full room whose server hangs up straight away', async () => {
+      await step(() => {
+        net.joinOnline('HKMNP');
+        FakeSocket.last.open();
+        FakeSocket.last.receive({ t: 'error', code: 'ROOM_FULL' });
+        FakeSocket.last.closeFromServer();
+      });
+      expect(net.refusal).toBe('ROOM_FULL');
+      expect(net.status).toBe('closed');
+      expect(net.joinPhase).toBeNull();
+      expect(FakeSocket.all).toHaveLength(1);
+    });
+
+    it('sits down at once and stays past the first-state timeout', async () => {
+      await step(() => {
+        net.joinOnline('HKMNP');
+        FakeSocket.last.open();
+        FakeSocket.last.receive({
+          t: 'state',
+          state: inPlay(),
+          you: 1,
+          reconnectToken: 'token-1',
+        });
+      });
+      expect(useGame.getState().you).toBe(1);
+      expect(net.joinPhase).toBeNull();
+
+      await wait(PAST_FIRST_STATE_TIMEOUT);
+      expect(net.status).toBe('open');
+      expect(net.hasTransport).toBe(true);
+      expect(FakeSocket.all).toHaveLength(1);
+      expect(FakeSocket.last.closed).toBe(false);
+    });
+
+    it('goes back once, with its token, to a seat whose connection closed straight away', async () => {
+      await step(() => {
+        net.joinOnline('HKMNP');
+        FakeSocket.last.open();
+        FakeSocket.last.receive({
+          t: 'state',
+          state: inPlay(),
+          you: 1,
+          reconnectToken: 'token-1',
+        });
+        FakeSocket.last.closeFromServer();
+      });
+      const first = FakeSocket.last;
+      expect(useGame.getState().you).toBe(1);
+      expect(net.status).toBe('closed');
+      expect(net.joinPhase).toBeNull();
+      expect(net.reconnectAttempt).toBe(1);
+      expect(FakeSocket.all).toHaveLength(1);
+
+      await wait(2_000);
+      expect(FakeSocket.all).toHaveLength(2);
+      await accept();
+      expect(FakeSocket.last.sent[0]).toMatchObject({
+        t: 'hello',
+        matchCode: 'HKMNP',
+        reconnectToken: 'token-1',
+      });
+      expect(net.reconnectAttempt).toBe(0);
+
+      // Neither connection's first-state timeout is still running.
+      await wait(PAST_FIRST_STATE_TIMEOUT);
+      expect(FakeSocket.all).toHaveLength(2);
+      expect(net.status).toBe('open');
+      expect(net.reconnectExhausted).toBe(false);
+      expect(first.sent.map((m) => m.t)).toEqual(['hello']);
+    });
+
+    it('ignores the answer when the player cancels first', async () => {
+      await step(() => {
+        net.joinOnline('HKMNP');
+        FakeSocket.last.open();
+        FakeSocket.last.receive(
+          { t: 'state', state: inPlay(), you: 1, reconnectToken: 'token-1' },
+          { t: 'error', code: 'ROOM_FULL' },
+        );
+        net.leave();
+      });
+      await wait(PAST_FIRST_STATE_TIMEOUT);
+      expect(useGame.getState().state).toBeNull();
+      expect(net.refusal).toBeNull();
+      expect(net.status).toBe('idle');
+      expect(net.joinPhase).toBeNull();
+      expect(net.matchCode).toBeNull();
+      expect(FakeSocket.all).toHaveLength(1);
+      expect(FakeSocket.last.closed).toBe(true);
     });
   });
 

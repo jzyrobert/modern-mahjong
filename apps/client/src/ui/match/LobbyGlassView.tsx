@@ -16,8 +16,10 @@ import { useI18n } from '../../i18n';
 import { canModerateGuestSeat } from '../../net/host-controls';
 import { buildInviteUrl, buildLanInviteUrl } from '../../net/invite-url';
 import { useGame } from '../../state/game';
+import { useTutorial } from '../../state/tutorial';
 import { randomSeed } from '../../util';
 import { FullscreenPrompt } from '../FullscreenPrompt';
+import { isPortraitPhone } from '../menu/heroAnchor';
 import { MENU } from '../menu/palette';
 import { RulePanel } from '../RulePanel';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
@@ -27,6 +29,7 @@ import { BOT_KINDS } from './botOptions';
 import { useLobbyCopy } from './LobbyCopy';
 import type { LobbyGlassViewProps } from './lobbyViewProps';
 import { GLASS, GlassButton, GlassPanel, glassStyle, labelStyle } from './tableGlass';
+import { activeThumbSide } from './thumbHelpers';
 import { useSecondsUntil } from './useClaimCue';
 
 /** Deep jade void gradient built on `MENU.void0`. */
@@ -41,6 +44,8 @@ const PANEL_FADE_H = 22;
 const LANDSCAPE_HEADER_MIN_H = 47;
 /** Phone panels (landscape three-column, portrait stack) use a tighter inset than desktop's 16. */
 const PHONE_PANEL_PAD = 10;
+/** Start and Leave together, in one-handed play. */
+const THUMB_ROW_WIDTH = 236;
 
 /**
  * Whether a scroll container has more content below its fold — drives the
@@ -729,6 +734,27 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
     />
   );
 
+  // One-handed play on an upright phone. Quick Match has Cancel nearest the
+  // thumb. Any other room has Start there, with Leave next to it, in a row
+  // narrow enough to reach across.
+  const thumbSide = useGame((s) => s.settings.thumbSide);
+  const inLesson = useTutorial((s) => s.active !== null);
+  const thumb = activeThumbSide(thumbSide, {
+    portraitPhone: isPortraitPhone(width, height),
+    inLesson,
+    handOver: false,
+  });
+  const quickMatchRow: CSSProperties | null = thumb && {
+    flexDirection: thumb === 'left' ? 'row-reverse' : 'row',
+    // A wrapped button stays on the chosen side too.
+    justifyContent: 'flex-end',
+  };
+  const startLeaveRow: CSSProperties | null = thumb && {
+    flexDirection: thumb === 'left' ? 'row' : 'row-reverse',
+    justifySelf: thumb === 'left' ? 'start' : 'end',
+    width: THUMB_ROW_WIDTH,
+  };
+
   const startMatch = () => onAction({ t: 'startHand', seed: randomSeed() });
   const quickMatchBar = (
     <section
@@ -740,6 +766,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
         alignItems: 'center',
         gap: 8,
         minWidth: 0,
+        ...quickMatchRow,
         // The merged panel already frames its footer.
         ...(merged
           ? null
@@ -816,14 +843,23 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
           : null),
       }}
     >
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <div
+        data-testid="lobby-start-leave"
+        style={{
+          display: 'flex',
+          gap: 8,
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          ...startLeaveRow,
+        }}
+      >
         <GlassButton
           kind="primary"
           disabled={!isHost || !filled}
           onClick={startMatch}
           style={{
             flex: 1,
-            minWidth: 160,
+            minWidth: thumb ? 0 : 160,
             fontSize: 14,
             fontWeight: 650,
             letterSpacing: 0.2,

@@ -53,3 +53,37 @@ for (const [screen, sizes] of [
     expect(errors, 'console / page errors').toEqual([]);
   });
 }
+
+test('the coach and two gang buttons fit a small phone for either thumb', async ({ page }) => {
+  test.setTimeout(180_000);
+  const size = { width: 320, height: 568 };
+  await page.setViewportSize(size);
+  await turnOnHints(page);
+  const errors: string[] = [];
+  await startSolo(page, errors);
+  for (const thumbSide of ['off', 'left', 'right'] as const) {
+    await page.evaluate(
+      (side) => globalThis.__MAHJONG_TEST_GET_STATE__!().setSettings({ thumbSide: side }),
+      thumbSide,
+    );
+    await expect(page.getByTestId('thumb-controls')).toHaveCount(thumbSide === 'off' ? 0 : 1);
+    // It ends on the hand with two gangs.
+    await expectCoachBarClear(page, size, [], () => waitForDealSettled(page));
+    const gangs = page.getByRole('button', { name: /^Declare gang \(/ });
+    await expect(gangs).toHaveCount(2);
+    const bar = page.getByTestId('coaching-hint-bar');
+    for (const button of [
+      ...(await gangs.all()),
+      bar.getByRole('button', { name: 'Explain this hint' }),
+      bar.getByTestId('dismiss-coaching-hint'),
+    ]) {
+      // A tap on its middle would land.
+      await button.click({ trial: true });
+      await expect(button, thumbSide).toBeInViewport({ ratio: 0.99 });
+    }
+    for (const button of await gangs.all()) {
+      expect((await button.boundingBox())!.height, thumbSide).toBeGreaterThanOrEqual(43.99);
+    }
+  }
+  expect(errors, 'console / page errors').toEqual([]);
+});

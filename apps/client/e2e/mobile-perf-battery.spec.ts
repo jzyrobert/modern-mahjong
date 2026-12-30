@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, hermeticTest as test } from './_helpers';
+import { expect, hermeticTest as test, waitForUserDrawCue } from './_helpers';
 
 const TIMER_PROBE_INIT = `(() => {
   const origSI = window.setInterval.bind(window);
@@ -157,6 +157,52 @@ test.describe('Mobile performance & battery drain optimisation (R4)', () => {
 
     expect(h1.rafTicks - h0.rafTicks).toBe(0);
     expect(h1.activeRafs).toBe(0);
+  });
+
+  test('2D classic match draws no frames while the player thinks about a discard', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.addInitScript(TIMER_PROBE_INIT);
+    await page.addInitScript(() => {
+      Object.assign(globalThis, {
+        __MAHJONG_TEST_RENDERER__: 'classic',
+        __MAHJONG_TEST_SEED__: 5,
+        __MAHJONG_TEST_BOT_PACE_MS__: 0,
+        __MAHJONG_TEST_BOT_CLAIM_DELAY_MS__: 0,
+      });
+    });
+    await page.setViewportSize({ width: 412, height: 700 });
+    await page.goto('/?renderer=classic');
+    await page.getByRole('button', { name: 'Play vs bots' }).click();
+    await page.getByRole('button', { name: 'Start match' }).click();
+    await dismissDiceIfVisible(page);
+
+    const badge = page.getByText(/^YOUR TURN\W+DISCARD$/).locator('..');
+    const opacity = () => badge.evaluate((el) => Number(getComputedStyle(el).opacity));
+    const expectAtRest = async (settleMs: number) => {
+      await expect(badge).toBeVisible({ timeout: 25_000 });
+      await page.waitForTimeout(settleMs);
+      const s0 = await readProbe(page);
+      await page.waitForTimeout(1_500);
+      const s1 = await readProbe(page);
+      expect(s1.rafTicks - s0.rafTicks).toBe(0);
+      expect(s1.activeRafs).toBe(0);
+      // Still there, halfway between its faintest and its strongest.
+      await expect(badge).toBeVisible();
+      expect(await opacity()).toBeCloseTo(0.89, 2);
+    };
+    // The dealer's first turn also pulses for as long as the opening dice may show.
+    await expectAtRest(10_000);
+
+    // The next turn pulses again before it rests.
+    await page.getByTestId('own-hand-tile').first().click();
+    await waitForUserDrawCue(page);
+    await page.getByTestId('wall-draw-next').first().click();
+    await expect(badge).toBeVisible();
+    await expect.poll(opacity, { intervals: [50], timeout: 2_500 }).toBeGreaterThan(0.95);
+    // Two pulses of 1.4 s, and time to spare.
+    await expectAtRest(4_000);
   });
 
   test('3D match pauses renders, rAF, and timers when tab is hidden', async ({ page }) => {

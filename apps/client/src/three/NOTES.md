@@ -304,7 +304,10 @@ before touching anything under `apps/client/src/three/`.
   (`heldRowSplit(total, hasDrawn)`): a row never exceeds
   `HELD_ROW_UNITS` (7 tiles incl. the drawn one) and the back row holds
   across a draw / discard — a 7-tile hand is 4 + 3 → 4 + 4, never one
-  overflowing row of 8.
+  overflowing row of 8. Under ≈ 353 px of width that full row is wider
+  than the screen at 44 px a tile, and lost a suit tile's outer column at
+  320: `heldRowFit` closes the front row's gaps and then takes 4 % off the tiles,
+  by viewport only. Camera, rack and the rows' feet don't move.
 - **Coach-card body takes the room the placement has**
   (`src/ui/tutorial/bodyCap.ts`): cap = room − measured chrome, whole
   text when it fits, dense / tight frames on short phones, strips fill

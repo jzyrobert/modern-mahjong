@@ -52,7 +52,14 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
   const { t } = useI18n();
   const { width } = useWindowDimensions();
   // Leave space for the seal even on a 320 px handset.
-  const h = Math.min(HEADING_SIZE[size], Math.floor((width - 72) / 8.8));
+  const h = Math.min(
+    HEADING_SIZE[size],
+    Math.floor((width - 72) / 8.8),
+    // An upright phone has 24 px of page padding, and the seal takes 29 more.
+    // DejaVu Serif, the widest stand-in for Georgia, sets the title 9.65 px wide
+    // per px of size, less 4 px of letter spacing.
+    size === 'md' ? Math.floor((width - 49) / 9.65) : Number.POSITIVE_INFINITY,
+  );
   const tight = isTightColumn(size, width);
   const mark = size === 'lg' ? 16 : size === 'md' ? 13 : 10;
   const center = align === 'center';

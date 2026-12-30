@@ -13,6 +13,7 @@ import { basicsLesson } from '../tutorial/lessons/basics';
 import { SheetBody } from './SheetBody';
 import { GLASS_SHEET } from './sheetTheme';
 import { useReplaySave } from './useReplaySave';
+import { useSheetThumbSide } from './useSheetThumbSide';
 
 const G = GLASS_SHEET;
 
@@ -115,21 +116,47 @@ export function MenuSheet({
 }: MenuSheetProps) {
   const { t } = useI18n();
   const tutorialConfirm = useConfirmTutorial(open, onClose);
+  const thumbSide = useSheetThumbSide(open);
   return (
     <>
       {/* Unmount the sheet while ConfirmLeaveMatchModal is active so the two
           modals never stack (broken on native) or leave duplicate controls in
           the DOM behind the confirmation dialog on web. */}
       {tutorialConfirm.confirming ? null : (
-        <Modal open={open} title={t.menuTitle} onClose={onClose} placement="bottom" maxWidth={520}>
+        <Modal
+          open={open}
+          title={t.menuTitle}
+          onClose={onClose}
+          placement="bottom"
+          maxWidth={520}
+          thumbSide={thumbSide}
+        >
           {/* `SheetBody` (a ScrollView with a fold cue) so short viewports
               (iPhone SE in landscape, or mobile portrait once Tutorial /
               Save-match / Auto-record rows stack above Leave) can still
               reach every row. The Modal's 90% maxHeight already caps the
               sheet; the body just lets content beyond that height scroll
               instead of clipping Leave off the bottom, and still hugs its
-              content when everything fits. */}
-          <SheetBody contentContainerStyle={{ padding: 14, gap: 6 }}>
+              content when everything fits.
+              In one-handed play Settings stays below the other rows, next to
+              Close, however far they scroll. */}
+          <SheetBody
+            contentContainerStyle={{ padding: 14, gap: 6 }}
+            footer={
+              thumbSide ? (
+                <View
+                  style={{
+                    paddingHorizontal: 14,
+                    paddingVertical: 8,
+                    borderTopWidth: 1,
+                    borderColor: G.hairline,
+                  }}
+                >
+                  <SettingsRow onClose={onClose} onOpenSettings={onOpenSettings} />
+                </View>
+              ) : null
+            }
+          >
             <MenuRowsList
               onClose={onClose}
               onOpenSettings={onOpenSettings}
@@ -139,6 +166,7 @@ export function MenuSheet({
               onOpenShortcuts={onOpenShortcuts}
               onLeave={onLeave}
               onRequestConfirmTutorial={tutorialConfirm.requestConfirm}
+              settingsBelow={thumbSide !== null}
             />
           </SheetBody>
         </Modal>
@@ -161,6 +189,27 @@ interface MenuRowsListProps {
   onOpenShortcuts?: (() => void) | undefined;
   onLeave: () => void;
   onRequestConfirmTutorial: (lessonId: string) => void;
+  /** The caller shows `SettingsRow` itself, below the list. */
+  settingsBelow?: boolean;
+}
+
+function SettingsRow({
+  onClose,
+  onOpenSettings,
+}: Pick<MenuRowsListProps, 'onClose' | 'onOpenSettings'>) {
+  const { t } = useI18n();
+  return (
+    <MenuRow
+      icon="settings"
+      title={t.settings}
+      hint={t.menuSettingsHint}
+      onPress={() => {
+        onClose();
+        onOpenSettings();
+      }}
+      testID="open-settings"
+    />
+  );
 }
 
 /**
@@ -184,6 +233,7 @@ export function MenuRowsList({
   onOpenShortcuts,
   onLeave,
   onRequestConfirmTutorial,
+  settingsBelow = false,
 }: MenuRowsListProps) {
   const handle = (cb: () => void) => () => {
     onClose();
@@ -223,13 +273,7 @@ export function MenuRowsList({
 
   return (
     <>
-      <MenuRow
-        icon="settings"
-        title={t.settings}
-        hint={t.menuSettingsHint}
-        onPress={handle(onOpenSettings)}
-        testID="open-settings"
-      />
+      {settingsBelow ? null : <SettingsRow onClose={onClose} onOpenSettings={onOpenSettings} />}
       <MenuRow
         icon="log"
         title={t.menuGameLog}

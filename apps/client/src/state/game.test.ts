@@ -565,6 +565,19 @@ describe('loadSettings (persisted-shape migration)', () => {
     }
   });
 
+  it('keeps a saved one-handed side and turns any other value off', () => {
+    for (const side of ['left', 'right', 'off']) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ thumbSide: side, sound: false }));
+      expect(loadSettings().thumbSide).toBe(side);
+    }
+    for (const bogus of [undefined, null, '', 'LEFT', 1, true, ['left'], { side: 'left' }]) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ thumbSide: bogus, sound: false }));
+      const s = loadSettings();
+      expect(s.thumbSide).toBe('off');
+      expect(s.sound).toBe(false);
+    }
+  });
+
   it('falls back to DEFAULT_SETTINGS on JSON parse error', () => {
     localStorage.setItem(STORAGE_KEY, '}{ not json');
     const s = loadSettings();
@@ -578,6 +591,7 @@ describe('loadSettings (persisted-shape migration)', () => {
       discardHint: false,
       practiceHints: false,
       confirmDiscard: false,
+      thumbSide: 'off',
       tileAssist: false,
       locale: 'en',
       terminology: 'mandarin',

@@ -6,7 +6,8 @@ import { useTutorial } from '../../state/tutorial';
 import { MenuSheet } from './MenuSheet';
 import { MenuSidePanel } from './MenuSidePanel';
 
-const { mockTransport } = vi.hoisted(() => ({
+const { mockTransport, viewport } = vi.hoisted(() => ({
+  viewport: { width: 412, height: 915, scale: 1, fontScale: 1 },
   mockTransport: {
     joinSoloTutorial: vi.fn(),
   },
@@ -16,6 +17,7 @@ vi.mock('react-native', async () => {
   const rnw = (await vi.importActual('react-native-web' as string)) as Record<string, unknown>;
   return {
     ...rnw,
+    useWindowDimensions: () => viewport,
     Modal: ({
       visible,
       children,
@@ -103,6 +105,92 @@ describe('MenuSheet tutorial row', () => {
     });
     return { onClose, onLeave };
   };
+
+  describe('in one-handed play', () => {
+    const find = (selector: string) => {
+      const el = document.body.querySelector<HTMLElement>(selector);
+      if (!el) throw new Error(`no ${selector}`);
+      return el;
+    };
+    const bar = () => find('[data-testid="dialog-title-bar"]');
+    const settingsRow = () => find('[data-testid="open-settings"]');
+    const isBefore = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const setSide = (thumbSide: 'off' | 'left' | 'right') =>
+      act(async () => useGame.getState().setSettings({ thumbSide }));
+
+    // Runs before the outer cleanup, while the menu is still on the page.
+    afterEach(async () => {
+      await setSide('off');
+      viewport.width = 412;
+      viewport.height = 915;
+    });
+
+    it('keeps Settings and Close at the bottom, with focus on Close', async () => {
+      await setSide('left');
+      await renderMenu();
+      expect(document.body.querySelectorAll('[data-testid="open-settings"]')).toHaveLength(1);
+      expect(isBefore(find('[aria-label="Leave match"]'), settingsRow())).toBe(true);
+      expect(isBefore(settingsRow(), bar())).toBe(true);
+      expect(getComputedStyle(bar()).flexDirection).toBe('row-reverse');
+      expect(document.activeElement).toBe(find('[aria-label="Close"]'));
+    });
+
+    it('moves Close to the other thumb while open, without rebuilding the rows', async () => {
+      await setSide('left');
+      await renderMenu();
+      const row = settingsRow();
+      await setSide('right');
+      expect(getComputedStyle(bar()).flexDirection).toBe('row');
+      expect(isBefore(row, bar())).toBe(true);
+      expect(settingsRow()).toBe(row);
+    });
+
+    it('turned on or off while open, changes the layout the next time it opens', async () => {
+      await renderMenu();
+      const row = settingsRow();
+      await setSide('right');
+      expect(isBefore(bar(), row)).toBe(true);
+      expect(settingsRow()).toBe(row);
+
+      await act(async () => root.unmount());
+      const { createRoot } = (await import('react-dom/client' as string)) as {
+        createRoot: (container: Element) => DomRoot;
+      };
+      root = createRoot(host);
+      await renderMenu();
+      expect(isBefore(settingsRow(), bar())).toBe(true);
+      await setSide('off');
+      expect(isBefore(settingsRow(), bar())).toBe(true);
+    });
+
+    it.each([
+      [480, 900, true],
+      [481, 900, false],
+      [600, 900, false],
+    ])('at %ix%i, one-handed is %s', async (width, height, oneHanded) => {
+      await setSide('left');
+      viewport.width = width;
+      viewport.height = height;
+      await renderMenu();
+      expect(isBefore(settingsRow(), bar())).toBe(oneHanded);
+    });
+
+    it('keeps the usual menu sideways and in a lesson', async () => {
+      await setSide('right');
+      viewport.width = 915;
+      viewport.height = 412;
+      await renderMenu();
+      expect(isBefore(bar(), settingsRow())).toBe(true);
+
+      await act(async () => root.render(null));
+      viewport.width = 412;
+      viewport.height = 915;
+      await act(async () => useTutorial.getState().begin('claims'));
+      await renderMenu();
+      expect(isBefore(bar(), settingsRow())).toBe(true);
+    });
+  });
 
   it('restarts the currently active lesson instead of nextLesson(tutorialsCompleted)', async () => {
     useGame.setState({ state: { ...emptyState(), phase: 'turn' } });

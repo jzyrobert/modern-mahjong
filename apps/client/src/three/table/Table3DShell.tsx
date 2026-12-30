@@ -19,7 +19,9 @@ import type { SortMode } from '../../ui/match/SortPicker';
 import { type Position, SEAT_COLOR } from '../../ui/match/seatColor';
 import { layoutFor } from '../../ui/match/seatPlacement';
 import { computeStripToastLayout } from '../../ui/match/stripToastLayout';
+import { ThumbControls } from '../../ui/match/ThumbControls';
 import { GLASS, GlassButton, isLowQualityTier } from '../../ui/match/tableGlass';
+import type { ThumbSide } from '../../ui/match/thumbHelpers';
 import { TutorialTarget } from '../../ui/tutorial/TargetRegistry';
 import { useReducedMotion } from '../../ui/tutorial/useReducedMotion';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
@@ -162,6 +164,9 @@ export interface Table3DShellProps {
   drawnTileId: number | null;
   hintTileId: number | null;
   selectedTileId?: number | null | undefined;
+  onSelectTile?: ((id: number) => void) | undefined;
+  /** Phone portrait: puts the player's controls on this side, under the hand. */
+  thumbSide?: ThumbSide | null | undefined;
   /** Sends the coach's bar away; `null` while the coach has nothing to say. */
   dismissCoach: (() => void) | null;
   readyWaits: readonly MTile[];
@@ -449,6 +454,7 @@ export function Table3DShell(props: Table3DShellProps) {
   const compact = vpClass !== 'desktop';
   const portrait = vpClass === 'phone-portrait';
   const landscape = vpClass === 'phone-landscape';
+  const thumbSide = portrait ? (props.thumbSide ?? null) : null;
   const pad = compact ? 12 : 24;
   const chromeH = landscape ? CHROME_H_LANDSCAPE : CHROME_H;
   // Portrait HUD metrics under the hand: the tray and its gaps give
@@ -1289,7 +1295,7 @@ export function Table3DShell(props: Table3DShellProps) {
   const landscapeRail = landscape && zoomed && !landscapeFooterClaim;
   // Portrait zoom: no wall is laid out, so the tray's turn row carries
   // the draw pill under the `wall-draw-next` id.
-  const trayDraw = portrait && zoomed && props.needsDraw && nextDrawTile !== null;
+  const trayDraw = portrait && zoomed && !thumbSide && props.needsDraw && nextDrawTile !== null;
   const desktopStrip = !compact && props.hasClaimOption;
   // Wide presets: the footer's centre slot — directly under the hand —
   // carries the turn chip while it is the user's move (draw → discard),
@@ -1451,7 +1457,41 @@ export function Table3DShell(props: Table3DShellProps) {
   };
   const youBadge = badgeAt('bottom');
 
-  const menuButtons = (
+  const zoomExit = zoomed ? (
+    <GlassButton
+      kind="secondary"
+      ariaLabel={m.showFullTable}
+      testID="river-zoom-exit"
+      onClick={toggleRiverZoom}
+      style={{
+        width: chromeH,
+        height: chromeH,
+        borderRadius: 999,
+        padding: 0,
+        fontSize: 18,
+      }}
+      minHeight={chromeH}
+    >
+      ✕
+    </GlassButton>
+  ) : null;
+  const menuButtons = thumbSide ? (
+    // The menu is with the one-thumb controls. The badge they replace is here.
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+      {zoomExit}
+      {youBadge ? (
+        <SeatBadge
+          model={youBadge}
+          lobby={lobby}
+          compact
+          dense
+          shortName
+          fluid
+          style={{ maxWidth: width < 360 ? 96 : 132 }}
+        />
+      ) : null}
+    </div>
+  ) : (
     <MenuButtons
       onOpenSettings={() => props.setSettingsOpen(true)}
       onOpenMenu={() => props.setMenuOpen(true)}
@@ -1460,26 +1500,7 @@ export function Table3DShell(props: Table3DShellProps) {
       viewers={lobby?.viewers ?? null}
       compact={compact}
       size={chromeH}
-      leading={
-        zoomed ? (
-          <GlassButton
-            kind="secondary"
-            ariaLabel={m.showFullTable}
-            testID="river-zoom-exit"
-            onClick={toggleRiverZoom}
-            style={{
-              width: chromeH,
-              height: chromeH,
-              borderRadius: 999,
-              padding: 0,
-              fontSize: 18,
-            }}
-            minHeight={chromeH}
-          >
-            ✕
-          </GlassButton>
-        ) : null
-      }
+      leading={zoomExit}
     />
   );
 
@@ -1695,7 +1716,7 @@ export function Table3DShell(props: Table3DShellProps) {
             onDraw={drawTile}
             // Zoomed: the landscape rail's / the portrait tray's draw pill
             // is the draw control (the wall is off-frame or not laid out).
-            wallHidden={landscapeRail || trayDraw}
+            wallHidden={landscapeRail || trayDraw || (thumbSide !== null && zoomed)}
             handHidden={landscapeRail}
             rects={hudRects}
             onRiverTap={zoomAvailable ? toggleRiverZoom : undefined}
@@ -1871,9 +1892,11 @@ export function Table3DShell(props: Table3DShellProps) {
                 height: trayH,
                 display: 'flex',
                 flexDirection: 'column',
-                alignItems: 'center',
+                alignItems:
+                  thumbSide === null ? 'center' : thumbSide === 'left' ? 'flex-start' : 'flex-end',
                 justifyContent: 'center',
-                gap: 8,
+                // Kong buttons (44 px) and the coach's line (36) just fit a short phone's 84.
+                gap: coach ? 4 : 8,
                 pointerEvents: 'none',
                 zIndex: 4,
               }}
@@ -1882,19 +1905,29 @@ export function Table3DShell(props: Table3DShellProps) {
                 <>
                   {/* The claim strip owns the slot during a call; the
                       ready-hand badge / declare CTAs return with the turn. */}
-                  {showCtas && !props.hasClaimOption ? <ActionCtas {...ctaProps} /> : null}
+                  {showCtas && !props.hasClaimOption ? (
+                    <ActionCtas {...ctaProps} tray={thumbSide ?? 'center'} />
+                  ) : null}
                   {coach}
                   {props.hasClaimOption ? (
-                    <TutorialTarget id="claim-bar" style={{ maxWidth: '100%' }}>
+                    <TutorialTarget
+                      id="claim-bar"
+                      style={thumbSide ? { width: '100%' } : { maxWidth: '100%' }}
+                    >
                       <div
                         className="mj-hud-fade"
-                        style={{ pointerEvents: 'auto', maxWidth: '100%' }}
+                        style={{
+                          pointerEvents: 'auto',
+                          maxWidth: '100%',
+                          ...(thumbSide ? { display: 'flex', flexDirection: 'column' } : null),
+                        }}
                       >
                         <ClaimBar
                           onAction={props.onAction}
                           seat={seat}
                           orientation="portrait"
                           size="tray"
+                          thumbSide={thumbSide ?? 'off'}
                         />
                       </div>
                     </TutorialTarget>
@@ -1931,7 +1964,9 @@ export function Table3DShell(props: Table3DShellProps) {
                     ) : (
                       <TurnChip
                         isMyTurn={props.myTurn && !shuffling}
-                        onDraw={!tutorialBottomStrip && nextDrawTile ? drawTile : undefined}
+                        onDraw={
+                          !tutorialBottomStrip && !thumbSide && nextDrawTile ? drawTile : undefined
+                        }
                         needsDraw={props.needsDraw}
                         turnCountdown={props.turnCountdown}
                         activeName={
@@ -1993,155 +2028,179 @@ export function Table3DShell(props: Table3DShellProps) {
               zIndex: 4,
             }}
           >
-            <ActionRow
-              {...ctaProps}
-              sortMode={sortMode}
-              onSortModeChange={props.onSortModeChange ?? (() => {})}
-              ctasExternal
-              dense={landscape}
-              sortInset={desktopSortInset}
-              sortReplacement={
-                portraitReadyBadge ? (
-                  <ReadyBadgeCta waits={props.readyWaits} compact dense />
-                ) : undefined
-              }
-              centreFills={landscapeFooterClaim}
-              sortAlign={
-                landscapeFooterClaim || landscapeRail
-                  ? 'replace'
-                  : // Landscape turn chip: the three-column footer so the chip
-                    // takes the centre slot between the badge and the sort control.
-                    footerTurnChip && landscape
-                    ? 'end'
-                    : compact
-                      ? 'auto'
-                      : 'end'
-              }
-              leading={
-                readyLeads ? (
-                  <ReadyBadgeCta
-                    waits={props.readyWaits}
-                    compact
-                    dense
-                    countOnly={readyCountOnly}
-                  />
-                ) : compact && youBadge ? (
-                  <SeatBadge
-                    model={youBadge}
-                    lobby={lobby}
-                    compact={compact}
-                    dense={landscape || narrowFooter}
-                    shortName={narrowFooter}
-                    glyphOnly={tightClaim}
-                    fluid
-                    style={
-                      landscape
-                        ? {
-                            maxWidth:
-                              landscapeFooterClaim || landscapeRail ? FOOTER_LEADING_MAX : 240,
-                          }
-                        : undefined
-                    }
-                  />
-                ) : undefined
-              }
-              centre={
-                landscapeRail ? (
-                  <HandRail
-                    hand={ownHand}
-                    drawnTileId={drawnTileId}
-                    needsDraw={props.needsDraw && nextDrawTile !== null}
-                    onShowHand={exitRiverZoom}
-                    onDraw={drawTile}
-                  />
-                ) : (footerTurnChip || desktopCtas || desktopReadyBadge) &&
-                  !desktopStrip &&
-                  !landscapeFooterClaim ? (
-                  // One row: the turn chip and, on desktop, the tenpai badge
-                  // and the declare / promote CTAs beside it — never stacked
-                  // above it, so the row stays one control tall under the
-                  // hand. The badge keeps the row alive through the bots'
-                  // turns, when there is no chip to show.
-                  <div
-                    className="mj-hud-fade"
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                      gap: 12,
-                      flexWrap: 'nowrap',
-                    }}
-                  >
-                    {desktopReadyBadge ? (
-                      <ReadyBadgeCta waits={props.readyWaits} compact={false} />
-                    ) : null}
-                    {coach ? (
-                      coach
-                    ) : footerTurnChip ? (
-                      <TurnChip
-                        isMyTurn
-                        onDraw={nextDrawTile ? drawTile : undefined}
-                        needsDraw={props.needsDraw}
-                        turnCountdown={props.turnCountdown}
-                        activeName={null}
-                        activeColour={null}
-                        claimsOpen={false}
-                        size={landscape ? 'dense' : 'large'}
-                      />
-                    ) : null}
-                    {desktopCtas ? <ActionCtas {...ctaProps} readyBadge={false} /> : null}
-                  </div>
-                ) : desktopStrip || landscapeFooterClaim ? (
-                  <div
-                    data-testid="claim-float"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-end',
-                      justifyContent: 'center',
-                      gap: 8,
-                      maxWidth: '100%',
-                      minWidth: 0,
-                    }}
-                  >
-                    {desktopReadyBadge ? (
-                      <div
-                        className="mj-hud-fade"
-                        style={{ display: 'flex', alignItems: 'center' }}
-                      >
+            {thumbSide ? (
+              <ThumbControls
+                side={thumbSide}
+                tiles={ownHand}
+                drawnTileId={drawnTileId}
+                selectedTileId={props.selectedTileId ?? null}
+                turnKey={state}
+                canDraw={props.needsDraw && nextDrawTile !== null && !shuffling}
+                canDiscard={canDiscard && !shuffling}
+                onDraw={() => props.onAction({ t: 'draw', seat })}
+                onSelect={(id) => props.onSelectTile?.(id)}
+                onDiscard={props.onTileTap}
+                sortMode={sortMode}
+                onSortModeChange={props.onSortModeChange ?? (() => {})}
+                menuOpen={props.menuOpen}
+                onOpenMenu={() => props.setMenuOpen(true)}
+                idle={
+                  portraitReadyBadge ? (
+                    <ReadyBadgeCta waits={props.readyWaits} compact dense countOnly={waits > 3} />
+                  ) : null
+                }
+              />
+            ) : (
+              <ActionRow
+                {...ctaProps}
+                sortMode={sortMode}
+                onSortModeChange={props.onSortModeChange ?? (() => {})}
+                ctasExternal
+                dense={landscape}
+                sortInset={desktopSortInset}
+                sortReplacement={
+                  portraitReadyBadge ? (
+                    <ReadyBadgeCta waits={props.readyWaits} compact dense />
+                  ) : undefined
+                }
+                centreFills={landscapeFooterClaim}
+                sortAlign={
+                  landscapeFooterClaim || landscapeRail
+                    ? 'replace'
+                    : // Landscape turn chip: the three-column footer so the chip
+                      // takes the centre slot between the badge and the sort control.
+                      footerTurnChip && landscape
+                      ? 'end'
+                      : compact
+                        ? 'auto'
+                        : 'end'
+                }
+                leading={
+                  readyLeads ? (
+                    <ReadyBadgeCta
+                      waits={props.readyWaits}
+                      compact
+                      dense
+                      countOnly={readyCountOnly}
+                    />
+                  ) : compact && youBadge ? (
+                    <SeatBadge
+                      model={youBadge}
+                      lobby={lobby}
+                      compact={compact}
+                      dense={landscape || narrowFooter}
+                      shortName={narrowFooter}
+                      glyphOnly={tightClaim}
+                      fluid
+                      style={
+                        landscape
+                          ? {
+                              maxWidth:
+                                landscapeFooterClaim || landscapeRail ? FOOTER_LEADING_MAX : 240,
+                            }
+                          : undefined
+                      }
+                    />
+                  ) : undefined
+                }
+                centre={
+                  landscapeRail ? (
+                    <HandRail
+                      hand={ownHand}
+                      drawnTileId={drawnTileId}
+                      needsDraw={props.needsDraw && nextDrawTile !== null}
+                      onShowHand={exitRiverZoom}
+                      onDraw={drawTile}
+                    />
+                  ) : (footerTurnChip || desktopCtas || desktopReadyBadge) &&
+                    !desktopStrip &&
+                    !landscapeFooterClaim ? (
+                    // One row: the turn chip and, on desktop, the tenpai badge
+                    // and the declare / promote CTAs beside it — never stacked
+                    // above it, so the row stays one control tall under the
+                    // hand. The badge keeps the row alive through the bots'
+                    // turns, when there is no chip to show.
+                    <div
+                      className="mj-hud-fade"
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        gap: 12,
+                        flexWrap: 'nowrap',
+                      }}
+                    >
+                      {desktopReadyBadge ? (
                         <ReadyBadgeCta waits={props.readyWaits} compact={false} />
-                      </div>
-                    ) : null}
-                    {(landscapeFooterClaim || desktopCtas) && showCtas ? (
-                      <ActionCtas
-                        {...ctaProps}
-                        readyBadge={!desktopCtas && !readyLeads}
-                        dense={landscape}
-                      />
-                    ) : null}
-                    {coach}
-                    {props.hasClaimOption ? (
-                      <TutorialTarget
-                        id="claim-bar"
-                        style={{ maxWidth: '100%', minWidth: 0, flexShrink: 1 }}
-                      >
+                      ) : null}
+                      {coach ? (
+                        coach
+                      ) : footerTurnChip ? (
+                        <TurnChip
+                          isMyTurn
+                          onDraw={nextDrawTile ? drawTile : undefined}
+                          needsDraw={props.needsDraw}
+                          turnCountdown={props.turnCountdown}
+                          activeName={null}
+                          activeColour={null}
+                          claimsOpen={false}
+                          size={landscape ? 'dense' : 'large'}
+                        />
+                      ) : null}
+                      {desktopCtas ? <ActionCtas {...ctaProps} readyBadge={false} /> : null}
+                    </div>
+                  ) : desktopStrip || landscapeFooterClaim ? (
+                    <div
+                      data-testid="claim-float"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-end',
+                        justifyContent: 'center',
+                        gap: 8,
+                        maxWidth: '100%',
+                        minWidth: 0,
+                      }}
+                    >
+                      {desktopReadyBadge ? (
                         <div
                           className="mj-hud-fade"
-                          style={{ pointerEvents: 'auto', maxWidth: '100%' }}
+                          style={{ display: 'flex', alignItems: 'center' }}
                         >
-                          <ClaimBar
-                            onAction={props.onAction}
-                            seat={seat}
-                            orientation="portrait"
-                            dense
-                            size={landscape ? 'footer' : desktopStripSize}
-                          />
+                          <ReadyBadgeCta waits={props.readyWaits} compact={false} />
                         </div>
-                      </TutorialTarget>
-                    ) : null}
-                  </div>
-                ) : undefined
-              }
-            />
+                      ) : null}
+                      {(landscapeFooterClaim || desktopCtas) && showCtas ? (
+                        <ActionCtas
+                          {...ctaProps}
+                          readyBadge={!desktopCtas && !readyLeads}
+                          dense={landscape}
+                        />
+                      ) : null}
+                      {coach}
+                      {props.hasClaimOption ? (
+                        <TutorialTarget
+                          id="claim-bar"
+                          style={{ maxWidth: '100%', minWidth: 0, flexShrink: 1 }}
+                        >
+                          <div
+                            className="mj-hud-fade"
+                            style={{ pointerEvents: 'auto', maxWidth: '100%' }}
+                          >
+                            <ClaimBar
+                              onAction={props.onAction}
+                              seat={seat}
+                              orientation="portrait"
+                              dense
+                              size={landscape ? 'footer' : desktopStripSize}
+                            />
+                          </div>
+                        </TutorialTarget>
+                      ) : null}
+                    </div>
+                  ) : undefined
+                }
+              />
+            )}
           </div>
 
           <SeatPiles state={state} seat={seat} lobby={lobby} />

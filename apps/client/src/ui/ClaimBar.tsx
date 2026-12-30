@@ -14,6 +14,7 @@ import { useGame } from '../state/game';
 import { claimOffer } from './match/claimOffer';
 import { CLAIM_KEYS, claimForKey } from './match/keyboardShortcuts';
 import { GLASS_SHEET } from './match/sheetTheme';
+import type { ThumbSide } from './match/thumbHelpers';
 import { MENU } from './menu/theme';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from './Tile';
 import { type TouchSlop, TouchTarget } from './TouchTarget';
@@ -45,6 +46,11 @@ interface ClaimBarProps {
    * while its options fit one row, else two low rows in the same height.
    */
   size?: 'default' | 'footer' | 'large' | 'tray';
+  /**
+   * `tray` only: always the two low rows, with the options against this side of
+   * the slot and the offered tile on the other.
+   */
+  thumbSide?: ThumbSide | 'off' | undefined;
 }
 
 const G = GLASS_SHEET;
@@ -88,6 +94,8 @@ const FOOTER_BUTTON_H = 29;
 const RAIL_SHORT_H = 350;
 /** Above the height of one row of options, and below that of two. */
 const TRAY_ONE_ROW_H = 66;
+/** Width of the strip for one thumb: its far options are still in reach. */
+const THUMB_MAX_W = 280;
 /** The last step by which a footer strip makes room for its options. */
 const FOOTER_TIGHTEST = 4;
 
@@ -147,6 +155,7 @@ export function ClaimBar({
   orientation = 'portrait',
   dense = false,
   size = 'default',
+  thumbSide = 'off',
 }: ClaimBarProps) {
   const { m, claims, locale } = useI18n();
   const state = useGame((s) => s.state);
@@ -219,7 +228,8 @@ export function ClaimBar({
     if (full) setFit({ key: fitKey, dropped: dropped + 1 });
   });
 
-  const compact = size === 'tray' && dropped > 0;
+  const oneHand = size === 'tray' && thumbSide !== 'off';
+  const compact = size === 'tray' && (oneHand || dropped > 0);
   const headTile = !(dropped === FOOTER_TIGHTEST && showChi);
 
   const isVertical = orientation === 'landscape' || orientation === 'desktop';
@@ -253,7 +263,7 @@ export function ClaimBar({
   const previewH = large ? 33 : isDesktop ? 30 : footer ? 16 : 18;
   const buttonPadV = large ? 12 : footer ? 4 : dense ? 6 : 7;
   const tight = dropped >= 3;
-  const buttonPadH = large ? 18 : isDesktop ? 11 : tight ? 6 : 10;
+  const buttonPadH = large ? 18 : isDesktop ? 11 : tight || oneHand ? 6 : 10;
   const glyphSize = large ? 20 : isDesktop ? 15 : footer ? 13 : 14;
   const labelSize = large ? 13 : 10;
   /** Vertical padding of the dense strip: 39 px footer (incl. border), ~83 px large. */
@@ -324,7 +334,7 @@ export function ClaimBar({
         key="peng"
         kind="peng"
         primary={primaryKind === 'peng'}
-        meldTiles={dropped > 0 || rail ? null : [discard, discard, discard]}
+        meldTiles={dropped > 0 || compact || rail ? null : [discard, discard, discard]}
         fullWidth={isVertical}
         sizing={actionSizing}
         onPress={() => answer('peng')}
@@ -369,7 +379,7 @@ export function ClaimBar({
         key="gang"
         kind="gang"
         primary={primaryKind === 'gang'}
-        meldTiles={dropped > 0 || rail ? null : [discard, discard, discard, discard]}
+        meldTiles={dropped > 0 || compact || rail ? null : [discard, discard, discard, discard]}
         fullWidth={isVertical}
         sizing={actionSizing}
         onPress={() => answer('gang')}
@@ -415,6 +425,13 @@ export function ClaimBar({
         // The touch areas of these two reach past the strip.
         overflow: footer || compact ? 'visible' : 'hidden',
         ...(rail ? { flex: 1, minHeight: 0 } : {}),
+        ...(oneHand
+          ? {
+              width: '100%',
+              maxWidth: THUMB_MAX_W,
+              alignSelf: thumbSide === 'left' ? 'flex-start' : 'flex-end',
+            }
+          : {}),
       }}
     >
       {/* A low strip has no height to spare: there the bar lies on its top edge,
@@ -477,7 +494,7 @@ export function ClaimBar({
       ) : (
         <View
           style={{
-            flexDirection: 'row',
+            flexDirection: oneHand && thumbSide === 'left' ? 'row-reverse' : 'row',
             alignItems: 'center',
             gap: large ? 16 : tight ? 6 : compact ? 8 : 10,
             paddingVertical: stripPadV,
@@ -491,6 +508,7 @@ export function ClaimBar({
               flexDirection: 'row',
               flexWrap: footer ? 'nowrap' : 'wrap',
               alignItems: dense || compact ? 'center' : 'flex-start',
+              justifyContent: oneHand && thumbSide === 'right' ? 'flex-end' : 'flex-start',
               gap: tight ? 4 : 8,
               flex: 1,
               minWidth: 0,

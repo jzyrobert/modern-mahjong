@@ -26,6 +26,17 @@ export function orderHand(tiles: readonly MTile[], mode: SortMode): MTile[] {
   });
 }
 
+/** The hand in the order it is shown. Without a manual order yet, that is the engine's. */
+export function displayHand(
+  tiles: readonly MTile[],
+  mode: SortMode,
+  manualOrder: readonly number[],
+): MTile[] {
+  return mode === 'manual' && manualOrder.length > 0
+    ? manualOrderHand(tiles, manualOrder)
+    : orderHand(tiles, mode);
+}
+
 /**
  * Sort a tile list by an explicit `tileId` ordering. Tiles whose ids
  * aren't in the order array sort to the end (newly-drawn tiles
