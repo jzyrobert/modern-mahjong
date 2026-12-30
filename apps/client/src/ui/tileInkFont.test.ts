@@ -10,7 +10,7 @@ import {
   segmentsOf,
   stubFont,
 } from './tileInkCanvas.testkit';
-import { fontDrawsTileInk, readsAsTileInk } from './tileInkFont';
+import { fontDrawsTileInk, readsAsTileInk, windInkBoost } from './tileInkFont';
 
 const CHARS = [...'一二三四五六七八九萬東南西北中發'];
 
@@ -67,6 +67,53 @@ describe('readsAsTileInk', () => {
     const serif: Drawing = (x, y) =>
       x >= 5 && x <= 26 && y <= 17 && (y >= 16 || (x >= 22 && y >= 13 && y - 13 >= 25 - x));
     expect(readsAsTileInk(masks(but('一', serif)))).toBe(true);
+  });
+});
+
+describe('windInkBoost', () => {
+  /** What the winds fill, drawn `bolder` by some units. */
+  const coverage = (bolder: number) =>
+    [...'東南西北'].flatMap((char) => maskOf(ours(char, 24, bolder))).filter(Boolean).length /
+    (4 * 24 * 24);
+
+  it('is all for a thin font and none for a bold one, in the look that found the characters', () => {
+    const thin = stubFont((char) => ours(char, 24, -3));
+    expect(fontDrawsTileInk('Thin')).toBe(true);
+    expect(windInkBoost('Thin')).toBe(1);
+    expect(thin).toHaveBeenCalledTimes(1);
+    thin.mockRestore();
+    const bold = stubFont((char) => ours(char, 24, 3));
+    expect(windInkBoost('Bold')).toBe(0);
+    expect(fontDrawsTileInk('Bold')).toBe(true);
+    expect(bold).toHaveBeenCalledTimes(1);
+  });
+
+  it('tapers between the two', () => {
+    const filled = coverage(-1.5);
+    expect(filled).toBeGreaterThan(0.27);
+    expect(filled).toBeLessThan(0.35);
+    stubFont((char) => ours(char, 24, -1.5));
+    expect(windInkBoost('Between')).toBeCloseTo((0.35 - filled) / 0.08, 5);
+  });
+
+  it('goes by the winds alone', () => {
+    stubFont((char) => ours(char, 24, '東南西北'.includes(char) ? 3 : -3));
+    expect(fontDrawsTileInk('Bold winds')).toBe(true);
+    expect(windInkBoost('Bold winds')).toBe(0);
+  });
+
+  it('is none for a font without the characters, a refused read and no canvas', () => {
+    expect(windInkBoost('Thin, no canvas')).toBe(0);
+    stubFont(() => blank);
+    expect(windInkBoost('Thin, blank')).toBe(0);
+    vi.restoreAllMocks();
+    stubFont(
+      (char) => ours(char, 24, -3),
+      () => {
+        throw new DOMException('no', 'SecurityError');
+      },
+    );
+    expect(windInkBoost('Thin, refused')).toBe(0);
   });
 });
 

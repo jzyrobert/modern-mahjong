@@ -48,13 +48,13 @@ export const maskOf = (drawing: Drawing): InkMask =>
     drawing(i % INK_CELL, Math.floor(i / INK_CELL)),
   );
 
-/** One of our characters, `size` pixels wide in the middle of a cell. */
-export function ours(char: string, size = 24): Drawing {
+/** One of our characters, `size` pixels wide in the middle of a cell, `bolder` by some units. */
+export function ours(char: string, size = 24, bolder = 0): Drawing {
   const ink = TILE_INK[char];
   if (!ink) throw new Error(`No strokes for ${char}`);
   const segments = segmentsOf(ink.d);
   const at = (v: number) => ((v + 0.5 - (INK_CELL - size) / 2) * INK_BOX) / size;
-  return (x, y) => segments.some((s) => distance(at(x), at(y), s) <= ink.width / 2);
+  return (x, y) => segments.some((s) => distance(at(x), at(y), s) <= (ink.width + bolder) / 2);
 }
 
 export const blank: Drawing = () => false;
