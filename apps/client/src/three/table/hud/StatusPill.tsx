@@ -66,7 +66,9 @@ export function StatusPill({
   quiet = false,
   style,
 }: StatusPillProps) {
-  const { m } = useI18n();
+  const { m, locale } = useI18n();
+  /** The quiet row has no room for the spaces around a Chinese count. */
+  const count = (text: string) => (quiet && locale !== 'en' ? text.replaceAll(' ', '') : text);
   const low = wallCount <= WALL_LOW_THRESHOLD;
   return (
     <button
@@ -78,8 +80,9 @@ export function StatusPill({
         borderRadius: quiet ? 12 : 999,
         display: 'inline-flex',
         alignItems: 'center',
-        gap: compact ? 8 : 10,
-        padding: quiet ? '0 4px 0 0' : compact ? '6px 12px 6px 6px' : '7px 16px 7px 7px',
+        // The quiet row shares 320 px with three buttons, in any system font.
+        gap: quiet ? 4 : compact ? 8 : 10,
+        padding: quiet ? 0 : compact ? '6px 12px 6px 6px' : '7px 16px 7px 7px',
         cursor: 'pointer',
         pointerEvents: 'auto',
         // Desktop: room for the 240 px name beside the count, the dead
@@ -148,7 +151,7 @@ export function StatusPill({
           flexShrink: 0,
         }}
       >
-        {m.tilesLeft(wallCount)}
+        {count(m.tilesLeft(wallCount))}
       </span>
       {deadCount !== undefined && deadCount > 0 && (!compact || low || deadAlways) ? (
         <span
@@ -158,8 +161,6 @@ export function StatusPill({
             fontSize: compact && !quiet ? 11 : 12,
             fontWeight: quiet ? 500 : 600,
             letterSpacing: quiet ? 0 : 0.2,
-            // The gap before the dot reads as a space, not as a new item.
-            marginLeft: quiet ? -4 : undefined,
             fontVariantNumeric: 'tabular-nums',
             color: quiet ? GLASS.text2 : GLASS.gold,
             opacity: quiet ? 1 : 0.88,
@@ -167,7 +168,7 @@ export function StatusPill({
             flexShrink: 0,
           }}
         >
-          · {m.deadTiles(deadCount)}
+          · {count(m.deadTiles(deadCount))}
         </span>
       ) : null}
       {isMyTurn && showTurn ? (

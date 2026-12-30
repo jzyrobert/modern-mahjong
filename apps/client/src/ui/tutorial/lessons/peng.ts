@@ -137,8 +137,7 @@ export const pengLesson: Lesson = {
           'zh-Hans': '碰这张牌！',
         },
         body: {
-          en: ({ peng }) =>
-            `That tile matches a pair in your hand. Select “${peng.label}” to show all three tiles as a triplet.`,
+          en: ({ peng }) => `That tile matches a pair. Select “${peng.label}” to show the triplet.`,
           'zh-HK': ({ peng }) =>
             `這隻牌配成你的對子了。按「${peng.label}」，把三隻牌翻開成一組刻子。`,
           'zh-Hans': ({ peng }) =>

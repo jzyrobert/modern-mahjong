@@ -47,7 +47,7 @@ export const basicsLesson: Lesson = {
           'zh-Hans': '开局掷骰',
         },
         body: {
-          en: "In a new match everyone rolls two dice, and the highest total deals first. You rolled 10, so you're the dealer: you're East and start with 14 tiles instead of 13.",
+          en: "Everyone rolls two dice. Whoever rolls highest deals first. You rolled 10, so you're East and start with 14 tiles. The others get 13.",
           'zh-HK':
             '新對局開始，四家各擲兩粒骰，點數最大的先做莊。你擲出 10 點，所以你是莊家：坐東位，起手 14 隻牌，比其他人多一隻。',
           'zh-Hans':

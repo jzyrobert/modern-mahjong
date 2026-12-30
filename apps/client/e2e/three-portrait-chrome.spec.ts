@@ -1,8 +1,23 @@
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, hermeticTest as test } from './_helpers';
 import { setupThreeTableHooks, startSolo, waitForDealSettled } from './_helpers-three-table';
 
 setupThreeTableHooks();
+
+/** Switches the language, and reads how many tiles the two walls have left. */
+const setLocale = (page: Page, locale: string) =>
+  page.evaluate((to) => {
+    const store = (
+      globalThis as unknown as {
+        __MAHJONG_TEST_GET_STATE__: () => {
+          setSettings: (patch: { locale: string }) => void;
+          state: { wall: unknown[]; deadWall: unknown[] };
+        };
+      }
+    ).__MAHJONG_TEST_GET_STATE__();
+    store.setSettings({ locale: to });
+    return [store.state.wall.length, store.state.deadWall.length] as const;
+  }, locale);
 
 for (const [width, height] of [
   [320, 568],
@@ -74,6 +89,30 @@ for (const [width, height] of [
     const zoomed = await readStrip();
     expect(zoomed.strip).toEqual({ left: 0, right: width, top: 0, bottom: 84 });
     checkCells(zoomed.cells);
+
+    // The Chinese counts are longer. They fit too, whole and read out in full.
+    for (const [locale, players, menu, unit, left, wall] of [
+      ['zh-HK', '開啟玩家列表', '開啟選單', '隻', '餘', '牌牆餘'],
+      ['zh-Hans', '打开玩家列表', '打开菜单', '张', '剩', '牌墙剩'],
+    ] as const) {
+      const [live, dead] = await setLocale(page, locale);
+      const pill = page.getByRole('button', { name: `${players}，${wall} ${live} ${unit}` });
+      await expect(pill.getByLabel(`${wall} ${live} ${unit}`, { exact: true })).toHaveText(
+        `${left}${live}${unit}`,
+      );
+      await expect(pill.getByLabel(`牌尾 ${dead} ${unit}`, { exact: true })).toHaveText(
+        `· 牌尾${dead}${unit}`,
+      );
+      await checkRow([
+        pill,
+        page.getByTestId('river-zoom-exit'),
+        page.getByTestId('open-settings'),
+        page.getByRole('button', { name: menu, exact: true }),
+      ]);
+      // Nothing in the pill runs out of it.
+      expect(await pill.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    }
+    await setLocale(page, 'en');
 
     // The tray's ground starts under the held hand and ends with the screen.
     const ground = (await page.getByTestId('tray-ground').boundingBox())!;
