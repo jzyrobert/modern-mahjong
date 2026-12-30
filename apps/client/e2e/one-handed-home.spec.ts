@@ -266,19 +266,43 @@ test('a phone turned sideways has the usual layout until it is turned back', asy
   await thumbPoint(page, play(page), 'left');
 });
 
-for (const { locale, width, height } of [
+/** How far a section reaches past the part of the page between the app bar and
+ *  the scroller's lower edge. One too tall to fit only has to show its top. */
+async function hiddenPart(section: Locator): Promise<{ above: number; below: number }> {
+  return section.evaluate((el) => {
+    let scroller = el.parentElement;
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+      scroller = scroller.parentElement;
+    }
+    const bar = document.querySelector('[data-testid="lobby-app-bar"]');
+    if (!scroller || !bar) throw new Error('missing scroller or app bar');
+    const port = scroller.getBoundingClientRect();
+    const top = Math.max(bar.getBoundingClientRect().bottom, port.top);
+    const bottom = port.bottom;
+    const box = el.getBoundingClientRect();
+    const fits = box.height <= bottom - top;
+    return {
+      above: Math.max(0, top - box.top),
+      below: Math.max(0, (fits ? box.bottom : box.top + 44) - bottom),
+    };
+  });
+}
+
+for (const { locale, width, height, thumbSide } of [
+  { locale: 'en', width: 320, height: 568, thumbSide: 'left' },
   { locale: 'en', width: 320, height: 568 },
   { locale: 'zh-HK', width: 320, height: 568 },
   { locale: 'zh-Hans', width: 320, height: 568 },
   { locale: 'en', width: 412, height: 700 },
   { locale: 'zh-HK', width: 412, height: 700 },
 ]) {
-  test(`${width}x${height}, ${locale}: the last three choices share a line and open below it`, async ({
+  test(`${width}x${height}, ${locale}${thumbSide ? `, ${thumbSide} thumb` : ''}: the last three choices share a line and open below it`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height });
-    await page.addInitScript((locale) => {
-      localStorage.setItem('mj.settings.v1', JSON.stringify({ locale }));
+    const settingsBefore = { locale, thumbSide };
+    await page.addInitScript((saved) => {
+      localStorage.setItem('mj.settings.v1', JSON.stringify(saved));
       // Twelve wins in a row make the longest subtitle.
       const headers = Array.from({ length: 12 }, (_, i) => ({
         id: `saved-${i}`,
@@ -286,8 +310,9 @@ for (const { locale, width, height } of [
         finalScoreboard: { 0: 24, 1: -8, 2: -8, 3: -8 },
       }));
       localStorage.setItem('mj.replay.v1.index', JSON.stringify({ version: 1, headers }));
-    }, locale);
+    }, settingsBefore);
     await page.goto(home);
+    await expect(dock(page)).toHaveCount(thumbSide ? 1 : 0, { timeout: 15_000 });
 
     const tutorial = page.getByTestId('mode-tutorial');
     const lan = page.getByTestId('mode-lan');
@@ -350,6 +375,11 @@ for (const { locale, width, height } of [
       await expect(button).toHaveAttribute('aria-expanded', 'true');
       await expect(page.getByTestId(/^mode-(tutorial|lan)-section$/)).toHaveCount(1);
       await expect(section).toBeVisible();
+      await expect(button).toBeFocused();
+      await expect.poll(() => hiddenPart(section)).toEqual({ above: 0, below: 0 });
+      if (id === 'mode-tutorial') {
+        expect(await hiddenPart(page.getByTestId('lesson-rail'))).toEqual({ above: 0, below: 0 });
+      }
       await expectOneLine();
       const above = await replays.boundingBox();
       const open = await section.boundingBox();
@@ -365,5 +395,23 @@ for (const { locale, width, height } of [
     await lan.click();
     await expect(page.getByTestId('mode-lan-section')).toHaveCount(0);
     await expectOneLine();
+
+    // A section taller than the page opens at its top: clear of the app bar, with
+    // its first button in full view. A card under the pointer lifts by 2 px.
+    await page.addStyleTag({ content: '[data-testid="mode-lan-section"] { min-height: 900px; }' });
+    await lan.click();
+    const tallSection = page.getByTestId('mode-lan-section');
+    await expect(async () => {
+      const bar = await page.getByTestId('lobby-app-bar').boundingBox();
+      const tall = await tallSection.boundingBox();
+      if (!bar || !tall) throw new Error('missing app bar or section');
+      expect(bar.y).toBe(0);
+      expect(Math.round(tall.height * 1000) / 1000).toBeGreaterThanOrEqual(900);
+      const gap = tall.y - (bar.y + bar.height);
+      expect(gap).toBeGreaterThanOrEqual(4);
+      expect(gap).toBeLessThanOrEqual(12);
+      const firstButton = tallSection.getByRole('button').first();
+      expect(await hiddenPart(firstButton)).toEqual({ above: 0, below: 0 });
+    }).toPass({ timeout: 5_000 });
   });
 }

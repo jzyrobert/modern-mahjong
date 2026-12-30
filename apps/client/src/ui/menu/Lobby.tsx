@@ -919,8 +919,8 @@ function PendingJoin({
     if (cancel.current) focusPanel(cancel.current as unknown as HTMLElement);
     const el = row.current as unknown as HTMLElement | null;
     if (el) {
-      // Clear of the phone's sticky app bar and of the screen's edge.
-      el.style.scrollMargin = '72px 0 16px';
+      // Clear of the page's upper and lower edges.
+      el.style.scrollMargin = '16px 0';
       el.scrollIntoView({ block: 'nearest' });
     }
     return () => {

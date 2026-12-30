@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
-import { type ReactNode, useState } from 'react';
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { useTutorialMessages } from '../../i18n/tutorial';
 import type { ReplayHeader } from '../../replay/types';
@@ -36,10 +36,11 @@ import { glass, HOVER_TRANSITION, MENU, TYPE, webStyle } from './theme';
 import { useMenuOccluder } from './useMenuOccluder';
 
 /**
- * Phone-class lobby. Portrait: sticky glass app bar (identity pill +
- * brand mark), title block over the hero band, then the Online and
- * Practice cards and three secondary rows (Tutorial expands inline to
- * a horizontal lesson rail, LAN expands inline, Replays navigates).
+ * Phone-class lobby. Portrait: fixed glass app bar (identity pill +
+ * brand mark) above the scrolling page, which has the title block over the
+ * hero band, then the Online and Practice cards and three secondary rows
+ * (Tutorial expands inline to a horizontal lesson rail, LAN expands
+ * inline, Replays navigates).
  * Landscape: an identity row, then a title column on the left (the
  * 3D rack + dice render under it) with the cards + rows in a denser
  * grid on the right; Tutorial / LAN open glass sheets because the
@@ -410,17 +411,13 @@ export function MobileLobby({
   const heroBandHeight = portraitHeroBandHeight(height);
   return (
     <>
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: 10 }}
-        stickyHeaderIndices={[0]}
-      >
-        <AppBar
-          name={name}
-          onChangeName={onChangeName}
-          onOpenStats={onOpenStats}
-          onOpenSettings={oneHanded ? undefined : onOpenSettings}
-        />
+      <AppBar
+        name={name}
+        onChangeName={onChangeName}
+        onOpenStats={onOpenStats}
+        onOpenSettings={oneHanded ? undefined : onOpenSettings}
+      />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 10 }}>
         <Main>
           <View style={{ paddingHorizontal: 12, paddingTop: 6 }}>
             <TitleBlock size="md" align="center" />
@@ -479,12 +476,9 @@ const PORTRAIT_SECTION = { width: '100%', ...webStyle({ order: 1 }) } as const;
 // ─── App bar (portrait) ─────────────────────────────────────────────
 
 /**
- * Sticky app bar. Its ground is the near-opaque void (`MENU.glassSolid`,
- * 0.94) rather than quiet glass: the hero rack scrolls under it, and at
- * 0.42 the blurred ivory tinted the whole bar khaki (round-2 critic:
- * rgb(113,109,93) across the bar for ~140 px of scroll). At 0.94 the
- * bar stays inside the void family whatever passes beneath — the 6 %
- * leak of the blur reads as a faint warmth, not a colour.
+ * Fixed app bar. It sits above the ScrollView, not over it: a bar over the
+ * page can hide part of a button, or a control that has keyboard focus. Its
+ * ground is the near-opaque void (`MENU.glassSolid`).
  */
 function AppBar({
   name,
@@ -694,11 +688,7 @@ function SecondaryRow({
             </Pressable>
           </GlassCard>
         </Reveal>
-        {body ? (
-          <GlassCard radius={PHONE_RADIUS} style={PORTRAIT_SECTION} testID={`${testID}-section`}>
-            {body}
-          </GlassCard>
-        ) : null}
+        {body ? <PortraitSection testID={`${testID}-section`}>{body}</PortraitSection> : null}
       </>
     );
   }
@@ -744,6 +734,27 @@ function SecondaryRow({
       </Pressable>
       {body}
     </GlassCard>
+  );
+}
+
+/** A `PORTRAIT_SECTION` that comes into view as it opens. Focus stays on its button. */
+function PortraitSection({ testID, children }: { testID: string; children: ReactNode }) {
+  const section = useRef<View>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const el = section.current as unknown as HTMLElement | null;
+    if (!el) return;
+    // `nearest` leaves a visible section alone, and shows the top of one too
+    // tall to fit.
+    el.style.scrollMargin = '8px 0';
+    el.scrollIntoView({ block: 'nearest' });
+  }, []);
+  return (
+    <View ref={section} style={PORTRAIT_SECTION}>
+      <GlassCard radius={PHONE_RADIUS} testID={testID}>
+        {children}
+      </GlassCard>
+    </View>
   );
 }
 
