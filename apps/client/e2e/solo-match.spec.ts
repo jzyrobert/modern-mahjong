@@ -1,4 +1,10 @@
-import { emptyState, type GameState, soloRulesFrom } from '@mahjong/game-logic';
+import {
+  emptyState,
+  type GameState,
+  type SuitRank,
+  soloRulesFrom,
+  type Tile,
+} from '@mahjong/game-logic';
 import type { Page } from '@playwright/test';
 import { expect, test, waitForUserDrawCue } from './_helpers';
 
@@ -122,10 +128,18 @@ test('after the first round-trip, the highlighted draw-tile pulls a new tile', a
     .toBe(true);
 });
 
-test('an East match ends with its standings, and a rematch starts from zero', async ({ page }) => {
+async function openFinishedEastMatch(page: Page): Promise<void> {
+  const suited = (suit: 'man' | 'pin' | 'sou', rank: SuitRank, count: 2 | 3): Tile[] =>
+    ([0, 1, 2] as const).slice(0, count).map((copy) => ({ kind: 'suit', suit, rank, copy }));
+  // All triplets, two of them called: two rows of tiles in the result.
+  const called = [suited('pin', 9, 3), suited('sou', 9, 3)];
+  const concealed = [...suited('man', 1, 3), ...suited('pin', 5, 3), ...suited('sou', 5, 2)];
+  const base = emptyState({ ...soloRulesFrom(), matchLength: 'east' });
   // The fourth and last dealer has just lost the deal.
   const state: GameState = {
-    ...emptyState({ ...soloRulesFrom(), matchLength: 'east' }),
+    ...base,
+    hands: { ...base.hands, 1: concealed },
+    melds: { ...base.melds, 1: called.map((tiles) => ({ kind: 'peng', tiles, from: 3 })) },
     phase: 'resolved',
     dealer: 3,
     roundStartDealer: 0,
@@ -134,10 +148,17 @@ test('an East match ends with its standings, and a rematch starts from zero', as
       kind: 'win',
       winner: 1,
       from: 3,
-      tile: { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
+      tile: concealed[0]!,
       selfDraw: false,
       faan: 3,
-      breakdown: [],
+      breakdown: [
+        {
+          name: '對對和',
+          english: 'All Triplets',
+          faan: 3,
+          tiles: [...called.flat(), ...concealed],
+        },
+      ],
     },
   };
   const lobby = { players: [], host: null, rules: state.rules };
@@ -146,7 +167,55 @@ test('an East match ends with its standings, and a rematch starts from zero', as
     JSON.stringify({ version: 1, state, lobby, you: 0 }),
   );
   await page.goto('/match?solo=1');
+}
 
+test('the standings of a finished match never cover the calculator', async ({ page }) => {
+  // Low enough for the result to scroll.
+  await page.setViewportSize({ width: 844, height: 240 });
+  await openFinishedEastMatch(page);
+  const standings = page.getByTestId('match-summary-modal');
+  const calculator = page.getByTestId('open-in-calculator');
+  const back = page.getByTestId('calculator-back-button');
+  /** Longer than the standings take to open by themselves. */
+  const pause = () => page.waitForTimeout(4_000);
+
+  await calculator.click();
+  await expect(back).toBeVisible();
+  await pause();
+  await expect(standings).toHaveCount(0);
+  await back.click();
+  await expect(standings).toBeVisible({ timeout: 10_000 });
+
+  // The browser can go forward with the dialog open.
+  await page.goForward();
+  await expect(back).toBeVisible();
+  await expect(standings).toHaveCount(0);
+  await back.click();
+  await page.getByRole('button', { name: 'Back to table' }).click();
+  await expect(standings).toHaveCount(0);
+
+  // Once closed they stay closed, and the result stays where it was scrolled to.
+  /** Of the scroller around the result itself, whether or not it has room to scroll. */
+  const scrolled = (to?: number) =>
+    page.getByTestId('winner-heading').evaluate((el, top) => {
+      let box = el.parentElement!;
+      while (getComputedStyle(box).overflowY !== 'auto') box = box.parentElement!;
+      if (top !== undefined) box.scrollTop = top;
+      return box.scrollTop;
+    }, to);
+  expect(await scrolled(60)).toBe(60);
+  // Not a mouse click, which would scroll the button into view first.
+  await calculator.evaluate((el) => (el as HTMLElement).click());
+  await expect(back).toBeVisible();
+  await page.goBack();
+  await expect(calculator).toBeAttached();
+  await pause();
+  await expect(standings).toHaveCount(0);
+  expect(await scrolled()).toBe(60);
+});
+
+test('an East match ends with its standings, and a rematch starts from zero', async ({ page }) => {
+  await openFinishedEastMatch(page);
   const standings = page.getByTestId('match-summary-modal');
   await expect(standings).toContainText('+9', { timeout: 10_000 });
   await page.getByRole('button', { name: 'Back to table' }).click();

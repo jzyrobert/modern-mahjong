@@ -432,6 +432,7 @@ function NextDrawSlot({
       const node = lidRef.current;
       if (!node) return;
       node.measureInWindow((x, y, w, h) => {
+        if (w === 0) return; // under another screen
         setWallSourceContext({ rect: { x, y, width: w, height: h }, landscape });
       });
     },

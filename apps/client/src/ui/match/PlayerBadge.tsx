@@ -179,6 +179,7 @@ function ActiveHalo() {
       pointerEvents="none"
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;
+        if (width === 0) return; // under another screen
         setSize((prev) =>
           prev && prev.w === width && prev.h === height ? prev : { w: width, h: height },
         );

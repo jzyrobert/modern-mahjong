@@ -55,6 +55,36 @@ export function ensurePageHiddenSync(): void {
 
 ensurePageHiddenSync();
 
+/** HUD entrances (`HUD_CSS`) that belong to an element's arrival, not to its screen's. */
+const ENTRANCES = new Set(['mjFade', 'mjStamp']);
+let entranceListenersInstalled = false;
+
+/**
+ * Let each entrance play once. The match stays mounted, but not displayed, under
+ * a screen opened from it, and a browser restarts an element's CSS animations
+ * when it is displayed again. Leaving part-way cancels an entrance, which counts
+ * as played. A new result is a new element, so it still gets its own.
+ */
+function ensureEntrancesPlayOnce(): void {
+  if (
+    entranceListenersInstalled ||
+    typeof document === 'undefined' ||
+    typeof document.addEventListener !== 'function'
+  ) {
+    return;
+  }
+  entranceListenersInstalled = true;
+  const finish = (e: AnimationEvent) => {
+    if (ENTRANCES.has(e.animationName) && e.target instanceof HTMLElement) {
+      e.target.style.animationName = 'none';
+    }
+  };
+  document.addEventListener('animationend', finish);
+  document.addEventListener('animationcancel', finish);
+}
+
+ensureEntrancesPlayOnce();
+
 export function isLowQualityTier(): boolean {
   return (
     typeof document !== 'undefined' && document.documentElement?.dataset?.qualityTier === 'low'

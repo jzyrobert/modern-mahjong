@@ -48,6 +48,7 @@ import {
 import { TilePool, type TilePose } from '../tiles/TilePool';
 import {
   Choreographer,
+  isHeldSlot,
   orientedBoxTop,
   SHADOW_CAST_FLOOR,
   sinkCastsShadow,
@@ -126,7 +127,10 @@ export interface SyncInput {
   shuffling: boolean;
   /** The dead wall's count as the centre plate shows it. */
   deadText?: string | undefined;
-  /** Phone portrait: the near-camera frame the user's hand is held in. */
+  /**
+   * Phone portrait: the near-camera frame the user's hand is held in, built
+   * for the rig's goal preset. The scene keeps it before the live camera.
+   */
   heldHand?: HeldHandFrame | null | undefined;
   /** River tile scale (portrait draws discards 1.36×). */
   riverScale?: number | undefined;
@@ -400,6 +404,8 @@ const _dragNormal = new Vector3();
 const _dragV = new Vector3();
 const _dragQ = new Quaternion();
 const _settleScale = new Vector3(1, 1, 1);
+const _camMove = new Matrix4();
+const _camTurn = new Quaternion();
 const Y_AXIS = new Vector3(0, 1, 0);
 const X_AXIS = new Vector3(1, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
@@ -517,6 +523,13 @@ export class TableScene {
   private dragId: number | null = null;
   private readonly dragPos = new Vector3();
   private dragLift = 0;
+  /**
+   * The camera pose the held hand was last placed for, and its inverse
+   * (`followCamera`). Off while the hand stands on the table.
+   */
+  private heldOn = false;
+  private readonly heldCam = new Matrix4();
+  private readonly heldCamInv = new Matrix4();
   private pulseT = 0;
   /** Pulses run for a few seconds after each cue, then hold steady so a still table idles. */
   private pulseUntil = 0;
@@ -773,6 +786,7 @@ export class TableScene {
     this.lift.fill(0);
     this.dragId = null;
     this.dragLift = 0;
+    this.heldOn = false;
     this.pulseT = 0;
     this.pulseUntil = 0;
     this.lastNow = 0;
@@ -960,6 +974,56 @@ export class TableScene {
     this.ctx.loop.requestRender();
   }
 
+  /**
+   * Keep the held hand still on screen while the camera moves: whatever
+   * the camera did since the last call, the hand, its springs and a tile
+   * being dragged do too. Returns true when it moved something; a camera
+   * at rest costs one matrix comparison.
+   */
+  private followCamera(): boolean {
+    if (!this.heldOn) return false;
+    const cam = this.ctx.rig.camera;
+    cam.updateMatrixWorld();
+    if (cam.matrixWorld.equals(this.heldCam)) return false;
+    _camMove.multiplyMatrices(cam.matrixWorld, this.heldCamInv);
+    _camTurn.setFromRotationMatrix(_camMove);
+    this.choreo.moveHeld(_camMove, _camTurn);
+    if (this.dragId !== null && isHeldSlot(this.choreo.tiles[this.dragId]?.slot ?? null))
+      this.dragPos.applyMatrix4(_camMove);
+    this.heldCam.copy(cam.matrixWorld);
+    this.heldCamInv.copy(cam.matrixWorld).invert();
+    return true;
+  }
+
+  /**
+   * `SyncInput.heldHand` is built for the preset the camera is heading to.
+   * Move its slots to the same place before the camera as it stands now;
+   * `followCamera` takes them the rest of the way.
+   */
+  private placeHeldHand(layout: Layout): void {
+    const cam = this.ctx.rig.camera;
+    cam.updateMatrixWorld();
+    this.heldOn = true;
+    this.heldCam.copy(cam.matrixWorld);
+    this.heldCamInv.copy(cam.matrixWorld).invert();
+    const goal = this.ctx.rig.goalCamera();
+    if (goal.matrixWorld.equals(cam.matrixWorld)) return;
+    _camMove.multiplyMatrices(cam.matrixWorld, goal.matrixWorldInverse);
+    _camTurn.setFromRotationMatrix(_camMove);
+    layout.forEach((slot, id) => {
+      if (!slot?.quat || !isHeldSlot(slot)) return;
+      _lift.set(slot.x, slot.y, slot.z).applyMatrix4(_camMove);
+      _q.fromArray(slot.quat).premultiply(_camTurn).normalize();
+      layout[id] = {
+        ...slot,
+        x: _lift.x,
+        y: _lift.y,
+        z: _lift.z,
+        quat: [_q.x, _q.y, _q.z, _q.w],
+      };
+    });
+  }
+
   /** Project a `GameState` into the scene. Call on every store change. */
   sync(input: SyncInput, now: number): void {
     if (this.tileSheet) return;
@@ -993,6 +1057,9 @@ export class TableScene {
       waitingWalls: input.waiting,
       ownMeldsStanding: input.ownMeldsStanding,
     });
+    this.followCamera();
+    if (input.heldHand) this.placeHeldHand(layout);
+    else this.heldOn = false;
     const prevLayout = this.lastLayout;
     this.lastLayout = layout;
     const waiting = input.waiting === true;
@@ -1209,6 +1276,23 @@ export class TableScene {
     this.dice.visible = true;
   }
 
+  /** Finish the camera's and every tile's motion now, as if it had played out. */
+  settle(now: number): void {
+    this.ctx.rig.snap(this.ctx.rig.goalPreset);
+    // Held tiles land before the camera where it stops.
+    this.followCamera();
+    this.choreo.settle();
+    this.pulseUntil = 0;
+    this.hintUntil = 0;
+    this.wasLive = true;
+    // The longest step `update` takes completes every remaining ease.
+    this.lastNow = now - 500;
+    this.update(0.5, now);
+    // A covered canvas has no place on the page: publish again once it shows.
+    this.interiorPublished = false;
+    this.softKeepOutsDirty = true;
+  }
+
   /** Per-frame: advance motion, write poses. Returns true while animating. */
   update(_dt: number, now: number): boolean {
     // The loop clamps dt to 0.1 s so a returning tab doesn't teleport;
@@ -1217,11 +1301,18 @@ export class TableScene {
     // slide still completes in wall-clock time instead of 4× slower.
     const dt = this.lastNow === 0 ? _dt : Math.min(0.5, Math.max(0, (now - this.lastNow) / 1000));
     this.lastNow = now;
+    // The rig has taken this frame's step already (`SceneHost` runs it first).
+    const carried = this.followCamera();
     const choreoLive = this.choreo.update(dt, now);
     let live = choreoLive;
     let shadowDirty = false;
     let transformsDirty = this.pendingTransformsDirty;
     this.pendingTransformsDirty = false;
+    if (carried) {
+      // The held hand casts no shadow, so the shadow map stays as it is.
+      this.posesDirty = true;
+      transformsDirty = true;
+    }
     if (choreoLive || this.wasLive) {
       live = true;
       this.posesDirty = true;
@@ -1555,12 +1646,11 @@ export class TableScene {
       // the left river (a shadow of nothing the eye could see). A tile
       // sinking through the felt (or rising back) stops casting once its
       // top nears the plane (`sinkCastsShadow`).
-      const cast =
-        zone === 'hand' && t.slot?.quat !== undefined
-          ? false
-          : t.flight?.kind === 'vanish' || t.flight?.kind === 'rise'
-            ? sinkCastsShadow(orientedBoxTop(p.position.y, p.quaternion, p.scale))
-            : true;
+      const cast = isHeldSlot(t.slot)
+        ? false
+        : t.flight?.kind === 'vanish' || t.flight?.kind === 'rise'
+          ? sinkCastsShadow(orientedBoxTop(p.position.y, p.quaternion, p.scale))
+          : true;
       const castBit = cast ? 1 : 0;
       if (this.castsShadow[id] !== castBit) {
         this.castsShadow[id] = castBit;
@@ -1708,10 +1798,11 @@ export class TableScene {
     _settleScale.setScalar(t.slot.scale ?? 1);
     _m.compose(pose.pos, pose.quat, _settleScale);
     const { width, height } = this.ctx.size;
-    return {
-      live: projectTileRect(_m, this.ctx.rig.camera, width, height),
-      goal: projectTileRect(_m, goal, width, height),
-    };
+    const live = projectTileRect(_m, this.ctx.rig.camera, width, height);
+    // The held hand travels with the camera, so it is taken along to `goal`.
+    if (this.heldOn && isHeldSlot(t.slot))
+      _m.premultiply(this.heldCamInv).premultiply(goal.matrixWorld);
+    return { live, goal: projectTileRect(_m, goal, width, height) };
   }
 
   /** Project an arbitrary world point to CSS px. */

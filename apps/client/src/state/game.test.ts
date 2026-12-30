@@ -379,6 +379,14 @@ describe('useGame.setState and the final standings', () => {
     expect(useGame.getState().matchSummary).toEqual(SUMMARY);
   });
 
+  it('keeps the same object when the server sends them again, but not for another match', () => {
+    const first = useGame.getState().matchSummary;
+    useGame.getState().setState(lastEastHand(), 1, structuredClone(SUMMARY));
+    expect(useGame.getState().matchSummary).toBe(first);
+    useGame.getState().setState({ ...lastEastHand(), seed: 99 }, 1, structuredClone(SUMMARY));
+    expect(useGame.getState().matchSummary).not.toBe(first);
+  });
+
   it('drops them when a rematch deals its first hand', () => {
     useGame.getState().setState({ ...emptyState(lastEastHand().rules), phase: 'turn' });
     expect(useGame.getState().matchSummary).toBeNull();

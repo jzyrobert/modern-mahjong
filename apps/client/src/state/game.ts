@@ -485,7 +485,18 @@ export const useGame = create<ClientGameStore>((set) => ({
       you: you ?? prev.you,
       // Only the message that ends a match carries its standings. They stay up
       // until play goes on: a rematch, or a host who makes the match longer.
-      matchSummary: matchSummary ?? (state && isMatchComplete(state) ? prev.matchSummary : null),
+      // The same standings sent again stay the same object, so a player who has
+      // closed them isn't shown them twice.
+      matchSummary:
+        matchSummary &&
+        !(
+          prev.state?.seed === state?.seed &&
+          JSON.stringify(prev.matchSummary) === JSON.stringify(matchSummary)
+        )
+          ? matchSummary
+          : state && isMatchComplete(state)
+            ? prev.matchSummary
+            : null,
     })),
   setLobby: (lobby) => set({ lobby }),
   setShuffling: (shuffling) => set({ shuffling }),

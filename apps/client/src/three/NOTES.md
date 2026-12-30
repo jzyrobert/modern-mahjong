@@ -53,6 +53,17 @@ before touching anything under `apps/client/src/three/`.
   screen in the plan view (round-FB5 "the hand tiles hide the peng / chi
   tiles"). The shell re-fits the camera when the meld count changes
   mid-zoom and projects the shelf's edge for the zoomed toast slot.
+- **The held hand follows the live camera** (`TableScene.followCamera` /
+  `placeHeldHand`, `Choreographer.moveHeld`). Its frame is built for the
+  goal preset, but the camera eases for longer than the tile springs do, so
+  tiles sprung to that frame in world space swept hundreds of px across the
+  screen mid-zoom. The scene now applies the camera's own motion to the hand,
+  its springs, the end of a flight into it and a dragged tile, every frame
+  the camera moves. Don't compare a held tile's world position across frames;
+  compare its screen rect.
+- **Leaving a result finishes its reveal** (`SceneHandle.covered` →
+  `TableScene.settle`). A covered table stops its loop, and the first frame
+  back draws the poses it stopped on. A hand still in play is left as it was.
 - **Table pointer parallax is a drift, not a follow**
   (`cameraPresets.TABLE_PARALLAX`: 0.08 units, 0.5 s half-life via
   `CameraRig.parallaxHalfLife`) on the match table and the replay.

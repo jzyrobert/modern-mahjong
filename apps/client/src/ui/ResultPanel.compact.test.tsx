@@ -13,7 +13,10 @@ vi.mock('react-native', async () => {
     useWindowDimensions: () => ({ width: 375, height: 667, scale: 2, fontScale: 1 }),
   };
 });
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('expo-router', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  useFocusEffect: () => {},
+}));
 vi.mock('../net/transport-context', () => ({ useTransport: () => ({ send: vi.fn() }) }));
 vi.mock('./RulePanel', () => ({ RulePanel: () => null }));
 vi.mock('./ScoringBreakdownModal', () => ({ ScoringBreakdownModal: () => null }));

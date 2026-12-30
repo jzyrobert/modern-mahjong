@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { STEPS } from '../src/ui/learn/course';
 import { expect, pinPuzzleDate, test, waitForUserDrawCue } from './_helpers';
+import { dismissDice } from './_helpers-three-table';
 import { startTestServer } from './test-server/server.js';
 
 /**
@@ -21,7 +22,7 @@ test.beforeEach(async ({ page }) => {
 async function startSoloMatch(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Play vs bots' }).click();
   await page.getByRole('button', { name: 'Start match' }).click();
-  await expect(page.getByTestId('own-hand-tile')).toHaveCount(14);
+  await expect(page.getByTestId('own-hand-tile')).toHaveCount(14, { timeout: 20_000 });
 }
 
 /** Tag the match on screen; a rebuilt or second copy will not carry the mark. */
@@ -38,8 +39,9 @@ async function expectSameMatch(page: Page): Promise<void> {
 /** Every mounted lobby, including ones hidden under another screen. */
 const lobbies = (page: Page) => page.locator('h1', { hasText: 'Modern Mahjong' });
 
+/** Win with a fourteenth tile, which moves the other thirteen along the row. */
 async function showWin(page: Page): Promise<void> {
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     const store = (
       globalThis as unknown as { __MAHJONG_TEST_GET_STATE__: () => Store }
     ).__MAHJONG_TEST_GET_STATE__();
@@ -50,6 +52,10 @@ async function showWin(page: Page): Promise<void> {
       ...[5, 6, 7, 8].map((rank) => t('sou', rank)),
       t('sou', 8, 1),
     ];
+    const hands = { ...(store.state.hands as object), 0: hand.slice(0, 13) };
+    store.setState({ ...store.state, hands });
+    // Long enough for the row to be drawn and measured.
+    await new Promise((resolve) => setTimeout(resolve, 200));
     store.setState({
       ...store.state,
       phase: 'resolved',
@@ -89,6 +95,169 @@ test('a finished match is still the same screen after trips to the calculator', 
     await expectSameMatch(page);
   }
 });
+
+type Motion = typeof globalThis & {
+  /** Entrances of the match's HUD that have started. */
+  __entrances?: string[];
+  /** Where the tiles are: the DOM hand, or the 3D table's projection. */
+  __tiles?: () => number[];
+  /** Furthest any tile was from its place in a frame drawn since the watch began. */
+  __drift?: { frames: number; px: number };
+  __MAHJONG_TABLE_3D_DEBUG__?: () => {
+    tiles: { rect: { left: number; top: number } | null }[];
+  } | null;
+};
+
+const entrances = (page: Page) => page.evaluate(() => (globalThis as Motion).__entrances!);
+
+/** Compare every frame with the tiles as they are now, from the next time the match shows. */
+async function watchTiles(page: Page): Promise<void> {
+  // At rest: the same place twice, 300 ms apart.
+  await expect(async () => {
+    const [before, after] = await page.evaluate(async () => {
+      const read = (globalThis as Motion).__tiles!;
+      const first = read();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return [first, read()];
+    });
+    expect(before!.length).toBeGreaterThan(20);
+    expect(after).toEqual(before);
+  }).toPass({ timeout: 20_000 });
+  await page.evaluate(() => {
+    const g = globalThis as Motion;
+    const rest = g.__tiles!();
+    const drift = { frames: 0, px: 0 };
+    g.__drift = drift;
+    const panel = document.querySelector('[data-testid="win-stamp"]')!;
+    let left = false;
+    const frame = () => {
+      if (g.__drift !== drift) return;
+      const shown = panel.getClientRects().length > 0;
+      if (!shown) left = true;
+      else if (left) {
+        const now = g.__tiles!();
+        drift.frames++;
+        drift.px = Math.max(
+          drift.px,
+          now.length === rest.length
+            ? Math.max(...now.map((v, i) => Math.abs(v - rest[i]!)))
+            : Number.MAX_VALUE,
+        );
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
+async function expectTilesStill(page: Page): Promise<void> {
+  await page.waitForTimeout(500);
+  await expect
+    .poll(() => page.evaluate(() => (globalThis as Motion).__drift!.frames))
+    .toBeGreaterThan(1);
+  expect(await page.evaluate(() => (globalThis as Motion).__drift!.px)).toBeLessThanOrEqual(1);
+}
+
+for (const renderer of ['classic', '3d'] as const) {
+  for (const animations of [true, false]) {
+    test(`coming back to a ${renderer} result ${animations ? 'replays nothing' : 'stays still with animations off'}`, async ({
+      page,
+    }) => {
+      if (renderer === '3d') test.slow();
+      await page.addInitScript(
+        ({ renderer, animations }) => {
+          const g = globalThis as Motion & { __MAHJONG_TEST_RENDERER__?: string };
+          g.__MAHJONG_TEST_RENDERER__ = renderer;
+          // Low quality has no pointer parallax to move the camera.
+          localStorage.setItem('mj.settings.v1', JSON.stringify({ animations, quality: 'low' }));
+          g.__entrances = [];
+          document.addEventListener('animationstart', (e) => {
+            if (/^mj(Fade|Stamp)$/.test(e.animationName)) g.__entrances!.push(e.animationName);
+          });
+          g.__tiles = () => {
+            const rects =
+              renderer === '3d'
+                ? (g.__MAHJONG_TABLE_3D_DEBUG__?.()?.tiles ?? []).map((t) => t.rect)
+                : Array.from(
+                    document.querySelectorAll('[data-tutorial-target="own-hand"] svg'),
+                    (el) => el.getBoundingClientRect(),
+                  );
+            return rects.flatMap((r) => (r ? [r.left, r.top] : []));
+          };
+        },
+        { renderer, animations },
+      );
+      await page.goto('/');
+      await startSoloMatch(page);
+      await dismissDice(page);
+      await showWin(page);
+      const stamp = page.getByTestId('win-stamp');
+      const finished = () =>
+        stamp.evaluate((el) => el.getAnimations().every((a) => a.playState === 'finished'));
+      const stamps = async () => (await entrances(page)).filter((n) => n === 'mjStamp').length;
+      const toCalculator = async () => {
+        await page.getByTestId('open-in-calculator').click();
+        await expect(page.getByTestId('calculator-back-button')).toBeVisible();
+      };
+      await expect.poll(stamps).toBe(animations ? 1 : 0);
+      await expect.poll(finished).toBe(true);
+      await stamp.evaluate((el) => el.setAttribute('data-mark', 'first'));
+      const scene = page.locator('[data-testid="table-3d-scene"] canvas');
+      if (renderer === '3d') await scene.evaluate((el) => el.setAttribute('data-mark', 'first'));
+
+      for (const back of [
+        () => page.getByTestId('calculator-back-button').click(),
+        () => page.goBack(),
+      ]) {
+        await watchTiles(page);
+        const before = await entrances(page);
+        await toCalculator();
+        await back();
+        await expect(stamp).toBeVisible();
+        await expectTilesStill(page);
+        expect(await entrances(page)).toEqual(before);
+        await expect(stamp).toHaveAttribute('data-mark', 'first');
+        if (renderer === '3d') await expect(scene).toHaveAttribute('data-mark', 'first');
+      }
+
+      if (animations) {
+        // The next result arrives with its own stamp, slow enough to leave part-way.
+        await page.addStyleTag({ content: '.mj-win-stamp{animation-duration:20s!important}' });
+        await page.evaluate(() => {
+          const store = (
+            globalThis as unknown as { __MAHJONG_TEST_GET_STATE__: () => Store }
+          ).__MAHJONG_TEST_GET_STATE__();
+          store.setState({ ...store.state, phase: 'turn', lastResult: undefined });
+        });
+        await expect(stamp).toHaveCount(0);
+        await showWin(page);
+        await expect.poll(stamps).toBe(2);
+        await toCalculator();
+        await page.goBack();
+        await expect(stamp).toBeVisible();
+        await page.waitForTimeout(300);
+        expect(await stamps()).toBe(2);
+      }
+
+      // Turned on its side meanwhile: the table takes the new shape.
+      await toCalculator();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goBack();
+      await expect(page.getByRole('button', { name: 'Start next hand' })).toBeInViewport();
+      if (renderer === '3d') {
+        await expect(scene).toHaveAttribute('data-mark', 'first');
+        await expect
+          .poll(() =>
+            scene.evaluate((el) => {
+              const c = el as HTMLCanvasElement;
+              return [c.clientWidth, c.clientHeight, Math.round((c.width / c.height) * 100)];
+            }),
+          )
+          .toEqual([390, 844, 46]);
+      }
+    });
+  }
+}
 
 test('a match started after visiting other screens is not rebuilt on every move', async ({
   page,
