@@ -2051,6 +2051,8 @@ test.describe('3D coach-marks: cards on a small sideways phone', () => {
   test('the discard step leaves the hand clear to tap', async ({ page }) => {
     await start(page, 'basics');
     const card = page.getByTestId('tutorial-card');
+    // The first card waits up to 10 s for the 3D table and its camera to settle.
+    await expect(card).toContainText('Opening dice', { timeout: 15_000 });
     for (const step of ['Opening dice', 'Welcome to mahjong', 'These are your 14 tiles']) {
       await expect(card).toContainText(step);
       await page.getByTestId('tutorial-next').click();
