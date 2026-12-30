@@ -113,7 +113,7 @@ describe('useWireRouter', () => {
   let root: ReactDomRoot;
 
   beforeEach(async () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.clearAllMocks();
     useGame.getState().reset();
     useGame.setState((s) => ({
@@ -135,6 +135,7 @@ describe('useWireRouter', () => {
     });
     container.remove();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -784,7 +785,9 @@ describe('useWireRouter', () => {
       });
       expect(saveHandSpy).toHaveBeenCalledTimes(1);
     } finally {
-      useRecorder.setState({ saveHand: origSaveHand });
+      await act(async () => {
+        useRecorder.setState({ saveHand: origSaveHand });
+      });
     }
   });
 

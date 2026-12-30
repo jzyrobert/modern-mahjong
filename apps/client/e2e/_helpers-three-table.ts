@@ -135,12 +135,35 @@ export async function handTileBoxes(page: Page): Promise<Box[]> {
 }
 
 /**
+ * Keep a screenshot of the page only when a test fails. Playwright's own
+ * `only-on-failure` setting also takes one as each passing test closes, which
+ * is slow over the 3D table. Call it at the top of a file whose tests use only
+ * the `page` fixture, because it misses any other page.
+ */
+export function captureTableFailure() {
+  test.use({ screenshot: 'off' });
+
+  test.afterEach(async ({ page }, info) => {
+    const failed = info.status === 'failed' || info.status === 'timedOut';
+    if (!failed || info.status === info.expectedStatus || page.isClosed()) return;
+    try {
+      const path = info.outputPath('test-failed-1.png');
+      await page.screenshot({ path, timeout: 5_000, caret: 'initial' });
+      await info.attach('screenshot', { path, contentType: 'image/png' });
+    } catch {
+      // The test's own error matters more than a missing picture.
+    }
+  });
+}
+
+/**
  * Shared timeout and 3D init-script hooks for every `three-table-*.spec.ts`
  * file. SwiftShader renders the table at a few fps, so actionability waits
  * and bot turns take real wall-clock time on CI shards.
  */
 export function setupThreeTableHooks() {
   test.setTimeout(60_000);
+  captureTableFailure();
 
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {

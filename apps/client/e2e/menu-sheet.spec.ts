@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, startHandPastDice, test } from './_helpers';
 
 // The match `TopBar` collapses Settings / Game log / Tile
 // reference / Scoring rules / Leave into a single ☰ menu button so
@@ -13,9 +13,7 @@ test.describe('Match menu sheet', () => {
     await page.setViewportSize({ width: 412, height: 906 });
     await page.goto('/');
     await page.getByRole('button', { name: 'Play vs bots' }).click();
-    await page.getByRole('button', { name: 'Start match' }).click();
-    // Sleep through the dice ceremony auto-dismiss.
-    await page.waitForTimeout(4500);
+    await startHandPastDice(page);
 
     const open = page.getByLabel('Open menu');
     await expect(open).toBeVisible();

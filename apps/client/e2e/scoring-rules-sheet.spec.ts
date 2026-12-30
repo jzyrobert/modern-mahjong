@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, startHandPastDice, test } from './_helpers';
 
 // Locks in the scoring-rules bottom sheet reached via the ☰ menu's
 // "Scoring rules" row. The sheet documents every fan pattern the
@@ -11,9 +11,7 @@ test.describe('Scoring rules sheet', () => {
     await page.setViewportSize({ width: 412, height: 906 });
     await page.goto('/');
     await page.getByRole('button', { name: 'Play vs bots' }).click();
-    await page.getByRole('button', { name: 'Start match' }).click();
-    // Sleep through the dice ceremony auto-dismiss.
-    await page.waitForTimeout(4500);
+    await startHandPastDice(page);
 
     await page.getByLabel('Open menu').click();
     await expect(page.getByText('Menu', { exact: true })).toBeVisible();

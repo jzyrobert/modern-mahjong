@@ -1,4 +1,5 @@
 import { expect, hermeticTest as test } from './_helpers';
+import { captureTableFailure } from './_helpers-three-table';
 
 /**
  * Tutorial coach-marks over the Three.js table (ARCHITECTURE.md §8).
@@ -33,6 +34,16 @@ async function waitForTutorialRevealed(page: import('@playwright/test').Page): P
     .toBe(true);
 }
 
+/**
+ * Tap the card's Next once the card can be seen. Playwright counts a
+ * transparent card as visible, and a tap on one can be lost. After a step
+ * change, wait for the new card's text first.
+ */
+async function clickNext(page: import('@playwright/test').Page): Promise<void> {
+  await waitForTutorialRevealed(page);
+  await page.getByTestId('tutorial-next').click();
+}
+
 declare global {
   // Published by `TutorialOverlay` (see `publishLayout`).
   var __MAHJONG_TEST_TUTORIAL_LAYOUT__:
@@ -65,6 +76,8 @@ declare global {
     | (() => { live: boolean; lastLiveAt: number; ticks: number })
     | undefined;
 }
+
+captureTableFailure();
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -117,6 +130,7 @@ test('3D tutorial: coach-marks render over the canvas with zero errors and perf 
   await expect(page.getByTestId('tutorial-halo')).toBeVisible();
 
   // The CTA sits fully inside the viewport (placement clamp).
+  await waitForTutorialRevealed(page);
   const vp = page.viewportSize();
   const box = await cta.boundingBox();
   expect(box).not.toBeNull();
@@ -126,7 +140,7 @@ test('3D tutorial: coach-marks render over the canvas with zero errors and perf 
   expect(box!.y + box!.height).toBeLessThanOrEqual(vp!.height);
 
   // Step 2 — welcome (no target → centred card, no halo).
-  await cta.click();
+  await clickNext(page);
   await expect(page.getByText('Welcome to mahjong')).toBeVisible();
   await expect(page.getByTestId('tutorial-halo')).toHaveCount(0);
   // The glass is a tint, not a window: at 0.86 the dice and the plate
@@ -138,10 +152,11 @@ test('3D tutorial: coach-marks render over the canvas with zero errors and perf 
 
   // Step 3 — own-hand: the halo appears again once the 3D shell has a
   // registered `own-hand` rect; the CTA is still on screen.
-  await page.getByTestId('tutorial-next').click();
+  await clickNext(page);
   await expect(page.getByText('These are your 14 tiles')).toBeVisible();
   await expect(page.getByTestId('own-hand-tile').first()).toBeAttached();
   await expect(page.getByTestId('tutorial-step-label')).toHaveText(/step 3 of 6/i);
+  await waitForTutorialRevealed(page);
   const cta3 = await page.getByTestId('tutorial-next').boundingBox();
   expect(cta3).not.toBeNull();
   expect(cta3!.y + cta3!.height).toBeLessThanOrEqual(vp!.height);
@@ -260,6 +275,7 @@ test.describe('3D coach-marks: landscape dice step', () => {
         { timeout: 30_000 },
       )
       .toBe('clear');
+    await waitForTutorialRevealed(page);
     const layout = await page.evaluate(() => globalThis.__MAHJONG_TEST_TUTORIAL_LAYOUT__);
     // When the modal reaches into the hand row the bottom side is the
     // trimmed, open one (straight scrim edge, no stroke). The compact
@@ -1152,7 +1168,7 @@ test.describe('3D coach-marks: phones keep the claimed tile and the controls in 
       await start(page, 'basics');
       for (const step of ['Opening dice', 'Welcome to mahjong']) {
         await expect(page.getByTestId('tutorial-card')).toContainText(step);
-        await page.getByTestId('tutorial-next').click();
+        await clickNext(page);
       }
       await expect(page.getByText('These are your 14 tiles')).toBeVisible();
       await waitForTutorialRevealed(page);
@@ -1221,6 +1237,13 @@ test.describe('3D coach-marks: first card waits for the camera to settle', () =>
     const motion = await page.evaluate(() => globalThis.__MAHJONG_TEST_CAMERA_MOTION__?.() ?? null);
     expect(motion).not.toBeNull();
     expect(motion!.live).toBe(false);
+    // The card stays transparent while the tiles are dealt, which Playwright
+    // counts as visible, so measure the hand once the card can be seen.
+    await waitForTutorialRevealed(page);
+    const revealed = await page.evaluate(
+      () => globalThis.__MAHJONG_TEST_CAMERA_MOTION__?.() ?? null,
+    );
+    expect(revealed?.live, 'rig live as the card is revealed').toBe(false);
     const before = await handBox();
     expect(before).not.toBeNull();
     for (let i = 0; i < 4; i++) {
@@ -1251,10 +1274,11 @@ test.describe('3D coach-marks: tsumo button ring (phone)', () => {
       g.__MAHJONG_TEST_START_TUTORIAL__?.('win');
     });
     await expect(page.getByText('Winning a hand')).toBeVisible({ timeout: 15_000 });
-    await page.getByTestId('tutorial-next').click();
+    await clickNext(page);
     await expect(page.getByText("You're already winning!")).toBeVisible();
     const button = page.getByRole('button', { name: /^Declare win \(/ });
     await expect(button).toBeVisible();
+    await waitForTutorialRevealed(page);
     const halo = page.getByTestId('tutorial-halo');
     await expect
       .poll(
@@ -1300,10 +1324,11 @@ test.describe('3D coach-marks: tsumo button ring (desktop)', () => {
       g.__MAHJONG_TEST_START_TUTORIAL__?.('win');
     });
     await expect(page.getByText('Winning a hand')).toBeVisible({ timeout: 15_000 });
-    await page.getByTestId('tutorial-next').click();
+    await clickNext(page);
     await expect(page.getByText("You're already winning!")).toBeVisible();
     const button = page.getByRole('button', { name: /^Declare win \(/ });
     await expect(button).toBeVisible();
+    await waitForTutorialRevealed(page);
     const tiles = await ownHandTileBoxes(page);
     expect(tiles.length).toBeGreaterThan(0);
     const handBottom = Math.max(...tiles.map((t) => t.y + t.height));
@@ -1358,6 +1383,7 @@ test.describe('3D coach-marks: landscape intro card shows three body lines', () 
     });
     await expect(page.getByText('Scoring 101')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('own-hand-tile').first()).toBeAttached();
+    await waitForTutorialRevealed(page);
     const body = page.getByTestId('tutorial-body');
     // 3 × 21 px lines (the overflow chevron's gutter sits on top of that).
     await expect
@@ -1392,6 +1418,7 @@ test.describe('3D coach-marks: portrait dice step keeps off the hand', () => {
     });
     await expect(page.getByText('Opening dice')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('own-hand-tile').first()).toBeVisible({ timeout: 15_000 });
+    await waitForTutorialRevealed(page);
     await expect.poll(async () => globalThis_layoutKind(page), { timeout: 5_000 }).toBe('strip');
     const cardBox = await page.getByTestId('tutorial-card').boundingBox();
     expect(cardBox).not.toBeNull();
@@ -1472,7 +1499,7 @@ test.describe('3D coach-marks: landscape lesson-complete card keeps off the resu
       g.__MAHJONG_TEST_START_TUTORIAL__?.('drawn-game');
     });
     await expect(page.getByText('Drawn games')).toBeVisible({ timeout: 15_000 });
-    await page.getByTestId('tutorial-next').click();
+    await clickNext(page);
     await expect(page.getByText('Discard to start')).toBeVisible();
     await page.getByTestId('own-hand-tile').first().click();
     await expect(page.getByText('Lesson complete!')).toBeVisible({ timeout: 30_000 });
@@ -1682,7 +1709,7 @@ async function driveToWatchBots(page: import('@playwright/test').Page): Promise<
   });
   await expect(page.getByText('Opening dice')).toBeVisible({ timeout: 15_000 });
   for (const title of ['Welcome to mahjong', 'These are your 14 tiles', 'Pick a tile to discard']) {
-    await page.getByTestId('tutorial-next').click();
+    await clickNext(page);
     await expect(page.getByText(title)).toBeVisible({ timeout: 15_000 });
   }
   await expect(page.getByTestId('own-hand-tile').first()).toBeVisible({ timeout: 15_000 });
@@ -1769,7 +1796,7 @@ test.describe('3D coach-marks: no-target card keeps off the river block (desktop
       }, lesson);
       if (first) {
         await expect(page.getByText(first)).toBeVisible({ timeout: 15_000 });
-        await page.getByTestId('tutorial-next').click();
+        await clickNext(page);
       }
       await expect(page.getByText(title)).toBeVisible({ timeout: 15_000 });
       await expect
@@ -1836,7 +1863,7 @@ for (const [label, use] of [
         g.__MAHJONG_TEST_START_TUTORIAL__?.('drawn-game');
       });
       await expect(page.getByText('Drawn games')).toBeVisible({ timeout: 15_000 });
-      await page.getByTestId('tutorial-next').click();
+      await clickNext(page);
       await expect(page.getByText('Discard to start')).toBeVisible();
       await expect(page.getByTestId('own-hand-tile').first()).toBeVisible({ timeout: 15_000 });
       await page.getByTestId('own-hand-tile').first().click();
@@ -1999,7 +2026,7 @@ test.describe('3D coach-marks: cards on a small sideways phone', () => {
 
   test('the discard hint tip stays where it is, and its button works', async ({ page }) => {
     await start(page, 'safety');
-    await page.getByTestId('tutorial-next').click();
+    await clickNext(page);
     await expect(page.getByText('Take a turn')).toBeVisible();
     await page.getByTestId('own-hand-tile').last().click();
     await expect(page.getByText('Tip: enable the discard hint')).toBeVisible({ timeout: 20_000 });
@@ -2021,7 +2048,7 @@ test.describe('3D coach-marks: cards on a small sideways phone', () => {
   test('the discard after a peng leaves the hand clear to tap (667×375)', async ({ page }) => {
     await page.setViewportSize({ width: 667, height: 375 });
     await start(page, 'promoted-gang');
-    await page.getByTestId('tutorial-next').click();
+    await clickNext(page);
     await expect(page.getByText('Take your first turn')).toBeVisible();
     await page.getByTestId('own-hand-tile').last().click();
     await expect(page.getByText('Claim the peng')).toBeVisible({ timeout: 20_000 });
@@ -2034,7 +2061,7 @@ test.describe('3D coach-marks: cards on a small sideways phone', () => {
 
   test('every scoring card keeps its buttons on the screen', async ({ page }) => {
     await start(page, 'scoring-intro');
-    await page.getByTestId('tutorial-next').click();
+    await clickNext(page);
     for (let n = 1; n <= 6; n++) {
       await expect(page.getByText(new RegExp(`^${n} / 6 — `))).toBeVisible();
       await waitForTutorialRevealed(page);
@@ -2055,7 +2082,7 @@ test.describe('3D coach-marks: cards on a small sideways phone', () => {
     await expect(card).toContainText('Opening dice', { timeout: 15_000 });
     for (const step of ['Opening dice', 'Welcome to mahjong', 'These are your 14 tiles']) {
       await expect(card).toContainText(step);
-      await page.getByTestId('tutorial-next').click();
+      await clickNext(page);
     }
     await expect(card).toContainText('Pick a tile to discard');
     await waitForTutorialRevealed(page);

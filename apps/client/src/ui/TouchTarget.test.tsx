@@ -29,7 +29,7 @@ test('a tap beside a small button presses it', async () => {
   await act(async () =>
     root.render(
       <TouchTarget slop={{ top: 11, bottom: 8 }} accessibilityRole="button" onPress={onPress}>
-        x
+        <span>x</span>
       </TouchTarget>,
     ),
   );

@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, startHandPastDice, test } from './_helpers';
 import {
   buildSampleReplayAndOpenPlayer,
   setupReplayPage,
@@ -135,10 +135,7 @@ test.describe('Wave 18 features: /calculator deep links, Open in Calculator & Sc
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
     await page.getByRole('button', { name: 'Play vs bots' }).click();
-    await page.getByRole('button', { name: 'Start match' }).click();
-
-    // Wait for the opening dice ceremony to auto-dismiss before opening the match menu.
-    await page.waitForTimeout(4500);
+    await startHandPastDice(page);
     await page.getByLabel('Open menu').click();
     await page.getByRole('button', { name: 'Scoring rules' }).click();
 

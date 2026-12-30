@@ -107,15 +107,35 @@ describe('Playwright specs do not depend on the day they run', () => {
   });
 });
 
-describe('Playwright on CI', () => {
+describe('Playwright settings from the environment', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  test('writes the report that a failed shard uploads', async () => {
-    vi.stubEnv('CI', 'true');
+  const configWith = async (env: Record<string, string | undefined>) => {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
     vi.resetModules();
-    const { default: ciConfig } = await import('../playwright.config');
+    return (await import('../playwright.config')).default;
+  };
+
+  test('Chromium draws in software unless PW_GPU asks for Vulkan', async () => {
+    const args = async (gpu: string | undefined) =>
+      (await configWith({ PW_GPU: gpu })).use?.launchOptions?.args;
+    const software = [
+      '--disable-dev-shm-usage',
+      '--disable-background-networking',
+      '--no-first-run',
+    ];
+    expect(await args(undefined)).toEqual(software);
+    expect(await args('vulkan')).toEqual([...software, '--enable-gpu', '--use-angle=vulkan']);
+  });
+
+  test('a failed CI shard uploads a report with a screenshot, and a trace of the retry', async () => {
+    const ciConfig = await configWith({ CI: 'true' });
+    expect(ciConfig.use).toMatchObject({ trace: 'on-first-retry', screenshot: 'only-on-failure' });
+    expect(ciConfig.retries).toBeGreaterThan(0);
     expect(ciConfig.reporter).toContainEqual(['html']);
     const workflow = readFileSync(resolve(__dirname, '../../../.github/workflows/ci.yml'), 'utf8');
-    expect(workflow).toContain('path: apps/client/playwright-report/\n');
+    expect(workflow).toMatch(
+      /- name: Upload Playwright report\n {8}if: always\(\)\n(?: {8,}.*\n)*? {10}path: apps\/client\/playwright-report\/\n/,
+    );
   });
 });

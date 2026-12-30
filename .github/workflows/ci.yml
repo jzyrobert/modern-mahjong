@@ -169,24 +169,20 @@ jobs:
       - name: Dry-run server bundle
         run: pnpm --filter @mahjong/server build
 
-  # Per-shard runner for the Playwright suite. The matrix expands to
-  # "e2e-shard (1)" / "(2)" / ... etc. Each shard runs a named
-  # Playwright project (`shard-N`) defined in `playwright.config.ts`
-  # with an explicit per-shard `testMatch` list — hand-balanced so
-  # the wall-clock per shard stays within ~30 % of the median.
-  # Replaces an earlier `--shard=N/M` strategy, where Playwright's
-  # default alphabetical-by-file split clustered all 5 screenshot
-  # specs (replay-library-screenshots × 2, replay-screenshots × 3)
-  # into shard 3 — that shard was consistently ~50 s slower than
-  # the other three. Each shard runs its own `export-web` so it can
-  # start immediately after `test`; a central build-web job would
-  # serialise the whole second tier behind a single 60 s artifact
-  # upload, which on this matrix is slower than re-exporting in
-  # parallel (export is ~30 s).
+  # The Playwright suite, split into the named projects (`shard-N`) of
+  # `playwright.config.ts`. Their `testMatch` lists are balanced by hand
+  # because an alphabetical split put all the screenshot specs in one shard.
+  #
+  # Each shard exports its own web bundle, so none of them waits for a
+  # central build and its upload.
+  #
+  # The shards use nothing from `test`, so they start alongside it. When a
+  # unit test or lint fails, the four browser jobs still run and `ci-ok`
+  # is still red.
   e2e-shard:
     # Playwright in this repo rejects Ubuntu 26.04 (ubuntu-latest) for Chromium.
     runs-on: ubuntu-24.04
-    needs: [changes, test]
+    needs: [changes]
     if: needs.changes.outputs.client == 'true'
     strategy:
       fail-fast: false
@@ -211,8 +207,35 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: pnpm --filter @mahjong/client exec playwright install-deps chromium
 
+      # Metro finds each entry by file contents and transform options, so
+      # changed sources miss and the rest is reused. The key covers the
+      # toolchain. A missing or broken cache only makes the export slower.
+      - name: Restore Metro transforms
+        uses: actions/cache/restore@v6
+        id: metro-cache
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          path: ${{ runner.temp }}/metro-cache
+          key: metro-web-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/client/babel.config.js', 'apps/client/metro.config.js', 'apps/client/app.json', 'apps/client/tsconfig.json', '.github/actions/setup/action.yml') }}
+
+      # Expo keeps its Metro cache in the temporary directory.
       - name: Export Expo Web bundle
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: pnpm --filter @mahjong/client export-web
+
+      # Pull requests can read what main saved. One shard saves for all four.
+      - name: Save Metro transforms
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          matrix.shard == 1 && steps.metro-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          path: ${{ runner.temp }}/metro-cache
+          key: ${{ steps.metro-cache.outputs.cache-primary-key }}
 
       - name: Run e2e shard ${{ matrix.shard }}/4
         run: pnpm --filter @mahjong/client e2e --project=shard-${{ matrix.shard }}

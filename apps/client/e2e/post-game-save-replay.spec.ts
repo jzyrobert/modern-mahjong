@@ -1,5 +1,11 @@
 import type { Page } from '@playwright/test';
-import { clearReplayStorage, expect, test, waitForUserDrawCue } from './_helpers';
+import {
+  clearReplayStorage,
+  expect,
+  startHandPastDice,
+  test,
+  waitForUserDrawCue,
+} from './_helpers';
 
 // Inject results at a stable turn so an incoming bot delta cannot replace
 // the fixture. The result is the only place to save on a phone at hand end.
@@ -16,7 +22,7 @@ async function reachPostHandPopup(page: Page): Promise<void> {
   await page.setViewportSize({ width: 412, height: 906 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Play vs bots' }).click();
-  await page.getByRole('button', { name: 'Start match' }).click();
+  await startHandPastDice(page);
   // Discard once so the draft has a frame, then wait for the bot
   // round-trip — injecting `lastResult` mid-loop races with each bot
   // delta clearing it back to null.

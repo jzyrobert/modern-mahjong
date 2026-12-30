@@ -188,7 +188,8 @@ test.describe('Lobby mode cards', () => {
               page.evaluate(() => {
                 const bar = document.querySelector(
                   '[data-testid="lobby-header"], [data-testid="lobby-app-bar"]',
-                )!;
+                );
+                if (!bar) return ['waiting for the top bar'];
                 const offScreen = Array.from(bar.querySelectorAll('button, input')).filter((el) => {
                   const box = el.getBoundingClientRect();
                   return box.width < 20 || box.left < 0 || box.right > innerWidth;

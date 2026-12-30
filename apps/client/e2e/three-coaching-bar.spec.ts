@@ -43,6 +43,8 @@ for (const [screen, sizes] of [
 ] as [string, [number, number, CoachedHand[]?][]][]) {
   test(`the coach covers nothing on ${screen}`, async ({ page }) => {
     test.setTimeout(240_000);
+    // Only settled layouts are measured.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: sizes[0]![0], height: sizes[0]![1] });
     await turnOnHints(page);
     const errors: string[] = [];
