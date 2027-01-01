@@ -8,6 +8,7 @@ import {
 } from 'three';
 import type { FeltSkin, TileBackSkin } from '../../state/game';
 import { FELT_SKINS, TILE_BACK_SKINS } from '../../ui/match/skins';
+import { TILE_D } from './dimensions';
 import { CELL_SCALE } from './faceAtlas';
 
 /**
@@ -74,7 +75,22 @@ export interface TileMaterialUniforms {
    */
   uAtlasTexel: { value: Vector2 };
   uInlayDepth: { value: number };
+  /**
+   * Light the cloth throws back onto the tiles standing on it: the felt
+   * colour × its strength, in linear space. Black (the default) leaves a
+   * scene without a felt at y = 0 alone. See `setTileFeltBounce`.
+   */
+  uFeltBounce: { value: Color };
 }
+
+/**
+ * Thickness of the coloured back layer. A real tile is two slabs, a
+ * coloured back joined to an ivory face, and the joint shows on all four
+ * sides.
+ */
+export const BACK_LAYER = 0.2;
+/** Share of the felt colour a tile's foot picks up. */
+export const FELT_BOUNCE = 0.5;
 
 /** Half-width of the ink height-map's finite difference, atlas texels. */
 export const INLAY_STEP = 3.0;
@@ -158,6 +174,7 @@ export function createTileMaterial(
     uBackGradAmount: { value: 1 },
     uAtlasTexel: { value: atlasTexel(atlas) },
     uInlayDepth: { value: INLAY_DEPTH },
+    uFeltBounce: { value: new Color(0, 0, 0) },
   };
   const mat = new MeshPhysicalMaterial({
     color: 0xffffff,
@@ -193,7 +210,10 @@ export function createTileMaterial(
         varying float vBackCell;
         varying float vBackVariant;
         varying vec3 vTanV;
-        varying vec3 vBitV;`,
+        varying vec3 vBitV;
+        varying float vSlabZ;
+        varying float vFeltY;
+        varying float vWorldUp;`,
       )
       .replace(
         '#include <defaultnormal_vertex>',
@@ -215,6 +235,7 @@ export function createTileMaterial(
         vFace = step(0.92, objectNormal.z);
         vBack = step(0.92, -objectNormal.z);
         vBackGrad = clamp(position.y / 1.36 + 0.5, 0.0, 1.0);
+        vSlabZ = position.z;
         // A negative cell offset is the "show the back on +Z" sentinel
         // (TilePool writes it for BACK_CELL poses) — the fragment stage
         // swaps the atlas sample for the skin gradient.
@@ -222,7 +243,16 @@ export function createTileMaterial(
         vAtlasUv = uv * uCellScale + max(aFaceCell, vec2(0.0));
         vTint = aTint;
         vHighlight = aHighlight;
-        vBackVariant = aBackVariant;`,
+        vBackVariant = aBackVariant;
+        // Height above the felt (y = 0) and how far the surface faces up.
+        vec4 mjWorld = vec4(position, 1.0);
+        vec3 mjWorldN = objectNormal;
+        #ifdef USE_INSTANCING
+          mjWorld = instanceMatrix * mjWorld;
+          mjWorldN = mat3(instanceMatrix) * mjWorldN;
+        #endif
+        vFeltY = (modelMatrix * mjWorld).y;
+        vWorldUp = normalize(mat3(modelMatrix) * mjWorldN + vec3(0.0, 1e-6, 0.0)).y;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -240,8 +270,12 @@ export function createTileMaterial(
         uniform vec2 uAtlasTexel;
         uniform float uInlayDepth;
         uniform vec2 uCellScale;
+        uniform vec3 uFeltBounce;
         varying vec3 vTanV;
         varying vec3 vBitV;
+        varying float vSlabZ;
+        varying float vFeltY;
+        varying float vWorldUp;
         // Ink coverage at an atlas texel — the carved face's depth map.
         // Sampled a shade blurrier than the face itself (+0.35 LOD) so
         // the gradient is taken across a smoothed edge, never a texel.
@@ -284,12 +318,21 @@ export function createTileMaterial(
         // separate pieces in a wall / opponent row.
         vec2 edge = abs(vUv - 0.5) * 2.0;
         float rim = smoothstep(0.86, 0.97, max(edge.x, edge.y));
-        backCol = mix(backCol, backCol * 0.82, rim * 0.6);
+        float backFace = max(vBackC, vFaceC * vBackCell);
+        backCol *= 1.0 - 0.26 * rim * backFace;
+        // The coloured slab behind the ivory one. On the +Z sentinel the
+        // printed back is the +Z side, so the slab is measured from there.
+        float slab = mix(vSlabZ, -vSlabZ, vBackCell) - ${(BACK_LAYER - TILE_D / 2).toFixed(4)};
+        float slabPx = max(fwidth(vSlabZ), 1e-5);
+        float backSlab = 1.0 - smoothstep(-0.5 * slabPx, 0.5 * slabPx, slab);
+        // The joint: a hairline that fades out before it turns to noise.
+        float seam = (1.0 - smoothstep(0.008, 0.008 + slabPx, abs(slab)))
+          * clamp(0.02 / slabPx, 0.0, 1.0);
         // Any printed-back pixel — the true −Z face or the +Z sentinel
         // (a concealed rack seen from the user's seat) — also takes the
         // back finish below, so a blue rack never wears the ivory gloss.
-        float showBack = max(vBackC, vFaceC * vBackCell);
-        vec3 body = mix(uBodyColor, backCol, showBack);
+        float showBack = max(backFace, backSlab);
+        vec3 body = mix(uBodyColor, backCol, showBack) * (1.0 - 0.3 * seam);
         float showFace = vFaceC * (1.0 - vBackCell);
         diffuseColor.rgb = mix(body, faceTexel.rgb, showFace) * vTint;
         // Cue glow: warm the albedo toward gold as well as adding
@@ -375,12 +418,18 @@ export function createTileMaterial(
         // Backs / sides: flat gold emissive. Faces: a rim glow plus a
         // gentle lift on the ivory body only (masked off the ink).
         float glowAmt = mix(0.55, 0.2 * inkMask + 0.5 * glowRim, showFace);
-        totalEmissiveRadiance += uHighlightColor * vHighlight * glowAmt;`,
+        totalEmissiveRadiance += uHighlightColor * vHighlight * glowAmt;
+        // Felt bounce: strongest at the foot and on surfaces that face
+        // down or sideways. The printed face keeps its neutral ivory.
+        float nearFelt = exp(-max(vFeltY, 0.0) * 2.6);
+        float facesFelt = 0.5 - 0.5 * clamp(vWorldUp, -1.0, 1.0);
+        totalEmissiveRadiance += uFeltBounce * diffuseColor.rgb
+          * nearFelt * facesFelt * (1.0 - showFace);`,
       );
   };
   // Distinct cache key so three doesn't share the program with a stock
   // MeshPhysicalMaterial.
-  mat.customProgramCacheKey = () => 'mahjong-tile-v15';
+  mat.customProgramCacheKey = () => 'mahjong-tile-v16';
   return mat;
 }
 
@@ -405,6 +454,14 @@ export function setTileBackFinish(
   finish: { roughness: number },
 ): void {
   mat.tileUniforms.uBackRoughness.value = finish.roughness;
+}
+
+/** Light the tiles' feet with the felt they stand on. A uniform write. */
+export function setTileFeltBounce(
+  mat: MeshPhysicalMaterial & { tileUniforms: TileMaterialUniforms },
+  felt: FeltSkin,
+): void {
+  mat.tileUniforms.uFeltBounce.value.copy(feltColors(felt).top).multiplyScalar(FELT_BOUNCE);
 }
 
 /**
