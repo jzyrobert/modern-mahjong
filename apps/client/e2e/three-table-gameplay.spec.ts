@@ -708,13 +708,14 @@ for (const vp of [
       .toBe(true);
 
     // Perf: the frame and the cue halo are one mesh, one material and
-    // one texture (round-5: the separate hint quad made 13 draw calls),
-    // so a hint state stays at the table's 12; once the discard
+    // one texture (round-5: the separate hint quad added a draw call),
+    // so a hint state stays at the table's 13, which includes the
+    // tiles' contact shading; once the discard
     // round-trips to the draw cue (the halo's first frame on this table)
     // nothing new compiles — and the hint is gone while the user has yet
     // to draw.
     const withHint = await readPerf(page);
-    expect(withHint.peakDrawCalls).toBeLessThanOrEqual(12);
+    expect(withHint.peakDrawCalls).toBeLessThanOrEqual(13);
     await page
       .locator(`[data-testid="own-hand-tile"][data-tile-id="${before.tileId}"]`)
       .dispatchEvent('click');

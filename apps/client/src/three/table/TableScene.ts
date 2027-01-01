@@ -44,6 +44,7 @@ import {
   feltColors,
   setTileBackFinish,
   setTileBackGradient,
+  setTileFeltBounce,
 } from '../tiles/materials';
 import { TilePool, type TilePose } from '../tiles/TilePool';
 import {
@@ -55,6 +56,7 @@ import {
   slotPose,
   type TileMotionState,
 } from './choreography';
+import { ContactShadows } from './contactShadows';
 import { DRAG_LIFT, DRAG_TILT } from './dragReorder';
 import { settleHiddenTiles, type TableView } from './hiddenTiles';
 import {
@@ -484,6 +486,8 @@ export class TableScene {
   private hintPhase = 0;
   /** Breathe until this timestamp, then hold steady (see `HINT_BREATHE_MS`). */
   private hintUntil = 0;
+  /** Soft shading where tiles meet the felt. */
+  private contacts: ContactShadows;
   private textures: Texture[] = [];
   private geometries: BufferGeometry[] = [];
   private disposed = false;
@@ -752,7 +756,10 @@ export class TableScene {
     this.pool.mesh.geometry.setAttribute('aShadowCast', this.shadowCastAttr);
     this.pool.mesh.customDepthMaterial = createTileDepthMaterial();
     this.castsShadow.fill(1);
+    setTileFeltBounce(this.pool.material, opts.felt);
     scene.add(this.pool.mesh);
+    this.contacts = new ContactShadows(136);
+    scene.add(this.contacts.mesh);
 
     if (this.tileSheet) {
       // Debug sheet: bare felt, no plate under the rows.
@@ -823,6 +830,8 @@ export class TableScene {
     this.diceValues = null;
     this.pool.hideAll();
     this.pool.commit();
+    for (let id = 0; id < 136; id++) this.contacts.hide(id);
+    this.contacts.commit();
     this.setSkins(opts.felt, opts.tileBack);
     this.setFaceAssist(opts.tileAssist ?? false);
     this.ctx.renderer.shadowMap.autoUpdate = false;
@@ -876,6 +885,7 @@ export class TableScene {
   setSkins(felt: FeltSkin, tileBack: TileBackSkin): void {
     this.feltMat.color.copy(feltColors(felt).top);
     this.pool.setBackSkin(tileBack);
+    setTileFeltBounce(this.pool.material, felt);
     this.ctx.loop.requestRender();
   }
 
@@ -1605,7 +1615,10 @@ export class TableScene {
       const t = tiles[id]!;
       const p = this.pool.pose(id);
       p.visible = t.visible && t.scale > 0.001;
-      if (!p.visible) continue;
+      if (!p.visible) {
+        this.contacts.hide(id);
+        continue;
+      }
       p.position.copy(t.pos);
       p.position.y += t.bounceY;
       // Hover lift only applies while the tile is in the user's hand: a
@@ -1657,6 +1670,8 @@ export class TableScene {
         (this.shadowCastAttr.array as Float32Array)[id] = castBit;
         this.shadowCastAttr.needsUpdate = true;
       }
+      if (isHeldSlot(t.slot)) this.contacts.hide(id);
+      else this.contacts.set(id, p.position, p.quaternion, p.scale);
       p.tint.setScalar(1);
       // Dead wall reads as a shaded segment of the same set: its backs
       // take the skin's darker shade (`uDeadBack*`, derived from the skin
@@ -1669,6 +1684,7 @@ export class TableScene {
     }
     this.pool.markDirty();
     this.pool.commit();
+    this.contacts.commit();
     this.posesDirty = false;
   }
 
@@ -1911,7 +1927,9 @@ export class TableScene {
       this.glow,
       this.dice,
       this.pool.mesh,
+      this.contacts.mesh,
     );
+    this.contacts.dispose();
     this.lights.dispose();
     this.pool.dispose();
     for (const g of this.geometries) g.dispose();

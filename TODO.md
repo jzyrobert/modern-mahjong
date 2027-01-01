@@ -162,6 +162,13 @@ Every subsystem passed its art-director critic before the manual play-tests; the
 - **whole game** (round 3: **8.7/10, pass** — visual 8.8 / motion 8.7 / legibility 8.4 / polish 8.4 / cohesion 9.1; rounds 8.2 → 8.6 → 8.7): scored before the feedback round; re-score after the residuals above are closed. 13 ranked residuals remain in `docs/STATUS.json` → `wholeGame.issues` (several are now fixed by the feedback round: dead-wall marker on every viewport, landscape lobby, coach-card opacity, camera settle).
 - **blind judges**: 3 judges × 15 A/B pairs (3D vs pre-rewrite baseline, labels shuffled) → 45/45 preferred the rewrite (`docs/STATUS.json` → `blindJudges`).
 
+### Table realism
+
+- [x] Contact shading under the tiles, two-slab tile sides and felt bounce light. _Shipped in #733._
+- [ ] Vary the gloss on tiles, wood and lacquer, the same way for every tile back.
+- [ ] A faint glow through tile edges, rounded match dice and wood grain relief on the rail.
+- [ ] `QualityProfile.postFx` is set but nothing reads it: add bloom on the high tier or remove it.
+
 ### Future (post-MVP)
 
 - Replay-system follow-ups (deferred from the v1 PR):

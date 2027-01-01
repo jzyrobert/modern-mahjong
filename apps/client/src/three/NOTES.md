@@ -665,3 +665,17 @@ before touching anything under `apps/client/src/three/`.
   first asks and kept until `reproject` sees something move. Otherwise only
   the framed tile's face is, when it is chosen and while the camera moves,
   so the loop still sleeps at rest.
+- **Tiles meet the felt** (`table/contactShadows.ts`): the key light's
+  shadow map darkens one side of a tile only, so the lit side looked as if
+  it floated. One instanced quad per tile on the felt adds the shading,
+  one draw call and one program for all 136. It fades as a tile lifts off
+  or sinks through the felt, and the held hand has none.
+- **A tile is two slabs**: the sides show the coloured back behind the
+  ivory (`materials.BACK_LAYER`), so a skin's colour reads on every side.
+  The slab swaps ends for a tile that shows `BACK_CELL` on +Z. With no
+  ivory border round a back, the darker rim is what separates the tiles
+  along a wall. `setTileFeltBounce` tints the tiles' feet with the felt's
+  colour. It measures height from y = 0, so only a scene whose felt lies
+  there should turn it on.
+- **Never vary wear or finish by tile id**: a mark on a back would let a
+  player recognise a hidden tile.

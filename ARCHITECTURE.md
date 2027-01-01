@@ -286,8 +286,8 @@ This policy covers the 3D renderer. The [sound credits](README.md#sound-credits)
 - **Default is procedural.** Felt is a procedural noise-cloth normal +
   roughness map generated once on a canvas (`tiles/materials.ts` /
   `table/TableScene.ts`); tile faces are drawn on canvas from the same
-  geometry as `TileGlyph.tsx`; tile bodies use a procedural bone-ivory
-  gradient with subtle noise; the sky/env is a procedural gradient
+  geometry as `TileGlyph.tsx`; tile bodies are an ivory slab on
+  a coloured back slab, drawn in the shader; the sky/env is a procedural gradient
   PMREM. This keeps the bundle at zero binary assets for the 3D layer.
 - **If a downloaded texture is ever added**: vendor it under
   `apps/client/assets/cc0/<source>/<name>/` with a `LICENSE.txt` naming
