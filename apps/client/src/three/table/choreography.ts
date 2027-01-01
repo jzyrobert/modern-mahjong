@@ -511,6 +511,15 @@ export class Choreographer {
     }
   }
 
+  /**
+   * Begin the flights laid out at `since` `ms` later. The page renders
+   * between a move and its first frame, and a flight timed from the move
+   * would appear part-way along its path.
+   */
+  postpone(since: number, ms: number): void {
+    for (const { flight } of this.tiles) if (flight && flight.start >= since) flight.start += ms;
+  }
+
   /** Advance all motion. Returns true while anything is still moving. */
   update(dt: number, now: number): boolean {
     let live = false;

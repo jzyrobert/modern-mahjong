@@ -292,6 +292,8 @@ const DICE_WORLD: [number, number][] = [
 const DICE_SCALE = 0.8;
 /** How long the gold cue pulses before settling to a steady glow. */
 const PULSE_MS = 3200;
+/** The longest a flight waits for the page to render the move that caused it. */
+const MAX_START_WAIT_MS = 100;
 /** Cue halo: draw-disc diameter (world units). */
 const CUE_HALO_DRAW = 3.2;
 /**
@@ -422,6 +424,11 @@ const DIE_UP: Record<number, Quaternion> = {
   4: new Quaternion().setFromAxisAngle(X_AXIS, Math.PI / 2),
 };
 
+/** Softness of the shadow's edge, in texels. */
+function shadowRadius(q: QualityProfile): number {
+  return q.tier === 'low' ? 3.5 : 5.5;
+}
+
 export class TableScene {
   readonly pool: TilePool;
   readonly choreo: Choreographer;
@@ -539,6 +546,10 @@ export class TableScene {
   private pulseUntil = 0;
   /** Last `update()` timestamp — springs use wall-clock time, not the loop's clamped dt. */
   private lastNow = 0;
+  /** The last `update` left nothing in motion, so the loop may have slept since. */
+  private rested = true;
+  /** When the layout last changed, until the first frame after it. */
+  private syncedAt: number | null = null;
   /** River-zoom blend (0 table, 1 zoom) the felt scale and rail sink follow — see `applyZoomBlend`. */
   private zoomBlend = 0;
   private zoomTarget = 0;
@@ -585,6 +596,9 @@ export class TableScene {
     this.feltMesh = new Mesh(feltGeo, this.feltMat);
     this.feltMesh.rotation.x = -Math.PI / 2;
     this.feltMesh.receiveShadow = true;
+    // Last of the solid things: the tiles hide much of it, and what they hide
+    // is then never shaded.
+    this.feltMesh.renderOrder = 1;
     this.feltMesh.name = 'felt';
     scene.add(this.feltMesh);
 
@@ -757,6 +771,8 @@ export class TableScene {
     this.pool.mesh.customDepthMaterial = createTileDepthMaterial();
     this.castsShadow.fill(1);
     setTileFeltBounce(this.pool.material, opts.felt);
+    // First, for the same reason.
+    this.pool.mesh.renderOrder = -1;
     scene.add(this.pool.mesh);
     this.contacts = new ContactShadows(136);
     scene.add(this.contacts.mesh);
@@ -797,6 +813,8 @@ export class TableScene {
     this.pulseT = 0;
     this.pulseUntil = 0;
     this.lastNow = 0;
+    this.rested = true;
+    this.syncedAt = null;
     this.nearWallDim = 1;
     this.sideWallIn = 0;
     this.plateInfo = null;
@@ -868,7 +886,7 @@ export class TableScene {
       lights.key.shadow.camera.far = 50;
       lights.key.shadow.bias = -0.0005;
       lights.key.shadow.normalBias = 0.025;
-      lights.key.shadow.radius = q.tier === 'low' ? 3.5 : 5.5;
+      lights.key.shadow.radius = shadowRadius(q);
       lights.key.shadow.camera.updateProjectionMatrix();
     }
     this.ctx.renderer.shadowMap.autoUpdate = false;
@@ -877,6 +895,17 @@ export class TableScene {
   }
 
   setQuality(q: QualityProfile): void {
+    const { shadow } = this.lights.key;
+    if (q.shadowMapSize > 0 && q.envReflections === (this.lights.env !== null)) {
+      // Only the shadow map changes size. New lights would compile every
+      // material again.
+      shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
+      shadow.radius = shadowRadius(q);
+      shadow.map?.dispose();
+      shadow.map = null;
+      this.ctx.renderer.shadowMap.needsUpdate = true;
+      return;
+    }
     this.lights.dispose();
     this.lights = this.setupLights(q);
   }
@@ -1075,6 +1104,7 @@ export class TableScene {
     const waiting = input.waiting === true;
     const snap = input.snap ?? waiting;
     this.lastWaiting = waiting;
+    this.syncedAt ??= now;
     this.choreo.setLayout(layout, state, me, now, {
       shuffling: input.shuffling,
       snap,
@@ -1295,6 +1325,8 @@ export class TableScene {
     this.pulseUntil = 0;
     this.hintUntil = 0;
     this.wasLive = true;
+    this.rested = false;
+    this.syncedAt = null;
     // The longest step `update` takes completes every remaining ease.
     this.lastNow = now - 500;
     this.update(0.5, now);
@@ -1303,18 +1335,28 @@ export class TableScene {
     this.softKeepOutsDirty = true;
   }
 
-  /** Per-frame: advance motion, write poses. Returns true while animating. */
-  update(_dt: number, now: number): boolean {
+  /** Per-frame: advance motion, write poses. Returns true while animating,
+   *  'calm' while only a cue breathes. */
+  update(_dt: number, now: number): boolean | 'calm' {
     // The loop clamps dt to 0.1 s so a returning tab doesn't teleport;
     // our springs are exponential smoothers (stable for any step), so
     // use the real elapsed time — at a software rasteriser's 2–3 fps a
     // slide still completes in wall-clock time instead of 4× slower.
-    const dt = this.lastNow === 0 ? _dt : Math.min(0.5, Math.max(0, (now - this.lastNow) / 1000));
+    // After a rest the time since the last frame is not time in motion: a
+    // slide that took it all at once would be over before it showed.
+    const dt = this.rested ? _dt : Math.min(0.5, Math.max(0, (now - this.lastNow) / 1000));
     this.lastNow = now;
+    if (this.syncedAt !== null) {
+      const wait = Math.min(MAX_START_WAIT_MS, now - this.syncedAt);
+      if (wait > 0) this.choreo.postpone(this.syncedAt, wait);
+      this.syncedAt = null;
+    }
     // The rig has taken this frame's step already (`SceneHost` runs it first).
     const carried = this.followCamera();
     const choreoLive = this.choreo.update(dt, now);
     let live = choreoLive;
+    // A glow that breathes: in motion, but slowly.
+    let calm = false;
     let shadowDirty = false;
     let transformsDirty = this.pendingTransformsDirty;
     this.pendingTransformsDirty = false;
@@ -1351,12 +1393,10 @@ export class TableScene {
         (this.needsDraw && this.nextDrawId !== null));
     if (pulsing) {
       this.pulseT += dt;
-      live = true;
+      calm = true;
       this.posesDirty = true;
-      if (this.needsDraw && this.nextDrawId !== null) {
-        shadowDirty = true;
-        transformsDirty = true;
-      }
+      // The cue tile bobs by a few hundredths: its shadow can stay.
+      if (this.needsDraw && this.nextDrawId !== null) transformsDirty = true;
     } else if (this.pulseT !== 0) {
       // Settle on the pulse's mid-point so the glow doesn't jump.
       this.pulseT = 0;
@@ -1407,10 +1447,10 @@ export class TableScene {
       if (Math.abs(cur - want) > 0.004) {
         const k = this.choreo.reducedMotion ? 1 : Math.min(1, dt * 9);
         this.cueHaloOpacity = cur + (want - cur) * k;
-        live = true;
+        calm = true;
       } else if (cur !== want) {
         this.cueHaloOpacity = want;
-        live = true;
+        calm = true;
       }
       const shown = this.cueHaloOpacity > 0.004;
       if (t.on && shown) {
@@ -1437,7 +1477,7 @@ export class TableScene {
       const breathing = on && !this.choreo.reducedMotion && now < this.hintUntil;
       if (breathing) {
         this.hintPhase += dt;
-        live = true;
+        calm = true;
       } else if (this.hintPhase !== 0) {
         this.hintPhase = 0;
         live = true;
@@ -1448,10 +1488,10 @@ export class TableScene {
       if (Math.abs(cur - want) > 0.004) {
         const k = this.choreo.reducedMotion ? 1 : Math.min(1, dt * 10);
         this.hintOpacity = cur + (want - cur) * k;
-        live = true;
+        calm = true;
       } else if (cur !== want) {
         this.hintOpacity = want;
-        live = true;
+        calm = true;
       }
       const shown = this.hintOpacity > 0.004;
       if (this.hintOpacity !== cur && shown) this.posesDirty = true;
@@ -1465,7 +1505,7 @@ export class TableScene {
     // renders one frame even when it just cleared.
     const spotIds = getSpotlightTiles();
     if (spotlightVersion() !== this.spotSeq || (spotIds.length > 0 && !this.choreo.reducedMotion)) {
-      live = true;
+      calm = true;
       this.posesDirty = true;
     }
     this.lastTransformsDirty = transformsDirty;
@@ -1476,7 +1516,8 @@ export class TableScene {
     if (this.softKeepOutsDirty && !choreoLive) {
       this.publishSceneSoftKeepOuts();
     }
-    return live;
+    this.rested = !live && !calm;
+    return live || (calm && 'calm');
   }
 
   /**
@@ -1802,6 +1843,18 @@ export class TableScene {
     );
   }
 
+  /** Screen rect of the place a tile comes to rest, as the camera stands now.
+   *  Leaves that pose in `_m`. */
+  settledRect(id: number): ScreenRect | null {
+    const t = this.choreo.tiles[id];
+    if (!t?.slot) return null;
+    const pose = t.target ?? (t.flight ? t.flight.to : t.visible ? t : slotPose(t.slot));
+    _settleScale.setScalar(t.slot.scale ?? 1);
+    _m.compose(pose.pos, pose.quat, _settleScale);
+    const { width, height } = this.ctx.size;
+    return projectTileRect(_m, this.ctx.rig.camera, width, height);
+  }
+
   /** Project a hand slot through the current camera for input and the
    * destination camera for tutorial overlays that must not move mid-deal. */
   handSlotRects(
@@ -1810,11 +1863,8 @@ export class TableScene {
   ): { live: ScreenRect | null; goal: ScreenRect | null } | null {
     const t = this.choreo.tiles[id];
     if (!t?.slot) return null;
-    const pose = t.target ?? (t.flight ? t.flight.to : t.visible ? t : slotPose(t.slot));
-    _settleScale.setScalar(t.slot.scale ?? 1);
-    _m.compose(pose.pos, pose.quat, _settleScale);
+    const live = this.settledRect(id);
     const { width, height } = this.ctx.size;
-    const live = projectTileRect(_m, this.ctx.rig.camera, width, height);
     // The held hand travels with the camera, so it is taken along to `goal`.
     if (this.heldOn && isHeldSlot(t.slot))
       _m.premultiply(this.heldCamInv).premultiply(goal.matrixWorld);

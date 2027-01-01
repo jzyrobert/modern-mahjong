@@ -11,6 +11,7 @@ function fakeRuntime(awaitingFirstFrame = false): SizableRuntime & { calls: stri
     awaitingFirstFrame,
     minDpr: undefined,
     maxDpr: undefined,
+    resolution: { scale: 1 },
     quality: { maxDpr: 2 },
     renderer: {
       setPixelRatio: (d) => {

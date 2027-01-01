@@ -11,6 +11,8 @@ export interface SizableRuntime {
   awaitingFirstFrame: boolean;
   minDpr: number | undefined;
   maxDpr: number | undefined;
+  /** Share of the full resolution drawn now (`core/resolution.ts`). */
+  resolution: { scale: number };
   quality: { maxDpr: number };
   renderer: {
     setPixelRatio(dpr: number): void;
@@ -23,6 +25,14 @@ export interface SizableRuntime {
 }
 
 export type SizeOutcome = 'unchanged' | 'first' | 'resized';
+
+/** Device pixels per CSS px before any loss for speed. */
+export function fullDpr(
+  rt: Pick<SizableRuntime, 'maxDpr' | 'quality'>,
+  devicePixelRatio: number,
+): number {
+  return Math.min(devicePixelRatio || 1, rt.maxDpr ?? rt.quality.maxDpr);
+}
 
 /**
  * Size the renderer to `w × h` CSS px at the clamped device pixel ratio.
@@ -50,10 +60,7 @@ export function applyHostSize(
   h: number,
   devicePixelRatio: number,
 ): SizeOutcome {
-  const dpr = Math.max(
-    rt.minDpr ?? 0,
-    Math.min(devicePixelRatio || 1, rt.maxDpr ?? rt.quality.maxDpr),
-  );
+  const dpr = Math.max(rt.minDpr ?? 0, fullDpr(rt, devicePixelRatio) * rt.resolution.scale);
   if (
     rt.sizedOnce &&
     w === rt.size.width &&

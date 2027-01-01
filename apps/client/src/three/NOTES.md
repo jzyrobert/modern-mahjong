@@ -679,3 +679,17 @@ before touching anything under `apps/client/src/three/`.
   there should turn it on.
 - **Never vary wear or finish by tile id**: a mark on a back would let a
   player recognise a hidden tile.
+- **Keep a full table smooth**: the chip's work grows with the tiles on the
+  felt, and no script timing shows it. The tiles are drawn before the felt
+  (`renderOrder`), so what they hide is never shaded. Work that depends on
+  a tile's size on screen has to end early for a small one: the carved
+  relief costs four texture reads, and no discard is big enough to show it.
+- **Motion starts when it is seen**: `TableScene.sync` runs inside a page
+  render, and the first frame comes after it. `Choreographer.postpone`
+  moves the flights to that frame. After a rest the springs take the
+  loop's `dt`, not the time since the last frame.
+- **`'calm'`**: a glow that breathes returns it from `update`, a tile that
+  moves returns `true`. Cues pulse for longer than a bot thinks, so
+  before this the table drew at the full rate through the whole hand.
+- **Measuring**: compare two builds in one browser, taking turns. On a shared
+  graphics chip two runs minutes apart differ by more than most changes save.

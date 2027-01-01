@@ -167,7 +167,6 @@ Every subsystem passed its art-director critic before the manual play-tests; the
 - [x] Contact shading under the tiles, two-slab tile sides and felt bounce light. _Shipped in #733._
 - [ ] Vary the gloss on tiles, wood and lacquer, the same way for every tile back.
 - [ ] A faint glow through tile edges, rounded match dice and wood grain relief on the rail.
-- [ ] `QualityProfile.postFx` is set but nothing reads it: add bloom on the high tier or remove it.
 
 ### Future (post-MVP)
 

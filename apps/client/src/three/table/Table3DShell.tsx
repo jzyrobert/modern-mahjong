@@ -550,6 +550,11 @@ export function Table3DShell(props: Table3DShellProps) {
     discardFaces.current = faces;
     return faces;
   }, []);
+  const settledDiscards = useRef<{ layout: Layout | null; rects: ScreenRect[]; ids: number[] }>({
+    layout: null,
+    rects: [],
+    ids: [],
+  });
   // The box around the settled discards, kept until the layout changes.
   const discardBox = useRef<{ layout: Layout; corners: [number, number, number][] } | null>(null);
   // The frame around the discard being read, and that discard.
@@ -888,8 +893,17 @@ export function Table3DShell(props: Table3DShellProps) {
       // Projected extents the HUD anchors to: every river, so toasts /
       // the landscape claim strip land on free felt instead of a fixed
       // offset that only held for one break position.
-      const discardRects: ScreenRect[] = [];
-      const discardIds: number[] = [];
+      // Where they come to rest, so that a discard on its way in doesn't
+      // re-render the HUD, and kept while nothing changes: there are up to
+      // 80 of them, and this runs on every frame of a move.
+      const settled = settledDiscards.current;
+      const keepDiscards = !camMoved && !immediate && settled.layout === scene.layout;
+      if (!keepDiscards) {
+        settled.layout = scene.layout;
+        settled.rects = [];
+        settled.ids = [];
+      }
+      const { rects: discardRects, ids: discardIds } = settled;
       if (scene.layout) {
         for (const s of scene.layout) {
           if (!s) continue;
@@ -904,10 +918,10 @@ export function Table3DShell(props: Table3DShellProps) {
             if (slot?.live) hitSlots.push(slot.live);
             const anchor = slot?.goal ?? r;
             if (anchor) handRects.push(anchor);
-          } else if (s.zone === 'discard') {
-            const r = scene.tileRect(s.id);
+          } else if (s.zone === 'discard' && !keepDiscards) {
+            const r = scene.settledRect(s.id);
             if (r) {
-              discardRects.push({ ...r });
+              discardRects.push(r);
               discardIds.push(s.id);
             }
           }

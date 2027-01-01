@@ -113,6 +113,7 @@ export const WARMUP_FRAMES = 4;
 
 export class PerfMonitor {
   private times = new Float32Array(RING);
+  private sorted = new Float32Array(RING);
   private head = 0;
   private count = 0;
   private framesThisSecond = 0;
@@ -157,7 +158,10 @@ export class PerfMonitor {
 
   private percentile(p: number): number {
     if (this.count === 0) return 0;
-    const arr = Array.from(this.times.subarray(0, this.count)).sort((a, b) => a - b);
+    // Asked every frame: no new array, and a typed array sorts without a callback.
+    const arr = this.sorted.subarray(0, this.count);
+    arr.set(this.times.subarray(0, this.count));
+    arr.sort();
     const idx = Math.min(arr.length - 1, Math.floor(p * (arr.length - 1)));
     return arr[idx] ?? 0;
   }

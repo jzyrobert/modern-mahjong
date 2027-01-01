@@ -9,13 +9,15 @@ import {
   DOWNGRADE_P95_MS,
   DOWNGRADE_WINDOW_MS,
   downgrade,
+  isSoftwareRenderer,
   QUALITY_PROFILES,
   type QualityProfile,
   readDeviceHints,
   resolveQuality,
 } from './quality';
+import { ResolutionGovernor } from './resolution';
 import { publishCameraLive } from './sceneRects';
-import { applyHostSize, type SizeOutcome } from './sizing';
+import { applyHostSize, fullDpr, type SizeOutcome } from './sizing';
 
 /**
  * The one React ↔ three bridge. Owns the `<canvas>`, the renderer, the
@@ -50,8 +52,8 @@ export interface SceneContext {
 }
 
 export interface SceneHandle {
-  /** Return true while animating (keeps the loop rendering). */
-  update?: (dt: number, now: number) => boolean;
+  /** Return true while animating (keeps the loop rendering), or 'calm' (`core/loop.ts`). */
+  update?: (dt: number, now: number) => boolean | 'calm';
   resize?: (width: number, height: number) => void;
   /** Another screen has covered this one: the loop has stopped, and the next frame drawn is the poses left here. */
   covered?: () => void;
@@ -121,6 +123,7 @@ interface Runtime {
   loop: Loop;
   perf: PerfMonitor;
   quality: QualityProfile;
+  resolution: ResolutionGovernor;
   reducedMotion: boolean;
   canvas: HTMLCanvasElement;
   size: { width: number; height: number };
@@ -234,6 +237,7 @@ function createRuntime(
     loop: null as unknown as Loop,
     perf,
     quality,
+    resolution: new ResolutionGovernor(),
     reducedMotion,
     canvas,
     size,
@@ -276,7 +280,12 @@ function createRuntime(
     overBudgetWindowMs: DOWNGRADE_WINDOW_MS,
     onOverBudget: () => {
       if (rt.quality.tier === 'low') return;
-      rt.quality = QUALITY_PROFILES[downgrade(rt.quality.tier)];
+      // The reflections stay: taking them away would compile every material
+      // again, a stall of its own in the middle of a hand.
+      rt.quality = {
+        ...QUALITY_PROFILES[downgrade(rt.quality.tier)],
+        envReflections: rt.quality.envReflections,
+      };
       rt.ctx.quality = rt.quality;
       perf.quality = rt.quality.tier;
       syncQualityDataset(rt.quality.tier);
@@ -285,6 +294,14 @@ function createRuntime(
       rt.handle?.setQuality?.(rt.quality);
       applySize(rt);
     },
+    onInterval: isSoftwareRenderer(hints.glRenderer ?? '')
+      ? undefined
+      : (ms) => {
+          // A canvas with a floor of its own is small, and wants every pixel.
+          if (rt.minDpr !== undefined || !rt.host) return;
+          const full = fullDpr(rt, window.devicePixelRatio);
+          if (rt.resolution.frame(ms, full)) applySize(rt);
+        },
   });
   rt.loop = loop;
   rig.onWake = () => loop.requestRender();

@@ -370,16 +370,20 @@ export function createTileMaterial(
           vec2 fw = max(fwidth(vAtlasUv), vec2(1e-7));
           vec2 stepUv = max(uAtlasTexel * ${INLAY_STEP.toFixed(3)}, fw * 0.6);
           float facePx = min(uCellScale.x / fw.x, uCellScale.y / fw.y);
-          vec2 du = vec2(stepUv.x, 0.0);
-          vec2 dv = vec2(0.0, stepUv.y);
-          float gx = mjInk(vAtlasUv + du) - mjInk(vAtlasUv - du);
-          float gy = mjInk(vAtlasUv + dv) - mjInk(vAtlasUv - dv);
           // Only the ivory side of the edge is a groove wall: the paint
           // in the groove lies flat and keeps its colour (round-5 critic:
           // shading the ink side turned green and red ink black-rimmed).
           float relief = uInlayDepth * inkMask
             * smoothstep(${INLAY_FADE_PX.toFixed(1)}, ${INLAY_FULL_PX.toFixed(1)}, facePx);
-          normal = normalize(normal + (vTanV * gx + vBitV * gy) * relief);
+          // No discard is big enough to show it, so a full table must not
+          // pay for the four reads.
+          if (relief > 0.0) {
+            vec2 du = vec2(stepUv.x, 0.0);
+            vec2 dv = vec2(0.0, stepUv.y);
+            float gx = mjInk(vAtlasUv + du) - mjInk(vAtlasUv - du);
+            float gy = mjInk(vAtlasUv + dv) - mjInk(vAtlasUv - dv);
+            normal = normalize(normal + (vTanV * gx + vBitV * gy) * relief);
+          }
         }`,
       )
       .replace(
@@ -429,7 +433,7 @@ export function createTileMaterial(
   };
   // Distinct cache key so three doesn't share the program with a stock
   // MeshPhysicalMaterial.
-  mat.customProgramCacheKey = () => 'mahjong-tile-v16';
+  mat.customProgramCacheKey = () => 'mahjong-tile-v17';
   return mat;
 }
 

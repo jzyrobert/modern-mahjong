@@ -259,12 +259,19 @@ Reference device: 2023 mid-range Android (Snapdragon 7 Gen 1 / Dimensity
 | Bundle | `three` core + addons used ≤ 700 kB minified before gzip (~170 kB gz); no `drei`, no `postprocessing`, no GSAP | `expo export` size log |
 | First interactive (menu) | ≤ 2.5 s on Moto G-class 4G (Lighthouse perf ≥ 0.9 stays green) | CI Lighthouse |
 | Steady-state idle | 0 renders/s when nothing animates | `__MAHJONG_PERF__.idle` |
+| A cue breathing on its own | ≤ 30 renders/s (an updater returns `'calm'`) | `core/loop.ts` |
 
 Quality tiers (`core/quality.ts`): `high` (desktop-class GPU: DPR ≤ 2,
 2048 shadows), `mid` (default phone: DPR ≤ 2, 1024 shadows),
 `low` (`navigator.hardwareConcurrency ≤ 4` or `deviceMemory ≤ 3`
 or a measured p95 > 12 ms for 2 s: DPR ≤ 1.5, 512 shadows, no env
-reflections, no parallax). Auto-downgrade is one-way per session.
+reflections, no parallax). Auto-downgrade is one-way per session, and keeps
+the reflections it started with: without them every material compiles again.
+
+That p95 is JavaScript only. `core/resolution.ts` covers a graphics chip that
+can't keep up: when over a quarter of the frames in a move come late for about
+3 s, it lowers the drawing resolution by a step, down to 1.25 DPR, and undoes
+it all if that saved no time. It is off on a software renderer.
 
 Headless-CI caveat: the verifier runs on SwiftShader (software GL), so GPU
 frame time there is **not** the phone number. The verifier therefore
