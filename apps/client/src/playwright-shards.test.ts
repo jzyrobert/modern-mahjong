@@ -5,22 +5,14 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import config from '../playwright.config';
 
 /**
- * Guards the hand-balanced Playwright shard assignments in
- * `apps/client/playwright.config.ts`. The default `--shard=N/M`
- * was replaced with named projects (`shard-1` … `shard-4`) in #400
- * after the alphabetical-by-file split clustered all 5 screenshot
- * specs into shard 3. Shard membership is by literal filename in
- * `SHARD_N_SPECS` arrays + a `testIgnore` catch-all on shard-4.
+ * Guards the hand-balanced shard lists in `apps/client/playwright.config.ts`.
+ * Each shard names its spec files; the last one runs every file left over.
  *
- * Two failure modes this test catches that CI alone would not:
- *   - A spec listed in two `SHARD_N_SPECS` arrays runs twice and
- *     counts against the wall-clock of both shards.
- *   - A spec listed in `SHARD_N_SPECS` but renamed / deleted on
- *     disk silently disappears from CI (shard 4's catch-all picks
- *     up the new filename, but the typo'd entry no-ops).
- *
- * Vitest exit code surfaces these at PR time; debugging from a
- * shard-timing skew on `main` would otherwise take a while.
+ * Mistakes that CI wouldn't show:
+ *   - A shard that the workflow doesn't start never runs its specs.
+ *   - A spec in two lists runs twice and slows both shards.
+ *   - A listed spec that was renamed moves to the last shard, and the
+ *     old entry does nothing.
  */
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -29,8 +21,11 @@ const E2E_DIR = resolve(__dirname, '..', 'e2e');
 const shards = (config.projects ?? []).filter((p) => p.name?.startsWith('shard-'));
 
 describe('Playwright shard configuration', () => {
-  test('defines exactly four shards', () => {
-    expect(shards.map((p) => p.name).sort()).toEqual(['shard-1', 'shard-2', 'shard-3', 'shard-4']);
+  test('CI starts a job for every shard', () => {
+    const workflow = readFileSync(resolve(__dirname, '../../../.github/workflows/ci.yml'), 'utf8');
+    const matrix = workflow.match(/^ {8}shard: \[(.+)\]$/m)?.[1]?.split(', ');
+    expect(shards.map((p) => p.name)).toEqual(matrix?.map((n) => `shard-${n}`));
+    expect(workflow).toContain('e2e --project=shard-${{ matrix.shard }}\n');
   });
 
   test('no spec is assigned to two shards', () => {
@@ -64,24 +59,14 @@ describe('Playwright shard configuration', () => {
     const assigned = new Set(
       shards.flatMap((p) => (Array.isArray(p.testMatch) ? (p.testMatch as string[]) : [])),
     );
-    // Shard 4 is the catch-all: anything not in another shard's
-    // testMatch lands there via testIgnore. Verify the catch-all
-    // contents match the on-disk universe minus the explicit
-    // assignments.
-    const shard4 = shards.find((p) => p.name === 'shard-4');
-    const shard4Ignore = Array.isArray(shard4?.testIgnore) ? (shard4!.testIgnore as string[]) : [];
-    const shard4Ignored = new Set(shard4Ignore);
+    // The last shard ignores the files the others list and runs the rest.
+    const ignored = shards.at(-1)?.testIgnore;
+    const ignoredByLast = new Set(Array.isArray(ignored) ? (ignored as string[]) : []);
 
-    // Every on-disk spec is either explicitly assigned or implicitly
-    // routed to shard 4 (i.e. not in shard 4's testIgnore).
     const orphaned: string[] = [];
     for (const spec of onDisk) {
-      const inExplicit = assigned.has(spec);
-      const goesToShard4 = !shard4Ignored.has(spec);
-      const coverage = (inExplicit ? 1 : 0) + (goesToShard4 ? 1 : 0);
-      if (coverage !== 1) {
-        orphaned.push(`${spec} (explicit=${inExplicit}, shard-4=${goesToShard4})`);
-      }
+      const coverage = (assigned.has(spec) ? 1 : 0) + (ignoredByLast.has(spec) ? 0 : 1);
+      if (coverage !== 1) orphaned.push(`${spec}: ${coverage} shards`);
     }
     expect(orphaned).toEqual([]);
   });

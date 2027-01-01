@@ -238,10 +238,10 @@ Once the open PR squash-merges, the default ("one PR = one branch off
    changes ─┬─ docs ────────────────────────────┬─ ci-ok
             ├─ test ─┬─ build-server ───────────┤
             │        └─ lighthouse ─────────────┤
-            └─ e2e-shard (1..4) ────────────────┘
+            └─ e2e-shard (1..8) ────────────────┘
    ```
 
-   The four browser shards run when the client changes. They start alongside
+   The browser shards run when the client changes. They start alongside
    `test`, so they still finish when a unit test or lint fails. Only their
    exports reuse Metro transforms, which come from a cache saved on `main`.
    Lighthouse and deployment always export from scratch. `ci-ok` fails unless
@@ -312,10 +312,10 @@ the `shard-N` Playwright project):
 pnpm --filter @mahjong/client e2e --project=shard-N
 ```
 
-Shard membership is balanced by hand in `apps/client/playwright.config.ts`
-through a `testMatch` list per shard. A new spec that no list names runs in
-shard 4. Move a heavy one to the shard that has been quickest over several CI
-runs by adding it to that `SHARD_N_SPECS` list. A vitest case
+Shards are balanced by hand in `SHARD_SPECS`
+(`apps/client/playwright.config.ts`), one list of spec files each. A new spec
+that no list names runs in the last shard. Move a heavy one to the shard that
+has been quickest over several CI runs by adding it to that list. A vitest case
 (`src/playwright-shards.test.ts`) catches duplicate or missing assignments.
 
 A Classic spec that isn't about the opening rolls starts its hand with
@@ -630,50 +630,45 @@ short edge is near the breakpoint and the keyboard opens.
   `biome.json` enforces `noExplicitAny: "error"`.
 - Wave 4–10 UI surfaces are covered by `apps/client/e2e/wave45-features.spec.ts`
   (Lobby Settings i18n/terminology/tileAssist persistence, Personal Stats
-  modal, `/replays` search & filter chips — `shard-1`),
+  modal, `/replays` search & filter chips),
   `apps/client/e2e/wave6-features.spec.ts` (`/puzzle` Best Discard / Find
-  Waits grading, Replay Review + "Guess my move", Extended HK Yaku toggle
-  — `shard-2`), `apps/client/e2e/wave78-features.spec.ts` (`/puzzle`
+  Waits grading, Replay Review + "Guess my move", Extended HK Yaku toggle), `apps/client/e2e/wave78-features.spec.ts` (`/puzzle`
   Claim-or-Pass mode, one-tap HK Rule Presets + Solo `CoachingHintBar`,
-  replay heatmap + 4-seat accuracy + Community tab — `shard-3`),
+  replay heatmap + 4-seat accuracy + Community tab),
   `apps/client/e2e/wave910-features.spec.ts` (`/puzzle` 5-category Skill
   Drills, Replay Opening-Hand Efficiency, desktop `ShortcutsModal` `?` &
-  `H` hotkey — `shard-2`), `apps/client/e2e/wave13-features.spec.ts` (3D
+  `H` hotkey), `apps/client/e2e/wave13-features.spec.ts` (3D
   tutorial `phone-small` `TurnChip` suppression & `phone-landscape`
-  tight-card fit — `shard-1`), `apps/client/e2e/wave1415-features.spec.ts`
+  tight-card fit), `apps/client/e2e/wave1415-features.spec.ts`
   (Replay Discard Danger Heatmap, Yaku Coaching Targets, `/learn` & `/tiles`
-  `zh-HK` i18n — `shard-2`), `apps/client/e2e/wave16-features.spec.ts`
-  (Multi-Hand Replay Match Breakdown & Desktop Tutorial Soft Keep-Outs —
-  `shard-3`), `apps/client/e2e/wave34-features.spec.ts` (`zh-HK` Cantonese
-  default + explicit override persistence, active-match leave confirmation —
-  `shard-2`), `apps/client/e2e/wave35-features.spec.ts` (`<700px` landscape
-  single-row classic 14-tile hand fit & 3D tutorial post-restart card settle —
-  `shard-2`), `apps/client/e2e/wave36-features.spec.ts` (Stay clears stale
+  `zh-HK` i18n), `apps/client/e2e/wave16-features.spec.ts`
+  (Multi-Hand Replay Match Breakdown & Desktop Tutorial Soft Keep-Outs), `apps/client/e2e/wave34-features.spec.ts` (`zh-HK` Cantonese
+  default + explicit override persistence, active-match leave confirmation), `apps/client/e2e/wave35-features.spec.ts` (`<700px` landscape
+  single-row classic 14-tile hand fit & 3D tutorial post-restart card settle), `apps/client/e2e/wave36-features.spec.ts` (Stay clears stale
   `?join=`/`?spectate=` while preserving safe params so Resume match works,
-  plus confirm-leave guards across all web lobby entry points — `shard-2`),
+  plus confirm-leave guards across all web lobby entry points),
   `apps/client/e2e/wave37-38-features.spec.ts` (`FullscreenPrompt` utility-route
   suppression, `/match` `spectate` address switch reconnect, unified Replay
   Review consistency across seats/report card/highlights, and `lazy3D` chunk
-  failure fallback + recovery — `shard-2`),
+  failure fallback + recovery),
   `apps/client/e2e/wave39-42-features.spec.ts` (`#hash`-relocated invite URL
   confirm-leave/Stay/Resume `#683`, `/calculator` `+ <tile>` Hand Structure &
   `/tiles` pocket print CSS unmount cleanup `#685`, `/puzzle?drill=defense-folding`
   defense-first comparison `#685`, and Classic desktop/mobile `ResultPanel`
-  `inert` focus containment `#669` — `shard-2`),
+  `inert` focus containment `#669`),
   `apps/client/e2e/wave43-44-features.spec.ts` (`/calculator` situational
   toggle mutual exclusion, opening-win meld lock/removal & `zh-HK` notation
   errors `#689`, `/puzzle?drill=flush-building` 3-faan badge & `min=3` link
   plus `/learn` `course-title` heading & persistent `course-feedback-region`
   `#696`, `/replays` play-from-end rewind on Play/Space & `zh-HK` Cantonese
-  `ClaimComparisonCard` labels `#697` — `shard-2`),
+  `ClaimComparisonCard` labels `#697`),
   `apps/client/e2e/wave45-46-features.spec.ts` (`/puzzle` top-candidate live
   ukeire & `zh-HK` `3 番` `ClaimComparisonCard` `#700`, `/match`
   `<TutorialOverlay>` route guard over `/calculator` `#702`, `zh-HK` `上碰槓` /
   `確認重設` copy & EN `seatBadge` full wind names on 3D table `#704`, and
-  `RulePanel` decimal timeout rounding `10.1234 → 10123 ms` `#706` —
-  `shard-1`),
+  `RulePanel` decimal timeout rounding `10.1234 → 10123 ms` `#706`),
   and `apps/client/e2e/hermetic-lobby-summary.spec.ts` (default
-  external worker route stubs, LIFO overrides & local bypass — `shard-1`). Lighthouse CI checks the routes listed in
+  external worker route stubs, LIFO overrides & local bypass). Lighthouse CI checks the routes listed in
   `apps/client/lighthouserc.json`. `.github/dependabot.yml` guards Expo
   SDK 54 compatibility by ignoring major bumps of Expo/React/Babel
   packages, and minor bumps of those the SDK pins to a minor version.
