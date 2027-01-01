@@ -373,31 +373,11 @@ feature agent's.
   `__MAHJONG_PERF__` + zero console errors. The 3D table suite is split
   across three files (`three-table-gameplay.spec.ts`,
   `three-table-layout.spec.ts`, `three-table-zoom.spec.ts`, sharing
-  `_helpers-three-table.ts`) and balanced across all four CI shards in
+  `_helpers-three-table.ts`) and spread over the CI shards in
   `playwright.config.ts`.
 - Legacy specs pin `classic` in `e2e/_helpers.ts` and keep running,
-  including Wave 4–46 feature specs (`wave45-features.spec.ts`,
-  `wave17-features.spec.ts`, `wave19-features.spec.ts`,
-  `wave22-features.spec.ts`, `wave26-features.spec.ts`,
-  `wave29-features.spec.ts`, `wave32-features.spec.ts`,
-  `wave45-46-features.spec.ts` &
-  `hermetic-lobby-summary.spec.ts` in `shard-1`, `wave6-features.spec.ts`,
-  `wave910-features.spec.ts`, `wave1415-features.spec.ts`,
-  `wave18-features.spec.ts`, `wave20-features.spec.ts`,
-  `wave23-features.spec.ts`, `wave24-features.spec.ts`,
-  `wave27-features.spec.ts`, `wave30-features.spec.ts`,
-  `wave34-features.spec.ts`, `wave35-features.spec.ts`,
-  `wave36-features.spec.ts`, `wave37-38-features.spec.ts`,
-  `wave39-42-features.spec.ts` & `wave43-44-features.spec.ts` in `shard-2`,
-  `wave78-features.spec.ts`, `wave16-features.spec.ts`,
-  `wave21-features.spec.ts`, `wave25-features.spec.ts`,
-  `wave28-features.spec.ts` & `wave31-features.spec.ts` in `shard-3`;
-  `shard-4` is the catch-all with `three-table-layout`, `tutorial-*`,
-  `solo-*`, `learn-mahjong`, and remaining specs — balanced `29 / 30 / 30 / 30`
-  across 119 specs),
-  plus 3D tutorial regression coverage in `wave13-features.spec.ts`
-  (`shard-1`), `wave16-features.spec.ts` (`shard-3`), and
-  `wave35-features.spec.ts` (`shard-2`). `lazy3D` in
+  including the `wave*-features.spec.ts` files, `tutorial-*` and `solo-*`.
+  `lazy3D` in
   `apps/client/src/three/entry.web.tsx` clears `scenesPromise` and drops
   rejected `React.lazy` instances on chunk failure so remounting retries
   cleanly, and isolates non-table surfaces behind `Lazy3DErrorBoundary`. Default

@@ -705,6 +705,8 @@ test.describe('3D in-match sheets', () => {
     await expect(page.getByTestId('table-3d-scene')).toBeVisible({ timeout: 20_000 });
     await openMenuRow(page, 'Scoring rules');
     await expect(page.getByTestId('scoring-cat-win-condition')).toBeVisible();
+    // The menu is still closing behind the sheet and has a cue of its own.
+    await expect(page.locator('[aria-modal="true"]')).toHaveCount(1, { timeout: 5_000 });
     // The catalogue overflows: the sheet is capped at 78 % of the
     // viewport (round-6 settings critic: it had crept up to 90 %), flush
     // with the bottom edge.
@@ -715,9 +717,16 @@ test.describe('3D in-match sheets', () => {
     // fill and the chevron lies wholly inside it.
     const cue = page.getByRole('dialog', { name: 'Scoring rules' }).getByTestId('sheet-scroll-cue');
     await expect(cue).toBeVisible();
-    const cueBox = await cue.boundingBox();
-    const chevron = await page.getByTestId('sheet-scroll-chevron').boundingBox();
-    if (!cueBox || !chevron) throw new Error('missing cue boxes');
+    // Both in one read: the sheet may still be settling.
+    const [cueBox, chevron] = await cue.evaluate((el) => {
+      const box = (node: Element) => {
+        const { x, y, width, height } = node.getBoundingClientRect();
+        return { x, y, width, height };
+      };
+      const inner = el.querySelector('[data-testid="sheet-scroll-chevron"]');
+      if (!inner) throw new Error('missing chevron');
+      return [box(el), box(inner)] as const;
+    });
     const gradient = await cue.evaluate((el) => getComputedStyle(el).backgroundImage);
     expect(gradient).toContain(
       `rgba(${hexToRgb(MENU.voidMid).join(', ')}, ${SHEET_CUE_STRIP_ALPHA}) 100%`,
