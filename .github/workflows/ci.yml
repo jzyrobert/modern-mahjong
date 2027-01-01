@@ -202,9 +202,28 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm --filter @mahjong/client e2e:install
 
-      - name: Install Playwright system deps
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: pnpm --filter @mahjong/client exec playwright install-deps chromium
+      # The runner has every library Chromium needs, but not the fonts that
+      # Playwright adds. Ubuntu's mirror sometimes takes minutes to send them
+      # (ten, once), so they come from a cache. Change the key to fetch them
+      # again.
+      - name: Cache Playwright fonts
+        uses: actions/cache@v6
+        id: font-cache
+        with:
+          path: ~/.cache/playwright-fonts
+          key: pw-fonts-v1-ubuntu-24.04
+
+      - name: Download Playwright fonts
+        if: steps.font-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          mkdir -p ~/.cache/playwright-fonts
+          cd ~/.cache/playwright-fonts
+          apt-get download fonts-freefont-ttf fonts-ipafont-gothic fonts-tlwg-loma-otf fonts-unifont \
+            fonts-wqy-zenhei xfonts-cyrillic xfonts-encodings xfonts-scalable xfonts-utils
+
+      - name: Install Playwright fonts
+        run: sudo dpkg --install ~/.cache/playwright-fonts/*.deb
 
       # Metro finds each entry by file contents and transform options, so
       # changed sources miss and the rest is reused. The key covers the
