@@ -713,10 +713,12 @@ test.describe('3D in-match sheets', () => {
     expect(Math.abs(card.height - 700 * SHEET_PHONE_MAX_FRAC)).toBeLessThanOrEqual(3);
     // The fold cue's lower band is a flat ≥ 0.94-alpha strip of the sheet
     // fill and the chevron lies wholly inside it.
-    const cue = page.getByRole('dialog', { name: 'Scoring rules' }).getByTestId('sheet-scroll-cue');
+    // The menu is still closing behind the sheet and has a cue of its own.
+    const sheet = page.getByRole('dialog', { name: 'Scoring rules' });
+    const cue = sheet.getByTestId('sheet-scroll-cue');
     await expect(cue).toBeVisible();
     const cueBox = await cue.boundingBox();
-    const chevron = await page.getByTestId('sheet-scroll-chevron').boundingBox();
+    const chevron = await sheet.getByTestId('sheet-scroll-chevron').boundingBox();
     if (!cueBox || !chevron) throw new Error('missing cue boxes');
     const gradient = await cue.evaluate((el) => getComputedStyle(el).backgroundImage);
     expect(gradient).toContain(
