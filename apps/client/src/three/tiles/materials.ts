@@ -213,7 +213,8 @@ export function createTileMaterial(
         varying vec3 vBitV;
         varying float vSlabZ;
         varying float vFeltY;
-        varying float vWorldUp;`,
+        varying float vWorldUp;
+        varying float vBevel;`,
       )
       .replace(
         '#include <defaultnormal_vertex>',
@@ -236,6 +237,9 @@ export function createTileMaterial(
         vBack = step(0.92, -objectNormal.z);
         vBackGrad = clamp(position.y / 1.36 + 0.5, 0.0, 1.0);
         vSlabZ = position.z;
+        // 0 on the six flat sides, 1 along the middle of a rounded edge.
+        vec3 mjAbsN = abs(objectNormal);
+        vBevel = smoothstep(0.01, 0.26, 1.0 - max(mjAbsN.x, max(mjAbsN.y, mjAbsN.z)));
         // A negative cell offset is the "show the back on +Z" sentinel
         // (TilePool writes it for BACK_CELL poses) — the fragment stage
         // swaps the atlas sample for the skin gradient.
@@ -276,6 +280,7 @@ export function createTileMaterial(
         varying float vSlabZ;
         varying float vFeltY;
         varying float vWorldUp;
+        varying float vBevel;
         // Ink coverage at an atlas texel — the carved face's depth map.
         // Sampled a shade blurrier than the face itself (+0.35 LOD) so
         // the gradient is taken across a smoothed edge, never a texel.
@@ -396,7 +401,11 @@ export function createTileMaterial(
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, uBackRoughness, showBack);`,
+        roughnessFactor = mix(roughnessFactor, uBackRoughness, showBack);
+        // Polished where fingers hold it. A tile's own place and nothing else
+        // decides this: a finish that told tiles apart would mark the backs.
+        roughnessFactor -= 0.14 * clamp(vBevel, 0.0, 1.0)
+          + 0.07 * (1.0 - smoothstep(0.1, 0.95, length(edge)));`,
       )
       .replace(
         '#include <lights_physical_fragment>',
@@ -423,6 +432,11 @@ export function createTileMaterial(
         // gentle lift on the ivory body only (masked off the ink).
         float glowAmt = mix(0.55, 0.2 * inkMask + 0.5 * glowRim, showFace);
         totalEmissiveRadiance += uHighlightColor * vHighlight * glowAmt;
+        // Ivory lets a little light through where it is thin: a warm glow in
+        // the rounded edges and the last of the face beside them.
+        float thin = max(clamp(vBevel, 0.0, 1.0), 0.35 * showFace * smoothstep(0.8, 1.0, max(edge.x, edge.y)));
+        totalEmissiveRadiance += vec3(0.115, 0.078, 0.042) * thin * inkMask * (1.0 - showBack)
+          * vTint * (0.6 + 0.4 * clamp(vWorldUp, -1.0, 1.0));
         // Felt bounce: strongest at the foot and on surfaces that face
         // down or sideways. The printed face keeps its neutral ivory.
         float nearFelt = exp(-max(vFeltY, 0.0) * 2.6);
@@ -433,7 +447,7 @@ export function createTileMaterial(
   };
   // Distinct cache key so three doesn't share the program with a stock
   // MeshPhysicalMaterial.
-  mat.customProgramCacheKey = () => 'mahjong-tile-v17';
+  mat.customProgramCacheKey = () => 'mahjong-tile-v18';
   return mat;
 }
 

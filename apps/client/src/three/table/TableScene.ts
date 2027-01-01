@@ -1,6 +1,5 @@
 import { type GameState, SEATS, type Seat, type Wind } from '@mahjong/game-logic';
 import {
-  BoxGeometry,
   BufferGeometry,
   type Camera,
   CanvasTexture,
@@ -25,6 +24,7 @@ import {
   type Texture,
   Vector3,
 } from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { FeltSkin, TileBackSkin } from '../../state/game';
 import type { SortMode } from '../../ui/match/SortPicker';
@@ -88,6 +88,7 @@ import {
   type TileCornerPoint,
 } from './picking';
 import { buildRailGeometry } from './rail';
+import { createRailMaterial } from './railMaterial';
 import {
   buildCueBandTexture,
   buildCueHaloTexture,
@@ -612,13 +613,7 @@ export class TableScene {
       Math.min(renderer.capabilities.getMaxAnisotropy(), quality.tier === 'low' ? 2 : 8),
     );
     this.textures.push(wood);
-    const railMat = new MeshPhysicalMaterial({
-      map: wood,
-      roughness: 0.42,
-      metalness: 0,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.3,
-    });
+    const railMat = createRailMaterial(wood);
     const railGeo = buildRailGeometry();
     this.geometries.push(railGeo);
     this.railMesh = new Mesh(railGeo, railMat);
@@ -691,7 +686,7 @@ export class TableScene {
     // Dice — one InstancedMesh with two instances.
     const diceTex = buildDiceTexture();
     this.textures.push(diceTex);
-    const dieGeo = new BoxGeometry(0.52, 0.52, 0.52);
+    const dieGeo = new RoundedBoxGeometry(0.52, 0.52, 0.52, 3, 0.075);
     remapDieUv(dieGeo);
     this.geometries.push(dieGeo);
     const dieMat = new MeshPhysicalMaterial({
@@ -2099,18 +2094,16 @@ function buildChipGeometry(radius: number, height: number): BufferGeometry {
   return merged;
 }
 
-/** Map each BoxGeometry face of a die onto its 1..6 cell in the strip. */
+/** Map each face of a die onto its 1..6 cell in the strip. */
 function remapDieUv(geo: BufferGeometry): void {
   const uv = geo.getAttribute('uv');
   const arr = new Float32Array(uv.array as Float32Array);
   // +x=1, −x=6, +y=2, −y=5, +z=3, −z=4
   const faceValue = [1, 6, 2, 5, 3, 4];
-  for (let f = 0; f < 6; f++) {
-    const cell = faceValue[f]! - 1;
-    for (let v = 0; v < 4; v++) {
-      const i = (f * 4 + v) * 2;
-      arr[i] = (cell + arr[i]!) / 6;
-    }
+  const perFace = uv.count / 6;
+  for (let v = 0; v < uv.count; v++) {
+    const cell = faceValue[Math.floor(v / perFace)]! - 1;
+    arr[v * 2] = (cell + arr[v * 2]!) / 6;
   }
   geo.setAttribute('uv', new Float32BufferAttribute(arr, 2));
 }

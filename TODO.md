@@ -165,8 +165,8 @@ Every subsystem passed its art-director critic before the manual play-tests; the
 ### Table realism
 
 - [x] Contact shading under the tiles, two-slab tile sides and felt bounce light. _Shipped in #733._
-- [ ] Vary the gloss on tiles, wood and lacquer, the same way for every tile back.
-- [ ] A faint glow through tile edges, rounded match dice and wood grain relief on the rail.
+- [x] Glow and shine in the tiles' rounded edges, rounded match dice, and grain relief, brass and worn edges on the rail.
+- [ ] Measure the frame rate of a full table on a real phone.
 
 ### Future (post-MVP)
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { FELT_HALF, RAIL_H, RAIL_WIDTH } from './layout';
 import { buildRailGeometry, RAIL_SKIRT, railProfile } from './rail';
+import { railEdges } from './railMaterial';
 
 describe('mitred rail', () => {
   test('the profile runs from the felt edge to the outer skirt with a chamfered top', () => {
@@ -62,5 +63,21 @@ describe('mitred rail', () => {
     expect(top).toBe(16);
     expect(inner).toBe(16);
     expect(outer).toBe(16);
+  });
+});
+
+describe('railEdges', () => {
+  test('the worn bands lie on the two slanted edges of the rail', () => {
+    const geo = buildRailGeometry();
+    const normal = geo.getAttribute('normal');
+    const uv = geo.getAttribute('uv');
+    const slanted = new Set<string>();
+    for (let i = 0; i < normal.count; i++) {
+      const y = normal.getY(i);
+      if (y > 0.1 && y < 0.9) slanted.add(uv.getY(i).toFixed(3));
+    }
+    const { inner, outer, half } = railEdges();
+    const bounds = [inner - half, inner + half, outer - half, outer + half];
+    expect([...slanted].sort()).toEqual(bounds.map((v) => v.toFixed(3)));
   });
 });

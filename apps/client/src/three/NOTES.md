@@ -693,3 +693,10 @@ before touching anything under `apps/client/src/three/`.
   before this the table drew at the full rate through the whole hand.
 - **Measuring**: compare two builds in one browser, taking turns. On a shared
   graphics chip two runs minutes apart differ by more than most changes save.
+- **One picture for the rail** (`table/railMaterial.ts`): grain relief, the
+  difference in shine, the brass and the worn edges are all worked out from
+  the grain texture and the place on the rail. It is the table's twelfth
+  program and its twelfth texture is taken too, so the next effect has to go
+  into a material that is already there.
+- **Thin ivory glows**: `vBevel` is 1 along a tile's rounded edges. It adds
+  a little warm light and shine there, the same on every tile.
