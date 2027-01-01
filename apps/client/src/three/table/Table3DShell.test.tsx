@@ -136,6 +136,8 @@ const fakeScene = {
   get nextDrawTileId() {
     return mockSceneState.nextDrawTileId;
   },
+  /** The fake's tiles are always at rest. */
+  settledRect: (id: number): ScreenRect => fakeScene.tileRect(id),
   tileRect: vi.fn((id: number): ScreenRect => {
     tileRectCalls(id);
     return {

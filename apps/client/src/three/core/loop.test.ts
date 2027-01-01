@@ -144,3 +144,64 @@ describe('Loop.renderNow', () => {
     loop.stop();
   });
 });
+
+describe('Loop pace', () => {
+  beforeEach(() => {
+    queue = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      queue.push(cb);
+      return queue.length;
+    });
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function paced(motion: () => boolean | 'calm') {
+    const render = vi.fn();
+    const onInterval = vi.fn();
+    const loop = new Loop({ renderer: {} as never, render, perf: fakePerf().perf, onInterval });
+    loop.add(motion);
+    loop.start();
+    return { loop, render, onInterval };
+  }
+
+  test('a glow on its own draws every other refresh, and wakes at once for a request', () => {
+    const { loop, render } = paced(() => 'calm');
+    for (let i = 1; i <= 21; i++) frame(i * 16.7);
+    expect(render).toHaveBeenCalledTimes(11);
+    loop.requestRender();
+    frame(22 * 16.7);
+    expect(render).toHaveBeenCalledTimes(12);
+    loop.stop();
+  });
+
+  test('a move draws on every refresh, also next to a glow', () => {
+    const { loop, render } = paced(() => true);
+    loop.add(() => 'calm');
+    for (let i = 1; i <= 20; i++) frame(i * 16.7);
+    expect(render).toHaveBeenCalledTimes(20);
+    loop.stop();
+  });
+
+  test('only the time between two frames of one move is reported', () => {
+    let motion: boolean | 'calm' = true;
+    const { loop, onInterval } = paced(() => motion);
+    frame(10);
+    expect(onInterval).not.toHaveBeenCalled();
+    frame(30);
+    expect(onInterval.mock.calls).toEqual([[20]]);
+    motion = 'calm';
+    frame(50);
+    frame(90);
+    motion = true;
+    frame(130);
+    expect(onInterval).toHaveBeenCalledTimes(1);
+    frame(147);
+    expect(onInterval).toHaveBeenLastCalledWith(17);
+    loop.stop();
+  });
+});

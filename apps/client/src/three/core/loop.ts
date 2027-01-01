@@ -10,8 +10,13 @@ import type { PerfMonitor } from './perf';
  * While idle, a lightweight 1 Hz timer keeps `__MAHJONG_PERF__` fresh
  * so idle state + sample counters stay observable. Tab hidden → both
  * rAF and idle timer pause.
+ *
+ * An updater whose only motion is a slow glow returns `'calm'`. While
+ * nothing else moves the loop then draws some 30 frames a second instead
+ * of every refresh: no eye can tell, and a phone that draws flat out
+ * through a whole hand heats up and slows down.
  */
-export type Updater = (dt: number, now: number) => boolean;
+export type Updater = (dt: number, now: number) => boolean | 'calm';
 
 export interface LoopOptions {
   renderer: WebGLRenderer;
@@ -21,9 +26,13 @@ export interface LoopOptions {
   onOverBudget?: (() => void) | undefined;
   overBudgetMs?: number | undefined;
   overBudgetWindowMs?: number | undefined;
+  /** The time between two frames in a row of full-rate motion. */
+  onInterval?: ((ms: number) => void) | undefined;
 }
 
 const IDLE_PUBLISH_MS = 1020;
+/** Just under two 60 Hz refreshes. */
+const CALM_FRAME_MS = 30;
 
 export class Loop {
   private updaters = new Set<Updater>();
@@ -35,6 +44,10 @@ export class Loop {
   private dirty = true;
   private overSince = 0;
   private idlePublishes = 0;
+  /** The last tick had nothing but calm motion. */
+  private calm = false;
+  /** The last tick drew a frame of full-rate motion, and the next follows on. */
+  private flowing = false;
   private visibilityHandler = () => {
     if (document.visibilityState === 'hidden') this.pause();
     else if (this.running) this.resume();
@@ -145,21 +158,34 @@ export class Loop {
     this.idlePublishes = 0;
     if (this.raf) return;
     this.last = performance.now();
+    this.calm = false;
+    this.flowing = false;
     this.raf = requestAnimationFrame(this.tick);
   }
 
   private tick = (now: number): void => {
+    if (this.calm && !this.dirty && now - this.last < CALM_FRAME_MS) {
+      this.raf = requestAnimationFrame(this.tick);
+      return;
+    }
     this.raf = 0;
     this.inTick = true;
     let live = false;
+    let moving = false;
     try {
       // Clamp dt so a background tab returning doesn't teleport tweens.
-      const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
+      const interval = now - this.last;
+      const dt = Math.min(0.1, Math.max(0, interval / 1000));
       this.last = now;
       const t0 = performance.now();
       for (const u of this.updaters) {
-        if (u(dt, now)) live = true;
+        const motion = u(dt, now);
+        if (motion) live = true;
+        if (motion === true) moving = true;
       }
+      if (this.flowing && moving) this.opts.onInterval?.(interval);
+      this.flowing = moving;
+      this.calm = live && !moving;
       let rendered = false;
       if (live || this.dirty) {
         this.dirty = false;

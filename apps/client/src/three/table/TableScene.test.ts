@@ -218,12 +218,12 @@ describe('TableScene pooled hygiene, transformsDirty split, and soft keep-outs',
     // Now trigger tutorial spotlight too (pure highlight pulse).
     setSpotlightTiles([tileId(handTile)]);
     const live = scene.update(0.016, t);
-    expect(live).toBe(true);
+    expect(live).toBe('calm');
     expect(scene.transformsDirty).toBe(false);
 
     // Next frame of spotlight + discard pulse + hint breathe stays live without dirtying transforms.
     const live2 = scene.update(0.016, t + 16);
-    expect(live2).toBe(true);
+    expect(live2).toBe('calm');
     expect(scene.transformsDirty).toBe(false);
 
     // Actual geometric change (hovering a tile) sets transformsDirty true.
@@ -231,6 +231,39 @@ describe('TableScene pooled hygiene, transformsDirty split, and soft keep-outs',
     scene.update(0.016, t + 32);
     expect(scene.transformsDirty).toBe(true);
 
+    scene.dispose();
+  });
+
+  test('a move starts on its first frame, and a slide after a rest is not over at once', () => {
+    const ctx = makeContext({ pooled: false, reducedMotion: false });
+    const scene = new TableScene(ctx, { felt: 'sage', tileBack: 'cream', reducedMotion: false });
+    const { state } = startHand(emptyState(), 7, 0);
+    scene.sync(baseSync({ state, snap: true }), 100);
+    for (let t = 116; t < 1116; t += 16) scene.update(0.016, t);
+    expect(scene.update(0.016, 1116)).toBe(false);
+
+    const discard = state.hands[0][0]!;
+    const next = {
+      ...state,
+      hands: { ...state.hands, 0: state.hands[0].slice(1) },
+      discards: { ...state.discards, 0: [discard] },
+    };
+    const at = (id: number) => {
+      const tile = scene.debugSnapshot(0).tiles.find((t) => t.id === id)!;
+      return [tile.x, tile.z];
+    };
+    const ids = [tileId(discard), ...next.hands[0].map(tileId)];
+    const start = ids.map(at);
+    // The table rested for seconds, and the page takes 60 ms to render the move.
+    scene.sync(baseSync({ state: next, snap: false }), 9000);
+    scene.update(0.016, 9060);
+    expect(at(ids[0]!)).toEqual(start[0]);
+    const moved = (i: number) => Math.hypot(...at(ids[i]!).map((v, k) => v - start[i]![k]!));
+    const first = ids.slice(1).map((_, i) => moved(i + 1));
+    for (let t = 9076; t < 11000; t += 16) scene.update(0.016, t);
+    const last = ids.slice(1).map((_, i) => moved(i + 1));
+    expect(Math.max(...last)).toBeGreaterThan(0.1);
+    for (const [i, d] of first.entries()) expect(d).toBeLessThanOrEqual(last[i]! * 0.4 + 0.02);
     scene.dispose();
   });
 

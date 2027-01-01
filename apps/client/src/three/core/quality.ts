@@ -18,8 +18,6 @@ export interface QualityProfile {
   envReflections: boolean;
   /** Pointer / gyro camera parallax. */
   parallax: boolean;
-  /** Bloom + vignette pass. */
-  postFx: boolean;
   /** Anisotropic filtering on the face atlas. */
   anisotropy: number;
 }
@@ -31,7 +29,6 @@ export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
     shadowMapSize: 512,
     envReflections: false,
     parallax: false,
-    postFx: false,
     anisotropy: 2,
   },
   mid: {
@@ -40,7 +37,6 @@ export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
     shadowMapSize: 1024,
     envReflections: true,
     parallax: true,
-    postFx: false,
     anisotropy: 4,
   },
   high: {
@@ -49,7 +45,6 @@ export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
     shadowMapSize: 2048,
     envReflections: true,
     parallax: true,
-    postFx: true,
     anisotropy: 8,
   },
 };
@@ -68,12 +63,17 @@ export interface DeviceHints {
   glRenderer?: string | undefined;
 }
 
+/** Draws on the processor: too slow for its frame times to say anything about a graphics chip. */
+export function isSoftwareRenderer(glRenderer: string): boolean {
+  return /swiftshader|llvmpipe|softpipe|mesa offscreen/.test(glRenderer);
+}
+
 /** Pure tier pick from hints — unit-tested. */
 export function pickTier(hints: DeviceHints): QualityTier {
   const gl = hints.glRenderer ?? '';
   // Software rasterisers (headless CI, VMs) get `low` so the verifier's
   // CPU-side numbers are comparable and shadows don't dominate.
-  if (/swiftshader|llvmpipe|softpipe|mesa offscreen/.test(gl)) return 'low';
+  if (isSoftwareRenderer(gl)) return 'low';
   const cores = hints.hardwareConcurrency ?? 8;
   const mem = hints.deviceMemoryGb ?? 8;
   if (cores <= 4 || mem <= 3) return 'low';

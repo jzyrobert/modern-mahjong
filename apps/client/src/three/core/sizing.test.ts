@@ -11,6 +11,7 @@ function fakeRuntime(awaitingFirstFrame = false): SizableRuntime & { calls: stri
     awaitingFirstFrame,
     minDpr: undefined,
     maxDpr: undefined,
+    resolution: { scale: 1 },
     quality: { maxDpr: 2 },
     renderer: {
       setPixelRatio: (d) => {
@@ -128,5 +129,16 @@ describe('applyHostSize — the resize → redraw contract', () => {
     rt.calls.length = 0;
     expect(applyHostSize(rt, 412, 850, 2)).toBe('resized');
     expect(rt.calls.at(-1)).toBe('renderNow');
+  });
+
+  test('a lowered resolution applies to the full one, never under the sharpness floor', () => {
+    const dpr = (device: number, tierMax: number, scale: number) => {
+      const rt = { ...fakeRuntime(), resolution: { scale }, quality: { maxDpr: tierMax } };
+      applyHostSize(rt, 412, 700, device);
+      return rt.renderer.getPixelRatio();
+    };
+    expect(dpr(3, 2, 0.74)).toBeCloseTo(1.48);
+    expect(dpr(3, 1.5, 0.64)).toBe(1.25);
+    expect(dpr(1, 2, 0.64)).toBe(1);
   });
 });

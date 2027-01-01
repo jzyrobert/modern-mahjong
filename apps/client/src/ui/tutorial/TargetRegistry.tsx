@@ -259,6 +259,9 @@ export function TutorialTarget({ id, children, enabled = true, style }: Tutorial
   // onLayout on the wrapper). See PR #421 for the originating
   // `promote-gang` target.
   const isActiveTarget = useTutorial((s) => enabled && activeStepOf(s)?.targetId === id);
+  // Only a lesson reads the rects. Measuring after every commit of an
+  // ordinary match made the browser lay the page out on each move.
+  const inLesson = useTutorial((s) => s.active !== null);
 
   // Web: the View refs are DOM elements and `getBoundingClientRect` is
   // synchronous, so the rect lands in the registry inside the same
@@ -333,7 +336,7 @@ export function TutorialTarget({ id, children, enabled = true, style }: Tutorial
   // anyway, so the effect timing there is immaterial.)
   const useCommitEffect = Platform.OS === 'web' ? useLayoutEffect : useEffect;
   useCommitEffect(() => {
-    measureAndRegister();
+    if (inLesson) measureAndRegister();
   });
 
   // Settling-period re-measure loop. The wrapper's own re-render

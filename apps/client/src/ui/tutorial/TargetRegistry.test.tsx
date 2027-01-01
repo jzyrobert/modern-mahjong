@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, forwardRef, type ReactNode, StrictMode, useCallback, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useTutorial } from '../../state/tutorial';
 import {
   type TargetRect,
   type TargetRegistryApi,
@@ -114,6 +115,8 @@ describe('TutorialTarget registration lifecycle', () => {
     });
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
 
+    // The rects are only kept up to date for a lesson.
+    useTutorial.setState({ active: { lessonId: '_stub', stepIndex: 0 } });
     registryApi = null;
     host = document.createElement('div');
     document.body.append(host);
@@ -123,6 +126,7 @@ describe('TutorialTarget registration lifecycle', () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     host.remove();
+    useTutorial.setState({ active: null });
     vi.unstubAllGlobals();
   });
 
