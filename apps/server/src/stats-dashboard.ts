@@ -68,6 +68,10 @@ td.barcell { width: 40%; }
 .tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--surface); padding: 6px 8px;
   border-radius: 6px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -100%); display: none; }
 .err { color: var(--bad); }
+@media (max-width: 480px) {
+  .funnel .barcell, .funnel th:last-child { display: none; }
+  .funnel th { white-space: normal; }
+}
 .note { color: var(--muted); font-size: 12px; margin-top: 16px; }
 </style>
 </head>
@@ -201,8 +205,11 @@ td.barcell { width: 40%; }
     var byDay = {};
     d.daily.forEach(function (r) { byDay[r.day] = r; });
     var out = [], start = new Date(d.since + 'T00:00:00Z');
+    // The data can start later than that many days ago, so stop at today.
+    var today = new Date().toISOString().slice(0, 10);
     for (var i = 0; i < d.days; i++) {
       var day = new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10);
+      if (i > 0 && day > today) break;
       var r = byDay[day] || {};
       out.push({
         label: day.slice(5), value: Number(r[state.metric] || 0),
@@ -265,6 +272,32 @@ td.barcell { width: 40%; }
     });
     card.appendChild(table);
     return card;
+  }
+
+  var STEP_LABELS = {
+    visit: 'Opened the app', table: 'Reached a waiting room', deal: 'Were dealt a hand',
+    discard: 'Discarded a tile', hand: 'Finished a hand',
+  };
+  function funnelCard(d) {
+    var f = d.funnel;
+    var head = '<div class="card wide funnel"><h2>Where players leave</h2>';
+    if (!f) return head + '<div class="empty">Not recorded yet: the database still needs migration 0008.</div></div>';
+    var opened = f.steps[0].players;
+    var rows = f.steps.map(function (s, i) {
+      var next = f.steps[i + 1];
+      return Object.assign({ left: next ? s.players - next.players : null }, s);
+    });
+    return head + barTable(opened ? rows : [], [
+      { label: 'Step', fmt: function (r) { return STEP_LABELS[r.step] || r.step; } },
+      { label: 'Players', key: 'players' },
+      { label: 'Of all', fmt: function (r) { return pct(r.players, opened); } },
+      { label: 'Stopped here', key: 'left' },
+      { label: 'Solo', key: 'solo' },
+      { label: 'Online', key: 'online' },
+    ], 'players') +
+      '<p class="note">' + (f.since ? 'Since ' + esc(f.since) + '. ' : '') +
+      fmt(f.lessons) + ' started a guided lesson. ' +
+      fmt(f.filteredVisitors) + ' automated visitors were left out of every number here.</p></div>';
   }
 
   function buildWinBreakdownCard(d) {
@@ -358,6 +391,7 @@ td.barcell { width: 40%; }
       '<section class="card"><header style="margin-bottom:8px"><h2 style="margin:0">Daily activity</h2><div class="controls">' + metricBtns + '</div></header>' +
         columns('daily', dailySeries(d), { maxLabels: 12 }) + '</section>' +
       '<section class="grid">' +
+        funnelCard(d) +
         '<div class="card"><h2>Where players are</h2>' + barTable(countries, [
           { label: 'Country', html: function (r) { return esc(country(r.country)); } },
           { label: 'Players', key: 'players' }, { label: 'Matches', key: 'matches' }, { label: 'Hands', key: 'hands' },
@@ -400,7 +434,7 @@ td.barcell { width: 40%; }
           { label: 'Starts', key: 'n' }, { label: 'Players', key: 'players' },
         ], 'n') + '</div>' +
       '</section>' +
-      '<p class="note">Geography comes from Cloudflare at request time; no IP addresses are stored. Players are counted by an anonymous per-device id.</p>';
+      '<p class="note">Geography comes from Cloudflare at request time; no IP addresses are stored. Players are counted by an anonymous per-device id. Visits from data centres and bot browsers are not counted, and nothing before 28 December 2026 is shown, because our own test runs were counted then.</p>';
 
     var gridEl = app.querySelector('.grid');
     if (gridEl) {

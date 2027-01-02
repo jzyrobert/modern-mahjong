@@ -1210,6 +1210,8 @@ export const statsEventSchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('visit'), ...statsBase }),
   z.object({ k: z.literal('tutorial'), ...statsMatch }),
   z.object({ k: z.literal('handStart'), ...statsMatch }),
+  /** Got as far as the waiting room, or as discarding a tile of their own. */
+  z.object({ k: z.literal('progress'), ...statsMatch, step: z.enum(['table', 'discard']) }),
   z.object({
     k: z.literal('handEnd'),
     ...statsMatch,

@@ -454,7 +454,8 @@ sync with `main`:
   `statsEventSchema` in `packages/protocol`. A new metric = an optional
   schema field + a new `migrations/000N_*.sql` (never edit `0001`) +
   a `SUMMARY_QUERIES` entry. Beacons are off under `navigator.webdriver`,
-  so e2e never writes; validate dashboard SQL against `wrangler dev`
+  so e2e never writes, and on a page from `localhost` unless its server is
+  local; the Worker filters data centres and bot browsers. Validate dashboard SQL against `wrangler dev`
   with `wrangler d1 migrations apply --local`. The `/stats` dashboard is
   intentionally public and must stay unlinked from the app (user call).
 - **Client state**: `useGame` (zustand) holds session state. New slices that

@@ -57,6 +57,7 @@ export interface D1MigrationStatus {
   replayDedupColumn: boolean;
   /** Informational index from `0007_hands_match_id_index.sql` (optional; not required for `allApplied`). */
   handsMatchIdIndex: boolean;
+  funnelTable: boolean;
   allApplied: boolean;
 }
 
@@ -107,6 +108,8 @@ function evaluateD1Migrations(schemaRows: unknown, replayColumnRows: unknown): D
     indexes.has('idx_replays_content_hash');
   // 0007_hands_match_id_index.sql (optional/informational; pre-0007 uses hands_mode_day)
   const handsMatchIdIndex = indexes.has('hands_match_id');
+  // 0008_funnel.sql
+  const funnelTable = tables.has('funnel');
 
   return {
     statsTable,
@@ -116,13 +119,15 @@ function evaluateD1Migrations(schemaRows: unknown, replayColumnRows: unknown): D
     replayIndexes,
     replayDedupColumn,
     handsMatchIdIndex,
+    funnelTable,
     allApplied:
       statsTable &&
       statsIndexes &&
       replaysTable &&
       deleteTokenColumn &&
       replayIndexes &&
-      replayDedupColumn,
+      replayDedupColumn &&
+      funnelTable,
   };
 }
 

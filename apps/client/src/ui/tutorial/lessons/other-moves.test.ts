@@ -36,6 +36,7 @@ vi.mock('../../../net/stats', () => ({
   reportVisit: () => {},
   statsLeaveMatch: () => {},
   statsOnEvents: () => {},
+  statsOnTable: vi.fn(),
 }));
 vi.mock('../../../sound', () => ({
   playTileClick: () => {},

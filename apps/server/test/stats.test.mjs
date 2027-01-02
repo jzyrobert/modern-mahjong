@@ -551,7 +551,7 @@ describe('stats aggregation', () => {
   });
 
   it('scopes COUNTED_MATCHES server dedup to +/-1 day so reused room codes count across separate days', async () => {
-    vi.useFakeTimers({ now: Date.parse('2026-12-06T12:00:00Z'), toFake: ['Date'] });
+    vi.useFakeTimers({ now: Date.parse('2027-01-06T12:00:00Z'), toFake: ['Date'] });
     try {
       const insertMatch = (id, player, mode, room, day, country, handsFinished = 4) => {
         const ts = Date.parse(`${day}T12:00:00Z`);
@@ -579,33 +579,33 @@ describe('stats aggregation', () => {
       };
 
       // Reused room code `HOUSE`: client beacon on Day 1, server-only on Day 5 -> MUST count BOTH (2).
-      insertMatch('c-house-d1', 'p1', 'online', 'HOUSE', '2026-12-01', 'HK');
-      insertMatch('srv:house-d5', 'server', 'online', 'HOUSE', '2026-12-05', null);
+      insertMatch('c-house-d1', 'p1', 'online', 'HOUSE', '2027-01-01', 'HK');
+      insertMatch('srv:house-d5', 'server', 'online', 'HOUSE', '2027-01-05', null);
 
       // Same-day client + server for `SAME` -> MUST dedup to 1.
-      insertMatch('c-same-d1', 'p2', 'online', 'SAME', '2026-12-01', 'HK');
-      insertMatch('srv:same-d1', 'server', 'online', 'SAME', '2026-12-01', null);
+      insertMatch('c-same-d1', 'p2', 'online', 'SAME', '2027-01-01', 'HK');
+      insertMatch('srv:same-d1', 'server', 'online', 'SAME', '2027-01-01', null);
 
       // Adjacent-day (+1 day) client + server for `CROSS` -> MUST dedup to 1.
-      insertMatch('c-cross-d1', 'p3', 'online', 'CROSS', '2026-12-01', 'HK');
-      insertMatch('srv:cross-d2', 'server', 'online', 'CROSS', '2026-12-02', null);
+      insertMatch('c-cross-d1', 'p3', 'online', 'CROSS', '2027-01-01', 'HK');
+      insertMatch('srv:cross-d2', 'server', 'online', 'CROSS', '2027-01-02', null);
 
       // Reverse adjacent-day (-1 day) client + server for `REV` -> MUST dedup to 1.
-      insertMatch('c-rev-d2', 'p4', 'online', 'REV', '2026-12-02', 'HK');
-      insertMatch('srv:rev-d1', 'server', 'online', 'REV', '2026-12-01', null);
+      insertMatch('c-rev-d2', 'p4', 'online', 'REV', '2027-01-02', 'HK');
+      insertMatch('srv:rev-d1', 'server', 'online', 'REV', '2027-01-01', null);
 
       // 2-day gap (`GAP2`) is outside +/-1 day -> MUST count BOTH (2).
-      insertMatch('c-gap-d1', 'p5', 'online', 'GAP2', '2026-12-01', 'HK');
-      insertMatch('srv:gap-d3', 'server', 'online', 'GAP2', '2026-12-03', null);
+      insertMatch('c-gap-d1', 'p5', 'online', 'GAP2', '2027-01-01', 'HK');
+      insertMatch('srv:gap-d3', 'server', 'online', 'GAP2', '2027-01-03', null);
 
       const summary = await getSummary(env, 30);
       expect(summary.modes).toEqual([{ mode: 'online', matches: 7, abandoned: 0, avgHands: 4 }]);
       const byDay = Object.fromEntries(summary.daily.map((d) => [d.day, d.matches]));
       expect(byDay).toEqual({
-        '2026-12-01': 4, // HOUSE (c), SAME (c), CROSS (c), GAP2 (c)
-        '2026-12-02': 1, // REV (c)
-        '2026-12-03': 1, // GAP2 (srv)
-        '2026-12-05': 1, // HOUSE (srv)
+        '2027-01-01': 4, // HOUSE (c), SAME (c), CROSS (c), GAP2 (c)
+        '2027-01-02': 1, // REV (c)
+        '2027-01-03': 1, // GAP2 (srv)
+        '2027-01-05': 1, // HOUSE (srv)
       });
     } finally {
       vi.useRealTimers();
@@ -663,5 +663,112 @@ describe('stats aggregation', () => {
     } finally {
       otherSqlite.close();
     }
+  });
+
+  const event = (k, player, o = {}) => ({
+    k,
+    player,
+    platform: 'web',
+    ...(k === 'visit' ? {} : { match: `m-${player}`, mode: 'solo' }),
+    ...o,
+  });
+  const addFunnel = () =>
+    sqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, '0008_funnel.sql'), 'utf8'));
+
+  it('counts how far each player got, once, and by the furthest step', async () => {
+    addFunnel();
+    const send = (e) => callStats(env, '/stats/event', e);
+    const table = (player, o) => event('progress', player, { step: 'table', ...o });
+    const discard = (player, o) => event('progress', player, { step: 'discard', ...o });
+    await send(event('visit', 'looked'));
+    await send(event('visit', 'waited'));
+    await send(table('waited'));
+    await send(event('visit', 'dealt'));
+    await send(table('dealt'));
+    await send(event('handStart', 'dealt'));
+    await send(event('visit', 'finished'));
+    for (const room of ['AAAAA', 'BBBBB']) {
+      const online = { mode: 'online', room, match: `m-${room}` };
+      await send(table('finished', online));
+      await send(event('handStart', 'finished', online));
+      await send(discard('finished', online));
+      await send(event('handEnd', 'finished', { ...online, outcome: 'draw' }));
+    }
+    // Back in a match that was already running: the earlier steps were on another day.
+    await send(event('visit', 'returned'));
+    await send(discard('returned'));
+    await send(event('visit', 'learner'));
+    await send(event('tutorial', 'learner', { mode: 'tutorial', room: 'basics' }));
+
+    const summary = await getSummary(env);
+    expect(summary.funnel).toEqual({
+      since: new Date().toISOString().slice(0, 10),
+      steps: [
+        { step: 'visit', players: 6, solo: null, online: null },
+        { step: 'table', players: 4, solo: 3, online: 1 },
+        { step: 'deal', players: 3, solo: 2, online: 1 },
+        { step: 'discard', players: 2, solo: 1, online: 1 },
+        { step: 'hand', players: 1, solo: 0, online: 1 },
+      ],
+      lessons: 1,
+      filteredVisitors: 0,
+    });
+    // A waiting room is not a match, and neither step is a second one.
+    expect(summary.modes.map((m) => [m.mode, m.matches])).toEqual([
+      ['online', 2],
+      ['solo', 1],
+    ]);
+  });
+
+  it('leaves data centres and bot browsers out, and says how many', async () => {
+    addFunnel();
+    const from = async (player, cf, agent, e = event('visit', player)) => {
+      const pending = [];
+      const req = new Request('https://example.test/stats/event', {
+        method: 'POST',
+        body: JSON.stringify(e),
+        headers: agent ? { 'User-Agent': agent } : {},
+      });
+      req.cf = { country: 'US', city: 'Boydton', ...cf };
+      const ctx = { waitUntil: (p) => pending.push(p), passThroughOnException() {} };
+      expect((await handleStats(req, env, ctx)).status).toBe(204);
+      await Promise.all(pending);
+    };
+    await from('azure', { asn: 8075 });
+    await from('azure', { asn: 8075 }, undefined, event('handStart', 'azure'));
+    await from('headless', { asn: 7018 }, 'Mozilla/5.0 (X11; Linux) HeadlessChrome/151.0.0.0');
+    await from('crawler', {}, 'Mozilla/5.0 (compatible; Googlebot/2.1)');
+    await from(
+      'phone',
+      { asn: 7018 },
+      'Mozilla/5.0 (Linux; Android 14; CUBOT KINGKONG) Chrome/151',
+    );
+
+    const summary = await getSummary(env);
+    expect(summary.players).toBe(1);
+    expect(summary.modes).toEqual([]);
+    expect(summary.cities).toEqual([{ city: 'Boydton', country: 'US', n: 1 }]);
+    expect(summary.funnel.steps[0].players).toBe(1);
+    expect(summary.funnel.filteredVisitors).toBe(3);
+  });
+
+  it('keeps recording the rest before 0008_funnel.sql is applied', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await callStats(env, '/stats/event', event('visit', 'early'));
+    await callStats(env, '/stats/event', event('progress', 'early', { step: 'table' }));
+    await callStats(env, '/stats/event', event('handStart', 'early'));
+    const summary = await getSummary(env);
+    expect(summary).toMatchObject({ players: 1, funnel: null });
+    expect(summary.modes).toHaveLength(1);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('shows nothing from the days when our own CI was counted', async () => {
+    const visit = sqlite.prepare('INSERT INTO visits (day, player, ts) VALUES (?, ?, 0)');
+    visit.run('2026-12-27', 'ci');
+    visit.run('2026-12-28', 'person');
+    const summary = await getSummary(env, 365);
+    expect(summary).toMatchObject({ since: '2026-12-28', players: 1, newPlayers: 1 });
   });
 });

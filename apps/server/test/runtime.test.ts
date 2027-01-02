@@ -214,6 +214,7 @@ describe('worker in workerd', () => {
         replayIndexes: false,
         replayDedupColumn: false,
         handsMatchIdIndex: false,
+        funnelTable: false,
         allApplied: false,
       },
     });
@@ -608,7 +609,7 @@ describe('worker in workerd', () => {
   });
 });
 
-describe('worker in workerd with migrated D1 (0001-0007)', () => {
+describe('worker in workerd with migrated D1 (0001-0008)', () => {
   let worker: Unstable_DevWorker;
   const stateDir = mkdtempSync(join(tmpdir(), 'mahjong-worker-d1-'));
 
@@ -646,6 +647,7 @@ describe('worker in workerd with migrated D1 (0001-0007)', () => {
         replayIndexes: true,
         replayDedupColumn: true,
         handsMatchIdIndex: true,
+        funnelTable: true,
         allApplied: true,
       },
     });

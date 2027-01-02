@@ -14,7 +14,7 @@ import { STATS_DASHBOARD_HTML } from './stats-dashboard.js';
 
 /**
  * Play statistics on D1 (`STATS` / `STATS_DB` binding, schema in
- * `migrations/0001_stats.sql` + `0002_stats_indexes.sql`).
+ * `migrations/0001_stats.sql` + `0002_stats_indexes.sql` + `0008_funnel.sql`).
  */
 export interface StatsEnv {
   STATS?: D1Database;
@@ -41,6 +41,12 @@ const CORS = {
   'Access-Control-Max-Age': '86400',
   ...SECURITY_HEADERS,
 } as const;
+
+/**
+ * The dashboard starts here. Until 2026-12-27 our own CI reported to the live
+ * Worker, about a dozen "players" a run, and those rows can't be told apart.
+ */
+export const STATS_CLEAN_SINCE = '2026-12-28';
 
 /** Default retention window for play-stats tables (`visits`, `hands`, `matches`). */
 export const DEFAULT_STATS_RETENTION_DAYS = 365;
@@ -74,6 +80,12 @@ export async function pruneOldStats(
     db.prepare('DELETE FROM hands WHERE day < ?').bind(cutoffDay),
     db.prepare('DELETE FROM matches WHERE day < ?').bind(cutoffDay),
   ]);
+
+  try {
+    await db.batch([db.prepare('DELETE FROM funnel WHERE day < ?').bind(cutoffDay)]);
+  } catch {
+    // `0008_funnel.sql` has not been applied yet.
+  }
 
   let prunedReplays = false;
   try {
@@ -185,11 +197,24 @@ async function ingest(
   }
   const geo = geoOf(req);
   const now = Date.now();
-  ctx.waitUntil(
+  const automated = isAutomated(req);
+  const write = (statements: () => D1PreparedStatement[]) =>
     Promise.resolve()
-      .then(() => db.batch(statementsFor(db, parsed.event, geo, now)))
+      .then(() => {
+        const batch = statements();
+        return batch.length > 0 ? db.batch(batch) : undefined;
+      })
       .then(() => undefined)
-      .catch((e) => logEvent('warn', 'stats_write_error', { requestId, error: String(e) })),
+      .catch((e) => {
+        // Until `0008_funnel.sql` is applied, every event would log this.
+        if (/no such table: funnel/.test(String(e))) return;
+        logEvent('warn', 'stats_write_error', { requestId, error: String(e) });
+      });
+  ctx.waitUntil(
+    Promise.all([
+      write(() => (automated ? [] : statementsFor(db, parsed.event, geo, now))),
+      write(() => funnelStatementsFor(db, parsed.event, automated, now)),
+    ]),
   );
   return new Response(null, { status: 204, headers: CORS });
 }
@@ -214,6 +239,31 @@ function geoOf(req: Request): Geo {
   };
 }
 
+/** Networks that rent out servers: nobody plays from one, but crawlers and CI jobs run there. */
+const HOSTING_ASNS = new Set([
+  8075, // Microsoft Azure, and with it GitHub Actions
+  14618, // Amazon
+  16509, // Amazon
+  15169, // Google
+  396982, // Google Cloud
+  31898, // Oracle Cloud
+  14061, // DigitalOcean
+  16276, // OVH
+  24940, // Hetzner
+  63949, // Linode
+  20473, // Vultr
+  45102, // Alibaba Cloud
+  45090, // Tencent Cloud
+  132203, // Tencent Cloud
+]);
+/** CUBOT is a phone maker. */
+const BOT_AGENT = /HeadlessChrome|Lighthouse|(?<!cu)bot\b|crawler|spider/i;
+
+function isAutomated(req: Request): boolean {
+  const cf = (req as { cf?: Record<string, unknown> }).cf ?? {};
+  return HOSTING_ASNS.has(Number(cf.asn)) || BOT_AGENT.test(req.headers.get('user-agent') ?? '');
+}
+
 /** UTC 'YYYY-MM-DD'. */
 export function dayOf(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
@@ -233,6 +283,41 @@ export function normalizeSummaryDays(raw: string | null): (typeof ALLOWED_SUMMAR
     }
   }
   return best;
+}
+
+/** The step of `funnel` an event shows the player has reached. */
+function stepOf(e: StatsEvent): string {
+  switch (e.k) {
+    case 'visit':
+      return 'visit';
+    case 'tutorial':
+      return 'lesson';
+    case 'progress':
+      return e.step;
+    case 'handStart':
+      return 'deal';
+    case 'handEnd':
+      return 'hand';
+  }
+}
+
+function funnelStatementsFor(
+  db: D1Database,
+  e: StatsEvent,
+  automated: boolean,
+  now: number,
+): D1PreparedStatement[] {
+  if (automated && e.k !== 'visit') return [];
+  return [
+    db
+      .prepare('INSERT OR IGNORE INTO funnel (day, player, mode, step) VALUES (?, ?, ?, ?)')
+      .bind(
+        dayOf(now),
+        e.player,
+        e.k === 'visit' ? '' : e.mode,
+        automated ? 'filtered' : stepOf(e),
+      ),
+  ];
 }
 
 /** Exported for the unit test: maps one event onto its D1 statements. */
@@ -266,6 +351,8 @@ export function statementsFor(
         ),
     ];
   }
+  // The dashboard's matches are ones where tiles were dealt.
+  if (e.k === 'progress') return [];
   const started = e.k === 'handStart' ? 1 : 0;
   const finished = e.k === 'handEnd' ? 1 : 0;
   const upsertMatch = db
@@ -419,6 +506,59 @@ const SUMMARY_QUERIES = {
     FROM matches WHERE day >= ?1 AND mode = 'tutorial' GROUP BY room ORDER BY n DESC`,
 } as const;
 
+/** The steps to a finished hand, in order. */
+const FUNNEL_STEPS = ['visit', 'table', 'deal', 'discard', 'hand'] as const;
+
+const FUNNEL_QUERIES = {
+  /**
+   * Players by the furthest step they reached, overall and per mode. Furthest,
+   * because someone who returns to a running match skips the steps before.
+   */
+  reached: `WITH best AS (
+      SELECT player, mode, MAX(CASE step
+        ${FUNNEL_STEPS.map((step, i) => `WHEN '${step}' THEN ${i}`).join(' ')} END) AS step
+      FROM funnel WHERE day >= ?1 AND step NOT IN ('lesson', 'filtered') GROUP BY player, mode
+    )
+    SELECT 'all' AS mode, step, COUNT(*) AS n
+      FROM (SELECT MAX(step) AS step FROM best GROUP BY player) GROUP BY step
+    UNION ALL
+    SELECT mode, step, COUNT(*) AS n FROM best WHERE mode != '' GROUP BY mode, step`,
+  others: `SELECT COUNT(DISTINCT CASE WHEN step = 'lesson' THEN player END) AS lessons,
+      COUNT(DISTINCT CASE WHEN step = 'filtered' THEN player END) AS filtered,
+      MIN(day) AS since
+    FROM funnel WHERE day >= ?1`,
+} as const;
+
+/** How many players got at least as far as each step; null until `0008_funnel.sql` is applied. */
+async function readFunnel(db: D1Database, since: string) {
+  let results: D1Result<Record<string, unknown>>[];
+  try {
+    results = await db.batch([
+      db.prepare(FUNNEL_QUERIES.reached).bind(since),
+      db.prepare(FUNNEL_QUERIES.others).bind(since),
+    ]);
+  } catch {
+    return null;
+  }
+  const reached = results[0]?.results ?? [];
+  const others = results[1]?.results?.[0] ?? {};
+  const atLeast = (mode: string, step: number) =>
+    reached
+      .filter((r) => r.mode === mode && Number(r.step) >= step)
+      .reduce((total, r) => total + Number(r.n), 0);
+  return {
+    since: others.since ?? null,
+    steps: FUNNEL_STEPS.map((step, i) => ({
+      step,
+      players: atLeast('all', i),
+      solo: step === 'visit' ? null : atLeast('solo', i),
+      online: step === 'visit' ? null : atLeast('online', i),
+    })),
+    lessons: Number(others.lessons ?? 0),
+    filteredVisitors: Number(others.filtered ?? 0),
+  };
+}
+
 const SUMMARY_TTL_MS = 60_000;
 const summaryCache = new Map<number, { at: number; body: string; etag: string }>();
 
@@ -485,7 +625,8 @@ async function summary(
   const cached = summaryCache.get(days);
   if (cached && now - cached.at < SUMMARY_TTL_MS) return okJson(cached.body, cached.etag);
 
-  const since = dayOf(now - (days - 1) * 86_400_000);
+  const firstDay = dayOf(now - (days - 1) * 86_400_000);
+  const since = firstDay < STATS_CLEAN_SINCE ? STATS_CLEAN_SINCE : firstDay;
   const keys = Object.keys(SUMMARY_QUERIES) as (keyof typeof SUMMARY_QUERIES)[];
   let results: D1Result<Record<string, unknown>>[];
   try {
@@ -499,10 +640,12 @@ async function summary(
     Record<string, unknown>[]
   >;
 
+  const funnel = await readFunnel(db, since);
+
   // Shared replay totals (`0003_replays.sql`). Queried separately with graceful
   // fallback so older D1 deployments that have not yet migrated `replays` keep
   // serving `/stats/summary` without error.
-  const sinceMs = Date.parse(`${since}T00:00:00Z`);
+  const sinceMs = Date.parse(`${firstDay}T00:00:00Z`);
   const last7dMs = now - 7 * 86_400_000;
   let totalReplays = 0;
   let recentReplays = 0;
@@ -564,6 +707,7 @@ async function summary(
     totalReplayBytes,
     avgReplayBytes,
     winBreakdown,
+    funnel,
     modes: rows.modes,
     hands: rows.hands,
     daily: mergeByKey('day', {
