@@ -147,15 +147,7 @@ export function buildFeltShadeMap(size = 512): Texture {
   g.addColorStop(1, '#c2c2c2');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
-  // Fine low-contrast cloth weave/nap bands visible at low resolution without speckle.
-  ctx.lineWidth = 2;
-  for (let y = 0; y < size; y += 6) {
-    ctx.strokeStyle = y % 12 === 0 ? 'rgba(255,255,255,0.022)' : 'rgba(0,0,0,0.024)';
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(size, y);
-    ctx.stroke();
-  }
+  // A few loose fibres. Ruled lines across the cloth read as streaks.
   const rnd = lcg(3);
   ctx.lineWidth = 2.2;
   for (let i = 0; i < 220; i++) {

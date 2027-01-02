@@ -494,6 +494,16 @@ export function setTileBackGradient(
 }
 
 /**
+ * Shadow pass that also leaves the exact depth in the map's colour half,
+ * where the felt reads how far off a caster is (`table/feltMaterial.ts`).
+ * three's own writes a rough grey there, so every caster over a felt needs
+ * this one.
+ */
+export function createCasterDepthMaterial(): MeshDepthMaterial {
+  return new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
+}
+
+/**
  * Shadow-pass material for the tile pool, with one instanced switch:
  * `aShadowCast` (float, 1 casts / 0 does not). A tile is dropped from the
  * casters by pushing its vertices outside clip space — the pool is one
@@ -509,7 +519,7 @@ export function setTileBackGradient(
  * variant was a program of its own already).
  */
 export function createTileDepthMaterial(): MeshDepthMaterial {
-  const mat = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
+  const mat = createCasterDepthMaterial();
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(

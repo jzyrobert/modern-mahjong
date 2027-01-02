@@ -15,7 +15,6 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshPhysicalMaterial,
-  MeshStandardMaterial,
   Object3D,
   PlaneGeometry,
   Quaternion,
@@ -40,6 +39,7 @@ import {
 } from '../core/spotlight';
 import { TILE_D, TILE_H, TILE_RADIUS, TILE_W } from '../tiles/geometry';
 import {
+  createCasterDepthMaterial,
   createTileDepthMaterial,
   feltColors,
   setTileBackFinish,
@@ -58,6 +58,13 @@ import {
 } from './choreography';
 import { ContactShadows } from './contactShadows';
 import { DRAG_LIFT, DRAG_TILT } from './dragReorder';
+import {
+  aimFeltShadow,
+  createFeltMaterial,
+  type FeltMaterial,
+  setFeltShadow,
+  setFeltSheen,
+} from './feltMaterial';
 import { settleHiddenTiles, type TableView } from './hiddenTiles';
 import {
   CENTRE_PLATE_RADIUS,
@@ -436,7 +443,9 @@ export class TableScene {
   private readonly ctx: SceneContext;
   private lights: LightRig;
   private feltMesh: Mesh;
-  private feltMat: MeshStandardMaterial;
+  private feltMat: FeltMaterial;
+  /** Shadow pass of the casters that aren't tiles. */
+  private readonly casterDepth = createCasterDepthMaterial();
   private railMesh: Mesh;
   private plate: Mesh;
   private plateTopMesh: Mesh;
@@ -584,14 +593,10 @@ export class TableScene {
     const feltNormal = buildFeltNormalMap(256, quality.tier === 'low' ? 0.75 : 1);
     const feltShade = buildFeltShadeMap();
     this.textures.push(feltNormal, feltShade);
-    this.feltMat = new MeshStandardMaterial({
-      color: fc.top,
-      roughness: 0.94,
-      metalness: 0,
-      map: feltShade,
-      normalMap: feltNormal,
-    });
-    this.feltMat.normalScale.set(0.55, 0.55);
+    this.feltMat = createFeltMaterial({ shade: feltShade, weave: feltNormal });
+    this.feltMat.color.copy(fc.top);
+    setFeltSheen(this.feltMat, fc.top);
+    setFeltShadow(this.feltMat, quality.tier);
     const feltGeo = new PlaneGeometry((FELT_HALF + 0.3) * 2, (FELT_HALF + 0.3) * 2);
     this.geometries.push(feltGeo);
     this.feltMesh = new Mesh(feltGeo, this.feltMat);
@@ -601,6 +606,8 @@ export class TableScene {
     // is then never shaded.
     this.feltMesh.renderOrder = 1;
     this.feltMesh.name = 'felt';
+    // The shadow pass has made or replaced its map by now.
+    this.feltMesh.onBeforeRender = () => aimFeltShadow(this.feltMat, this.lights.key);
     scene.add(this.feltMesh);
 
     // Rail — one mitred ring (`rail.ts`): four swept profiles whose ends
@@ -644,6 +651,7 @@ export class TableScene {
     this.plate = new Mesh(plateGeo, lacquer);
     this.plate.position.y = 0.07;
     this.plate.castShadow = true;
+    this.plate.customDepthMaterial = this.casterDepth;
     this.plate.receiveShadow = true;
     this.plate.name = 'plate';
     scene.add(this.plate);
@@ -678,6 +686,7 @@ export class TableScene {
     });
     this.marker = new Mesh(markerGeo, markerMat);
     this.marker.castShadow = true;
+    this.marker.customDepthMaterial = this.casterDepth;
     this.marker.receiveShadow = true;
     this.marker.name = 'dealer-marker';
     this.marker.visible = false;
@@ -697,6 +706,7 @@ export class TableScene {
     });
     this.dice = new InstancedMesh(dieGeo, dieMat, 2);
     this.dice.castShadow = true;
+    this.dice.customDepthMaterial = this.casterDepth;
     this.dice.receiveShadow = true;
     this.dice.visible = false;
     this.dice.name = 'dice';
@@ -890,6 +900,7 @@ export class TableScene {
   }
 
   setQuality(q: QualityProfile): void {
+    setFeltShadow(this.feltMat, q.tier);
     const { shadow } = this.lights.key;
     if (q.shadowMapSize > 0 && q.envReflections === (this.lights.env !== null)) {
       // Only the shadow map changes size. New lights would compile every
@@ -907,7 +918,9 @@ export class TableScene {
 
   /** Live skin change — re-tint, no rebuild. */
   setSkins(felt: FeltSkin, tileBack: TileBackSkin): void {
-    this.feltMat.color.copy(feltColors(felt).top);
+    const { top } = feltColors(felt);
+    this.feltMat.color.copy(top);
+    setFeltSheen(this.feltMat, top);
     this.pool.setBackSkin(tileBack);
     setTileFeltBounce(this.pool.material, felt);
     this.ctx.loop.requestRender();
@@ -1986,6 +1999,7 @@ export class TableScene {
     (this.marker.material as MeshPhysicalMaterial).dispose();
     this.glowMat.dispose();
     this.pool.mesh.customDepthMaterial?.dispose();
+    this.casterDepth.dispose();
     (this.dice.material as MeshPhysicalMaterial).dispose();
     this.dice.dispose();
     this.ctx.renderer.shadowMap.autoUpdate = true;

@@ -700,3 +700,14 @@ before touching anything under `apps/client/src/three/`.
   into a material that is already there.
 - **Thin ivory glows**: `vBevel` is 1 along a tile's rounded edges. It adds
   a little warm light and shine there, the same on every tile.
+- **The felt** (`table/feltMaterial.ts`): on the `high` tier a tile's
+  shadow is crisp at its foot and softer further off. The felt reads how far
+  away the caster is from the shadow map's colour half, so anything that
+  casts on it needs `createCasterDepthMaterial` (or the tiles' own) as its
+  `customDepthMaterial`. It shades no other surface, and the felt must not
+  cast. Phones keep the plain shadow: it took about 4% of a frame there and
+  could hardly be seen. A faint sheen runs on every tier.
+- **Tried and dropped**: blending shifted patches of the weave (it cost reads
+  on every pixel and changed the picture by less than 1 in 255; the streaks
+  were ruled lines in the shade map), and an edge glow that follows the light
+  (the key light is behind the camera, so nothing is lit from behind).

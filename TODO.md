@@ -166,6 +166,7 @@ Every subsystem passed its art-director critic before the manual play-tests; the
 
 - [x] Contact shading under the tiles, two-slab tile sides and felt bounce light. _Shipped in #733._
 - [x] Glow and shine in the tiles' rounded edges, rounded match dice, and grain relief, brass and worn edges on the rail. _Shipped in #734._
+- [x] Soft-edged shadows on desktop graphics, sheen on the felt, and no more ruled streaks across it. _Shipped in #737._
 - [ ] Measure the frame rate of a full table on a real phone.
 
 ### Future (post-MVP)
