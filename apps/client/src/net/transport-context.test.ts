@@ -67,6 +67,7 @@ vi.mock('./stats', () => ({
   reportVisit: vi.fn(),
   statsLeaveMatch: vi.fn(),
   statsOnEvents: vi.fn(),
+  statsOnTable: vi.fn(),
 }));
 vi.mock('./server-host', () => ({ resolveServerHost: () => 'http://server.test' }));
 

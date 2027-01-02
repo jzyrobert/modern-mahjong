@@ -143,7 +143,8 @@ apps/
                   # check & ETag/`304`, `GET`/`HEAD /health` (with
                   # `lobbiesConfigured` & rate-limited `?check=db` live D1 +
                   # `0001`–`0006` `migrations` readiness probe + informational
-                  # `handsMatchIdIndex` from `0007_hands_match_id_index.sql`),
+                  # `handsMatchIdIndex` from `0007_hands_match_id_index.sql` and
+                  # `funnelTable` from `0008_funnel.sql`),
                   # edge-cached `GET`/`HEAD /stats/summary` +
                   # replay metrics (`totalReplayBytes`, `deltaReplays`,
                   # `replaysLast7d` & `avgReplayBytes` telemetry) +

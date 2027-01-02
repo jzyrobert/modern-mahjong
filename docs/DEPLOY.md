@@ -122,13 +122,17 @@ The Worker records anonymous play stats and shared cloud replays into the
 D1 database `modern-mahjong-stats` (binding `STATS` in
 `apps/server/wrangler.toml`, [migrations](#d1-migrations) in
 `apps/server/migrations/`). Clients
-beacon `POST /stats/event` — one visit per player per day, plus hand
-start / end and tutorial starts — and `MatchRoom` also emits authoritative
+beacon `POST /stats/event` — one visit per player per day, plus reaching
+a waiting room, hand start, the first own discard, hand end and tutorial
+starts — and `MatchRoom` also emits authoritative
 online hand records directly to D1 (deduplicated by deterministic hand
 key). The Worker stamps country / region / city from `request.cf` (no IPs
 stored). Client beacons are skipped under automation
-(`navigator.webdriver`), Do-Not-Track / Global Privacy Control, and for
-spectators.
+(`navigator.webdriver`), Do-Not-Track / Global Privacy Control, for
+spectators, and on a page served from `localhost` unless its server is
+local too. The Worker counts events from hosting networks (`HOSTING_ASNS`)
+and bot browsers only as filtered visitors. The dashboard shows nothing
+before `STATS_CLEAN_SINCE`: until then our own CI was counted.
 
 Worker endpoints & observability:
 - `GET /health` & `HEAD /health` — lightweight deploy-verification and
@@ -216,6 +220,8 @@ Worker endpoints & observability:
   records completed structured (`east`/`full`) matches idempotently into
   D1 `matches` (`INSERT OR IGNORE`) with human/bot counts and hand
   totals; the dashboard counts them only for games that no client reported.
+  Its "Where players leave" table counts players by the furthest step they
+  reached: visit, waiting room, deal, first own discard, finished hand.
   `pruneOldStats()` (`apps/server/src/stats.ts`, default 365-day
   stats / 90-day replay retention) is wired into the Worker's
   `scheduled()` handler and triggered daily at 04:17 UTC via
@@ -297,6 +303,7 @@ Not earlier: an older Worker leaves columns it does not know empty.
 | `0004_replay_delete_token.sql` | `delete_token_hash` column on `replays`                                                      | `deleteTokenColumn`         | Uploads issue no `deleteToken`, deletes answer `503`.                             |
 | `0005_replays_indexes.sql`     | `idx_replays_created_at`, `idx_replays_views`                                                | `replayIndexes`             | The list is slower.                                                               |
 | `0006_replay_list_columns.sql` | `hands_count`, `max_faan`, `mode`, `content_hash`, `idx_replays_list`, `idx_replays_content_hash` | `replayDedupColumn`         | The list parses every stored replay, and a double click can store one twice.      |
+| `0008_funnel.sql`              | `funnel`                                                                                     | `funnelTable`               | "Where players leave" and the filtered-visitor count stay empty.                  |
 
 Verify D1 connectivity and migration readiness in one command:
 
@@ -305,7 +312,7 @@ curl -fsS "https://<worker>/health?check=db"
 ```
 
 A fully migrated database returns HTTP `200` with `"d1Healthy":true` and
-`"migrations":{"statsTable":true,"statsIndexes":true,"replaysTable":true,"deleteTokenColumn":true,"replayIndexes":true,"replayDedupColumn":true,"allApplied":true}`.
+`"migrations":{"statsTable":true,"statsIndexes":true,"replaysTable":true,"deleteTokenColumn":true,"replayIndexes":true,"replayDedupColumn":true,"funnelTable":true,"allApplied":true}`.
 Partially migrated databases still return HTTP `200` with individual flags
 set to `false` (and `"allApplied":false`) so rollout windows do not trigger
 false outages; unbound or failing D1 bindings return HTTP `503`.

@@ -34,6 +34,7 @@ interface FakeSummary {
   patterns: unknown[];
   botMixes: unknown[];
   tutorials: unknown[];
+  funnel?: unknown;
 }
 
 function makeSummary(days: number, players: number): FakeSummary {
@@ -299,5 +300,44 @@ describe('STATS_DASHBOARD_HTML window-selector fetch race', () => {
     await flushPromises();
     expect(dash.getError()?.className).toBe('err');
     expect(dash.getError()?.textContent).toBe('Summary failed (503).');
+  });
+
+  it('shows where players leave, or that the table is missing', async () => {
+    const show = async (funnel: unknown) => {
+      const dash = mountDashboard();
+      dash.calls[0]?.deferred.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ ...makeSummary(30, 10), funnel }),
+      });
+      await flushPromises();
+      return dash
+        .getHtml()
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ');
+    };
+    const step = (name: string, players: number) => ({
+      step: name,
+      players,
+      solo: players,
+      online: 0,
+    });
+    const html = await show({
+      since: '2027-01-02',
+      steps: [
+        { step: 'visit', players: 10, solo: null, online: null },
+        step('table', 8),
+        step('deal', 7),
+        step('discard', 3),
+        step('hand', 1),
+      ],
+      lessons: 2,
+      filteredVisitors: 45,
+    });
+    expect(html).toContain('Were dealt a hand 7 70% 4 7 0');
+    expect(html).toContain('Finished a hand 1 10% – 1 0');
+    expect(html).toContain('Since 2027-01-02.');
+    expect(html).toContain('45 automated visitors');
+    expect(await show(null)).toContain('migration 0008');
   });
 });

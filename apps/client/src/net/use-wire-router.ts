@@ -15,7 +15,7 @@ import { setReconnectToken } from './reconnect-token';
 import { roomClosedNotice } from './refusal';
 import { createServerClockTranslator } from './server-clock';
 import type { SoloTransportControls } from './solo-transport';
-import { statsOnEvents } from './stats';
+import { statsOnEvents, statsOnTable } from './stats';
 import type { Transport } from './transport';
 
 interface UseWireRouterArgs {
@@ -145,6 +145,7 @@ export function useWireRouter({
             useGame.getState().setSpectatorRecentFrames(null);
           }
           const join = reconnectInfoRef.current;
+          if (m.state.phase === 'waiting') statsOnTable(join, m.you);
           if (m.reconnectToken && join && join.kind !== 'solo') {
             setReconnectToken(join, m.reconnectToken);
           }

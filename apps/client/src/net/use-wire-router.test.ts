@@ -58,6 +58,7 @@ vi.mock('../sound', () => ({
 
 vi.mock('./stats', () => ({
   statsOnEvents: statsOnEventsMock,
+  statsOnTable: vi.fn(),
 }));
 
 vi.mock('../state/solo-persist', () => ({

@@ -3,7 +3,9 @@ import type { PublicPlayer, StatsEvent } from '@mahjong/protocol';
 import { Platform } from 'react-native';
 import { getPlayerId, newRandomId } from '../identity';
 import { safeStorage } from '../safeStorage';
+import { detectAutoDiscardSeats } from './auto-discard';
 import type { JoinInfo } from './join-info';
+import { isLanHostname } from './origin';
 import { resolveServerHost } from './server-host';
 
 /**
@@ -14,7 +16,9 @@ import { resolveServerHost } from './server-host';
  * counts a hand once per (room, seed).
  *
  * Off under automation (`navigator.webdriver`, so Playwright never
- * beacons), Do-Not-Track / Global Privacy Control, and spectators.
+ * beacons), Do-Not-Track / Global Privacy Control, and spectators. A page
+ * served from this machine reports only to a server on it or its network:
+ * our own CI once filled the live statistics with thousands of "players".
  * Failures are swallowed — stats must never affect play.
  */
 
@@ -25,7 +29,24 @@ function enabled(): boolean {
   const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
   if (nav.webdriver) return false;
   if (nav.doNotTrack === '1' || nav.globalPrivacyControl === true) return false;
-  return true;
+  return !(isThisMachine(pageHostname()) && !isNearby(resolveServerHost()));
+}
+
+function pageHostname(): string {
+  return typeof window === 'undefined' ? '' : (window.location?.hostname ?? '');
+}
+
+function isThisMachine(hostname: string): boolean {
+  return ['localhost', '127.0.0.1', '[::1]'].includes(hostname) || hostname.endsWith('.localhost');
+}
+
+function isNearby(server: string): boolean {
+  try {
+    const { hostname } = new URL(server);
+    return isThisMachine(hostname) || isLanHostname(hostname);
+  } catch {
+    return false;
+  }
 }
 
 function platform(): StatsEvent['platform'] {
@@ -79,6 +100,8 @@ interface TrackedMatch {
   handStartedAt: number | null;
   discards: number;
   handEnded: boolean;
+  /** Steps already reported for this match. */
+  reached: Set<'table' | 'discard'>;
 }
 
 let current: TrackedMatch | null = null;
@@ -106,9 +129,32 @@ function trackedFor(join: JoinInfo): TrackedMatch {
       handStartedAt: null,
       discards: 0,
       handEnded: false,
+      reached: new Set(),
     };
   }
   return current;
+}
+
+function reportStep(join: JoinInfo, step: 'table' | 'discard'): void {
+  const match = trackedFor(join);
+  if (match.reached.has(step)) return;
+  match.reached.add(step);
+  send({
+    k: 'progress',
+    player: getPlayerId(),
+    platform: platform(),
+    match: match.id,
+    mode: join.kind,
+    room: join.kind === 'solo' ? undefined : join.code,
+    step,
+  });
+}
+
+/** The player has a seat in a waiting room. */
+export function statsOnTable(join: JoinInfo | null, you: number | 'spectator' | null): void {
+  if (join === null || typeof you !== 'number') return;
+  if (join.kind === 'solo' && join.lesson) return;
+  reportStep(join, 'table');
 }
 
 /**
@@ -137,6 +183,8 @@ export function statsOnEvents(
     botKinds: bots.flatMap((p) => (p.botKind ? [p.botKind] : [])),
   } as const;
 
+  // A tile the turn timer threw away is not the player playing.
+  const timedOut = detectAutoDiscardSeats(events);
   for (const event of events) {
     if (event.t === 'handStarted') {
       match.handNo += 1;
@@ -146,6 +194,7 @@ export function statsOnEvents(
       send({ k: 'handStart', ...common });
     } else if (event.t === 'discarded') {
       match.discards += 1;
+      if (event.seat === you && !timedOut.has(you)) reportStep(join, 'discard');
     } else if ((event.t === 'won' || event.t === 'drawn-game') && !match.handEnded) {
       match.handEnded = true;
       const timed = match.handStartedAt !== null;

@@ -143,6 +143,7 @@ describe('D1 SQL migrations parity', () => {
       '0005_replays_indexes.sql',
       '0006_replay_list_columns.sql',
       '0007_hands_match_id_index.sql',
+      '0008_funnel.sql',
     ]);
     for (const file of files) {
       sqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8'));
@@ -722,6 +723,7 @@ describe('D1 SQL migrations parity', () => {
           replayIndexes: false,
           replayDedupColumn: false,
           handsMatchIdIndex: false,
+          funnelTable: false,
           allApplied: false,
         },
         {
@@ -732,6 +734,7 @@ describe('D1 SQL migrations parity', () => {
           replayIndexes: false,
           replayDedupColumn: false,
           handsMatchIdIndex: false,
+          funnelTable: false,
           allApplied: false,
         },
         {
@@ -742,6 +745,7 @@ describe('D1 SQL migrations parity', () => {
           replayIndexes: false,
           replayDedupColumn: false,
           handsMatchIdIndex: false,
+          funnelTable: false,
           allApplied: false,
         },
         {
@@ -752,6 +756,7 @@ describe('D1 SQL migrations parity', () => {
           replayIndexes: false,
           replayDedupColumn: false,
           handsMatchIdIndex: false,
+          funnelTable: false,
           allApplied: false,
         },
         {
@@ -762,6 +767,7 @@ describe('D1 SQL migrations parity', () => {
           replayIndexes: false,
           replayDedupColumn: false,
           handsMatchIdIndex: false,
+          funnelTable: false,
           allApplied: false,
         },
         {
@@ -772,6 +778,7 @@ describe('D1 SQL migrations parity', () => {
           replayIndexes: true,
           replayDedupColumn: false,
           handsMatchIdIndex: false,
+          funnelTable: false,
           allApplied: false,
         },
         {
@@ -782,7 +789,8 @@ describe('D1 SQL migrations parity', () => {
           replayIndexes: true,
           replayDedupColumn: true,
           handsMatchIdIndex: false,
-          allApplied: true,
+          funnelTable: false,
+          allApplied: false,
         },
         {
           statsTable: true,
@@ -792,6 +800,18 @@ describe('D1 SQL migrations parity', () => {
           replayIndexes: true,
           replayDedupColumn: true,
           handsMatchIdIndex: true,
+          funnelTable: false,
+          allApplied: false,
+        },
+        {
+          statsTable: true,
+          statsIndexes: true,
+          replaysTable: true,
+          deleteTokenColumn: true,
+          replayIndexes: true,
+          replayDedupColumn: true,
+          handsMatchIdIndex: true,
+          funnelTable: true,
           allApplied: true,
         },
       ];
